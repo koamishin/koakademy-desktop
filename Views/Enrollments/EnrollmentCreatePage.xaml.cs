@@ -1,6 +1,7 @@
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Enrollments.Controls;
@@ -20,6 +21,11 @@ public sealed partial class EnrollmentCreatePage : Page
 {
     private readonly EnrollmentManagementService _service;
     private readonly AppSessionContext _session;
+    private readonly LocalResilienceStore _resilienceStore;
+
+    private EnrollmentDraftRecord? _pendingRecoveryDraft;
+    private bool _draftAutoSaveArmed;
+    private bool _isRestoringDraft;
 
     private EnrollmentOptionsDto? _options;
     private IntakeStudentContextDto? _studentContext;
@@ -45,6 +51,7 @@ public sealed partial class EnrollmentCreatePage : Page
         InitializeComponent();
         _service = App.Services.GetRequiredService<EnrollmentManagementService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
+        _resilienceStore = App.Services.GetRequiredService<LocalResilienceStore>();
 
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(StudentCardsList, 160);
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(SubjectsTableBody, 160);
@@ -98,6 +105,176 @@ public sealed partial class EnrollmentCreatePage : Page
         PopulateInitialPickers();
         UpdatePeriodBadge();
         await LoadSelectedStudentContextAsync();
+        CheckForSavedDraft();
+    }
+
+    private string DraftServerId => _session.ActiveServer?.Id ?? "default";
+    private int? DraftSchoolId => _session.Context?.CurrentSchoolId;
+
+    private void CheckForSavedDraft()
+    {
+        if (_session.IsDemoPreview)
+        {
+            _draftAutoSaveArmed = true;
+            return;
+        }
+
+        var draft = _resilienceStore.LoadEnrollmentDraft(DraftServerId, DraftSchoolId);
+        if (draft is not null && !string.IsNullOrWhiteSpace(draft.StudentRecordId))
+        {
+            _pendingRecoveryDraft = draft;
+            var subjCount = draft.SelectedSubjects.Count;
+            DraftRecoveryBar.Message = $"{draft.StudentDisplayName} ({draft.StudentIdNumber}) · {subjCount} {(subjCount == 1 ? "subject" : "subjects")} · Saved {draft.SavedAtUtc.LocalDateTime:MMM d, h:mm tt}";
+            DraftRecoveryBar.IsOpen = true;
+            _draftAutoSaveArmed = false;
+        }
+        else
+        {
+            _draftAutoSaveArmed = true;
+        }
+    }
+
+    private void SaveCurrentDraft()
+    {
+        if (!_draftAutoSaveArmed || _isRestoringDraft || _suppressSelectionEvents || _session.IsDemoPreview || _selectedStudent is null)
+        {
+            return;
+        }
+
+        if (_selectedSubjects.Count == 0 && string.IsNullOrWhiteSpace(RemarksBox.Text))
+        {
+            return;
+        }
+
+        var draft = new EnrollmentDraftRecord(
+            SavedAtUtc: DateTimeOffset.UtcNow,
+            ServerProfileId: DraftServerId,
+            SchoolId: DraftSchoolId,
+            StudentRecordId: _selectedStudent.Id,
+            StudentDisplayName: _selectedStudent.FullName,
+            StudentIdNumber: _selectedStudent.StudentId,
+            CourseId: GetSelectedCourseId(),
+            AcademicYear: GetSelectedYearLevel(),
+            DiscountId: GetSelectedDiscountId()?.ToString(),
+            SelectedSubjects: _selectedSubjects.Select(kv => new DraftSubjectEntry(kv.Key, kv.Value)).ToList(),
+            MiscFee: double.IsNaN(MiscFeeBox.Value) ? null : MiscFeeBox.Value,
+            Downpayment: double.IsNaN(DownpaymentBox.Value) ? null : DownpaymentBox.Value,
+            Remarks: string.IsNullOrWhiteSpace(RemarksBox.Text) ? null : RemarksBox.Text.Trim(),
+            OverrideWindow: OverrideWindowCheck.IsChecked == true,
+            OverrideHolds: OverrideHoldsCheck.IsChecked == true,
+            OverrideHoldsReason: string.IsNullOrWhiteSpace(OverrideHoldsReasonBox.Text) ? null : OverrideHoldsReasonBox.Text.Trim(),
+            ForceOverload: ForceOverloadCheck.IsChecked == true,
+            OverrideConflicts: OverrideConflictsCheck.IsChecked == true);
+
+        _resilienceStore.SaveEnrollmentDraft(draft);
+    }
+
+    private async void RestoreDraftButton_Click(object sender, RoutedEventArgs e)
+    {
+        var draft = _pendingRecoveryDraft;
+        if (draft is null)
+        {
+            DraftRecoveryBar.IsOpen = false;
+            _draftAutoSaveArmed = true;
+            return;
+        }
+
+        _isRestoringDraft = true;
+        DraftRecoveryBar.IsOpen = false;
+
+        try
+        {
+            var matchedStudent = _allStudents.FirstOrDefault(s => string.Equals(s.Id, draft.StudentRecordId, StringComparison.Ordinal));
+            if (matchedStudent is not null)
+            {
+                _selectedStudent = matchedStudent;
+                UpdateStudentSwitcherHeader();
+                RenderStudentCards();
+                await LoadSelectedStudentContextAsync();
+            }
+
+            _suppressSelectionEvents = true;
+            if (!string.IsNullOrWhiteSpace(draft.CourseId))
+            {
+                for (var i = 0; i < CourseComboBox.Items.Count; i++)
+                {
+                    if (CourseComboBox.Items[i] is ComboBoxItem ci && string.Equals(ci.Tag?.ToString(), draft.CourseId, StringComparison.Ordinal))
+                    {
+                        CourseComboBox.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            for (var i = 0; i < YearLevelComboBox.Items.Count; i++)
+            {
+                if (YearLevelComboBox.Items[i] is ComboBoxItem ci && ci.Tag is int yr && yr == draft.AcademicYear)
+                {
+                    YearLevelComboBox.SelectedIndex = i;
+                    break;
+                }
+            }
+
+            if (draft.DiscountId is not null)
+            {
+                for (var i = 0; i < DiscountComboBox.Items.Count; i++)
+                {
+                    if (DiscountComboBox.Items[i] is ComboBoxItem ci && string.Equals(ci.Tag?.ToString(), draft.DiscountId, StringComparison.Ordinal))
+                    {
+                        DiscountComboBox.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            _selectedSubjects.Clear();
+            foreach (var entry in draft.SelectedSubjects)
+            {
+                _selectedSubjects[entry.SubjectId] = entry.ClassId;
+            }
+
+            if (draft.MiscFee.HasValue) MiscFeeBox.Value = draft.MiscFee.Value;
+            if (draft.Downpayment.HasValue) DownpaymentBox.Value = draft.Downpayment.Value;
+            RemarksBox.Text = draft.Remarks ?? string.Empty;
+            OverrideWindowCheck.IsChecked = draft.OverrideWindow;
+            OverrideHoldsCheck.IsChecked = draft.OverrideHolds;
+            OverrideHoldsReasonBox.Text = draft.OverrideHoldsReason ?? string.Empty;
+            ForceOverloadCheck.IsChecked = draft.ForceOverload;
+            OverrideConflictsCheck.IsChecked = draft.OverrideConflicts;
+            _suppressSelectionEvents = false;
+
+            RenderSubjectsTable();
+            RebuildTimetable();
+            RenderReadinessDock();
+
+            PageInfoBar.Severity = InfoBarSeverity.Success;
+            PageInfoBar.Message = $"Restored unsaved enrollment draft for {draft.StudentDisplayName}.";
+            PageInfoBar.IsOpen = true;
+        }
+        finally
+        {
+            _pendingRecoveryDraft = null;
+            _isRestoringDraft = false;
+            _draftAutoSaveArmed = true;
+        }
+    }
+
+    private void DiscardDraftButton_Click(object sender, RoutedEventArgs e)
+    {
+        _resilienceStore.ClearEnrollmentDraft(DraftServerId, DraftSchoolId);
+        _pendingRecoveryDraft = null;
+        DraftRecoveryBar.IsOpen = false;
+        _draftAutoSaveArmed = true;
+    }
+
+    private void DraftField_Changed(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        SaveCurrentDraft();
+    }
+
+    private void DraftTextField_Changed(object sender, TextChangedEventArgs e)
+    {
+        SaveCurrentDraft();
     }
 
     private void PopulateInitialPickers()
@@ -1395,6 +1572,8 @@ public sealed partial class EnrollmentCreatePage : Page
         {
             AddPill("\uE73E", "No Clashes", "KoSuccessSoftBrush", "KoSuccessBrush");
         }
+
+        SaveCurrentDraft();
     }
 
     private async void SubmitEnrollment_Click(object sender, RoutedEventArgs e) => await SubmitAsync();
@@ -1444,6 +1623,7 @@ public sealed partial class EnrollmentCreatePage : Page
 
         if (res.IsSuccess)
         {
+            _resilienceStore.ClearEnrollmentDraft(DraftServerId, DraftSchoolId);
             EnrollmentPageFeedback.PendingResult = res;
             NavigateBack();
         }

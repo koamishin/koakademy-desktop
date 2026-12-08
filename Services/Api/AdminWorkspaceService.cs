@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Resilience;
 
 namespace KoAkademyDesktop.Services.Api;
 
@@ -11,6 +12,7 @@ public sealed class AdminWorkspaceService
 {
     private readonly HttpClient _httpClient;
     private readonly AppSessionContext _session;
+    private readonly LocalResilienceStore _cacheStore;
 
     // Stateful preview collections so actions feel live in Offline Preview mode too
     private readonly List<EnrollmentItemDto> _previewEnrollments =
@@ -73,11 +75,24 @@ public sealed class AdminWorkspaceService
         new("5", "Ana Gomez", "a.gomez@koakademy.edu", "administrative_assistant", "Admin Assistant", "Student Affairs", false, true, true, false, "3 days ago", 0, true),
     ];
 
-    public AdminWorkspaceService(HttpClient httpClient, AppSessionContext session)
+    public AdminWorkspaceService(HttpClient httpClient, AppSessionContext session, LocalResilienceStore cacheStore)
     {
         _httpClient = httpClient;
         _httpClient.Timeout = TimeSpan.FromSeconds(15);
         _session = session;
+        _cacheStore = cacheStore;
+    }
+
+    private string CacheScopeId => _session.ActiveServer?.Id ?? "default";
+    private string SchoolScopeSuffix => _session.Context?.CurrentSchoolId?.ToString() ?? "0";
+
+    private void MarkOfflineCacheFallback(DateTimeOffset? cachedAtUtc)
+    {
+        _session.ConnectionState = ConnectionState.Offline;
+        var label = cachedAtUtc.HasValue
+            ? $"Showing offline cache from {cachedAtUtc.Value.LocalDateTime:h:mm tt} — server unreachable."
+            : "Showing offline cached snapshot — server unreachable.";
+        _session.StatusMessage = label;
     }
 
     public async Task<ApiResult<List<EnrollmentItemDto>>> GetEnrollmentsAsync(string? query = null, string? status = null, CancellationToken ct = default)
@@ -114,9 +129,27 @@ public sealed class AdminWorkspaceService
 
         var qs = BuildQuery(("q", query), ("per_page", "40"));
         var res = await SendGetAsync($"/api/v1/admin/students{qs}", AdminWorkspaceJsonContext.Default.ListEnvelopeStudentItemDto, ct);
-        return res.IsSuccess
-            ? ApiResult<List<StudentItemDto>>.Success(res.Data?.Data ?? [])
-            : ApiResult<List<StudentItemDto>>.Failure(res.ErrorMessage ?? "Could not load students.");
+        if (res.IsSuccess)
+        {
+            var items = res.Data?.Data ?? [];
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"students_{SchoolScopeSuffix}", items, AdminWorkspaceJsonContext.Default.ListStudentItemDto);
+            }
+            return ApiResult<List<StudentItemDto>>.Success(items);
+        }
+
+        if (string.IsNullOrWhiteSpace(query) && res.StatusCode is null)
+        {
+            var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"students_{SchoolScopeSuffix}", AdminWorkspaceJsonContext.Default.ListStudentItemDto, ct);
+            if (cached is not null)
+            {
+                MarkOfflineCacheFallback(cachedAt);
+                return ApiResult<List<StudentItemDto>>.Success(cached);
+            }
+        }
+
+        return ApiResult<List<StudentItemDto>>.Failure(res.ErrorMessage ?? "Could not load students.");
     }
 
     public async Task<ApiResult<List<PaymentItemDto>>> GetPaymentsAsync(string? query = null, CancellationToken ct = default)
@@ -132,9 +165,27 @@ public sealed class AdminWorkspaceService
 
         var qs = BuildQuery(("q", query), ("per_page", "40"));
         var res = await SendGetAsync($"/api/v1/admin/records/payments{qs}", AdminWorkspaceJsonContext.Default.ListEnvelopePaymentItemDto, ct);
-        return res.IsSuccess
-            ? ApiResult<List<PaymentItemDto>>.Success(res.Data?.Data ?? [])
-            : ApiResult<List<PaymentItemDto>>.Failure(res.ErrorMessage ?? "Could not load payments.");
+        if (res.IsSuccess)
+        {
+            var items = res.Data?.Data ?? [];
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"payments_{SchoolScopeSuffix}", items, AdminWorkspaceJsonContext.Default.ListPaymentItemDto);
+            }
+            return ApiResult<List<PaymentItemDto>>.Success(items);
+        }
+
+        if (string.IsNullOrWhiteSpace(query) && res.StatusCode is null)
+        {
+            var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"payments_{SchoolScopeSuffix}", AdminWorkspaceJsonContext.Default.ListPaymentItemDto, ct);
+            if (cached is not null)
+            {
+                MarkOfflineCacheFallback(cachedAt);
+                return ApiResult<List<PaymentItemDto>>.Success(cached);
+            }
+        }
+
+        return ApiResult<List<PaymentItemDto>>.Failure(res.ErrorMessage ?? "Could not load payments.");
     }
 
     public async Task<ApiResult<TuitionRequestsPayloadDto>> GetTuitionRequestsAsync(string? status = "open", string? query = null, CancellationToken ct = default)
@@ -161,9 +212,28 @@ public sealed class AdminWorkspaceService
 
         var qs = BuildQuery(("status", status), ("q", query), ("per_page", "30"));
         var res = await SendGetAsync($"/api/v1/admin/tuition-update-requests{qs}", AdminWorkspaceJsonContext.Default.TuitionRequestsEnvelope, ct);
-        return res.IsSuccess && res.Data?.Data is not null
-            ? ApiResult<TuitionRequestsPayloadDto>.Success(res.Data.Data)
-            : ApiResult<TuitionRequestsPayloadDto>.Failure(res.ErrorMessage ?? "Could not load tuition requests.");
+        if (res.IsSuccess && res.Data?.Data is not null)
+        {
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                var statusKey = string.IsNullOrWhiteSpace(status) ? "open" : status;
+                _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"tuition_requests_{SchoolScopeSuffix}_{statusKey}", res.Data.Data, AdminWorkspaceJsonContext.Default.TuitionRequestsPayloadDto);
+            }
+            return ApiResult<TuitionRequestsPayloadDto>.Success(res.Data.Data);
+        }
+
+        if (string.IsNullOrWhiteSpace(query) && res.StatusCode is null)
+        {
+            var statusKey = string.IsNullOrWhiteSpace(status) ? "open" : status;
+            var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"tuition_requests_{SchoolScopeSuffix}_{statusKey}", AdminWorkspaceJsonContext.Default.TuitionRequestsPayloadDto, ct);
+            if (cached is not null)
+            {
+                MarkOfflineCacheFallback(cachedAt);
+                return ApiResult<TuitionRequestsPayloadDto>.Success(cached);
+            }
+        }
+
+        return ApiResult<TuitionRequestsPayloadDto>.Failure(res.ErrorMessage ?? "Could not load tuition requests.");
     }
 
     public async Task<ApiResult<string>> ApproveTuitionRequestAsync(int requestId, string? note = null, CancellationToken ct = default)
@@ -218,9 +288,27 @@ public sealed class AdminWorkspaceService
 
         var qs = BuildQuery(("q", query), ("per_page", "40"));
         var res = await SendGetAsync($"/api/v1/admin/classes{qs}", AdminWorkspaceJsonContext.Default.ListEnvelopeClassItemDto, ct);
-        return res.IsSuccess
-            ? ApiResult<List<ClassItemDto>>.Success(res.Data?.Data ?? [])
-            : ApiResult<List<ClassItemDto>>.Failure(res.ErrorMessage ?? "Could not load classes.");
+        if (res.IsSuccess)
+        {
+            var items = res.Data?.Data ?? [];
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"classes_{SchoolScopeSuffix}", items, AdminWorkspaceJsonContext.Default.ListClassItemDto);
+            }
+            return ApiResult<List<ClassItemDto>>.Success(items);
+        }
+
+        if (string.IsNullOrWhiteSpace(query) && res.StatusCode is null)
+        {
+            var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"classes_{SchoolScopeSuffix}", AdminWorkspaceJsonContext.Default.ListClassItemDto, ct);
+            if (cached is not null)
+            {
+                MarkOfflineCacheFallback(cachedAt);
+                return ApiResult<List<ClassItemDto>>.Success(cached);
+            }
+        }
+
+        return ApiResult<List<ClassItemDto>>.Failure(res.ErrorMessage ?? "Could not load classes.");
     }
 
     public async Task<ApiResult<List<FacultyItemDto>>> GetFacultyAsync(string? query = null, CancellationToken ct = default)

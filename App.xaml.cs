@@ -5,6 +5,7 @@ using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Finance;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
+using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Shell;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
@@ -34,6 +35,7 @@ public partial class App : Application
         services.AddSingleton<AppSessionContext>();
         services.AddSingleton<CredentialVaultService>();
         services.AddSingleton<ServerProfileService>();
+        services.AddSingleton<LocalResilienceStore>();
         services.AddSingleton<DesktopSocialOAuthService>();
         services.AddSingleton<ThemeService>();
 

@@ -558,6 +558,33 @@
                 </StackPanel>
             </Border>
 
+            <!-- Offline Resilience & Local Cache -->
+            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="14">
+                    <StackPanel Spacing="3">
+                        <TextBlock FontSize="15" FontWeight="SemiBold" Text="Offline Resilience &amp; Local Cache" />
+                        <TextBlock
+                            Style="{StaticResource KoCaptionMutedStyle}"
+                            Text="Recent directories, classes, and enrollment catalogs are cached locally so counters can still look up records if campus Wi-Fi drops, and unsaved enrollment drafts are automatically recovered."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <TextBlock
+                        x:Name="LocalCacheSummaryText"
+                        Style="{StaticResource KoCaptionMutedStyle}"
+                        Text="0 cached snapshots · 0 KB"
+                        TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button
+                            x:Name="ClearOfflineCacheButton"
+                            AutomationProperties.Name="Clear Local Offline Cache"
+                            Click="ClearOfflineCacheButton_Click"
+                            Content="Clear Offline Cache" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Account Session -->
             <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
                 <StackPanel Spacing="16">

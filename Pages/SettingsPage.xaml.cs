@@ -5,6 +5,7 @@ using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
+using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
 using KoAkademyDesktop.Views.Common;
@@ -23,6 +24,7 @@ public sealed partial class SettingsPage : Page
     private readonly ServerProfileService _profileService;
     private readonly DirectPrintService _directPrintService;
     private readonly DesktopNotificationService _notificationService;
+    private readonly LocalResilienceStore _resilienceStore;
     private readonly AppSessionContext _session;
     private readonly AuthSessionService _authService;
     private readonly AppUpdateService _updateService;
@@ -40,6 +42,7 @@ public sealed partial class SettingsPage : Page
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
         _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
         _notificationService = App.Services.GetRequiredService<DesktopNotificationService>();
+        _resilienceStore = App.Services.GetRequiredService<LocalResilienceStore>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _authService = App.Services.GetRequiredService<AuthSessionService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
@@ -92,6 +95,7 @@ public sealed partial class SettingsPage : Page
 
         RefreshServerBrandingCard();
         RefreshPrintersUi();
+        RefreshCacheSummaryUi();
 
         SessionUserText.Text = _session.User is not null
             ? $"{_session.User.Name} · {_session.User.RoleLabel}"
@@ -654,6 +658,23 @@ public sealed partial class SettingsPage : Page
         PresenceStatusText.Text = sent
             ? "Test Windows 11 notification dispatched. Click the toast to jump to Command Center."
             : "Toast notifications require a packaged Windows App SDK session (MSIX) with notifications allowed in Windows Settings.";
+    }
+
+    private void RefreshCacheSummaryUi()
+    {
+        var summary = _resilienceStore.GetCacheSummary(_session.ActiveServer?.Id);
+        var kb = Math.Max(0, (summary.TotalBytes + 1023) / 1024);
+        var updated = summary.LastUpdatedUtc.HasValue
+            ? $" · Last synced {summary.LastUpdatedUtc.Value.LocalDateTime:MMM d, h:mm tt}"
+            : string.Empty;
+        LocalCacheSummaryText.Text = $"{summary.EntryCount} cached {(summary.EntryCount == 1 ? "snapshot" : "snapshots")} · {kb:N0} KB{updated}";
+    }
+
+    private void ClearOfflineCacheButton_Click(object sender, RoutedEventArgs e)
+    {
+        _resilienceStore.ClearCache();
+        RefreshCacheSummaryUi();
+        LocalCacheSummaryText.Text = "Offline cache cleared. Fresh snapshots will save automatically on your next live sync.";
     }
 
     private void RefreshPrintersButton_Click(object sender, RoutedEventArgs e)

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Resilience;
 
 namespace KoAkademyDesktop.Services.Api;
 
@@ -14,6 +15,7 @@ public sealed class EnrollmentManagementService
 {
     private readonly HttpClient _http;
     private readonly AppSessionContext _session;
+    private readonly LocalResilienceStore _cacheStore;
 
     private static List<EnrollmentListItemDto>? _previewStore;
     private static EnrollmentPeriodDto _previewPeriod = new(
@@ -38,12 +40,16 @@ public sealed class EnrollmentManagementService
         AddDropDeadlineAt: "2025-09-12",
         Notes: "Standard 1st Semester registration schedule.");
 
-    public EnrollmentManagementService(HttpClient http, AppSessionContext session)
+    public EnrollmentManagementService(HttpClient http, AppSessionContext session, LocalResilienceStore cacheStore)
     {
         _http = http;
         _http.Timeout = TimeSpan.FromSeconds(25);
         _session = session;
+        _cacheStore = cacheStore;
     }
+
+    private string CacheScopeId => _session.ActiveServer?.Id ?? "default";
+    private string SchoolScopeSuffix => _session.Context?.CurrentSchoolId?.ToString() ?? "0";
 
     private bool IsOfflinePreview =>
         _session.IsDemoPreview
@@ -79,9 +85,32 @@ public sealed class EnrollmentManagementService
         var url = $"{BaseUrl}/api/v1/admin/enrollments?{string.Join("&", parts)}";
         var res = await SendAsync(HttpMethod.Get, url, EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope, null, null, ct);
 
+        var isDefaultPage = safePage == 1
+            && string.IsNullOrWhiteSpace(query)
+            && (string.IsNullOrWhiteSpace(status) || status == "all")
+            && (string.IsNullOrWhiteSpace(courseId) || courseId == "all")
+            && (string.IsNullOrWhiteSpace(payment) || payment == "all");
+
         if (res.IsSuccess && res.Data is not null)
         {
+            if (isDefaultPage)
+            {
+                _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", res.Data, EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope);
+            }
             return res;
+        }
+
+        if (isDefaultPage && res.StatusCode is null)
+        {
+            var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope, ct);
+            if (cached is not null)
+            {
+                _session.ConnectionState = ConnectionState.Offline;
+                _session.StatusMessage = cachedAt.HasValue
+                    ? $"Showing offline cache from {cachedAt.Value.LocalDateTime:h:mm tt} — server unreachable."
+                    : "Showing offline cached enrollments — server unreachable.";
+                return ApiResult<EnrollmentWorkspaceEnvelope>.Success(cached);
+            }
         }
 
         if (res.StatusCode == HttpStatusCode.NotFound)
@@ -194,9 +223,26 @@ public sealed class EnrollmentManagementService
 
         var url = $"{BaseUrl}/api/v1/admin/enrollments/options";
         var res = await SendAsync(HttpMethod.Get, url, EnrollmentManagementJsonContext.Default.EnrollmentOptionsEnvelope, null, null, ct);
-        return res.IsSuccess && res.Data?.Data is not null
-            ? ApiResult<EnrollmentOptionsDto>.Success(res.Data.Data)
-            : ApiResult<EnrollmentOptionsDto>.Failure(res.ErrorMessage ?? "Unable to load enrollment options.", status: res.StatusCode);
+        if (res.IsSuccess && res.Data?.Data is not null)
+        {
+            _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"enrollments_options_{SchoolScopeSuffix}", res.Data.Data, EnrollmentManagementJsonContext.Default.EnrollmentOptionsDto);
+            return ApiResult<EnrollmentOptionsDto>.Success(res.Data.Data);
+        }
+
+        if (res.StatusCode is null)
+        {
+            var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"enrollments_options_{SchoolScopeSuffix}", EnrollmentManagementJsonContext.Default.EnrollmentOptionsDto, ct);
+            if (cached is not null)
+            {
+                _session.ConnectionState = ConnectionState.Offline;
+                _session.StatusMessage = cachedAt.HasValue
+                    ? $"Showing offline cache from {cachedAt.Value.LocalDateTime:h:mm tt} — server unreachable."
+                    : "Showing offline cached enrollment catalog — server unreachable.";
+                return ApiResult<EnrollmentOptionsDto>.Success(cached);
+            }
+        }
+
+        return ApiResult<EnrollmentOptionsDto>.Failure(res.ErrorMessage ?? "Unable to load enrollment options.", status: res.StatusCode);
     }
 
     public async Task<ApiResult<EnrollmentDetailDto>> GetDetailAsync(string enrollmentId, CancellationToken ct = default)

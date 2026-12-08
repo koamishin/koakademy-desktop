@@ -1,0 +1,257 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+
+namespace KoAkademyDesktop.Services.Resilience;
+
+public sealed record DraftSubjectEntry(int SubjectId, int? ClassId);
+
+public sealed record EnrollmentDraftRecord(
+    DateTimeOffset SavedAtUtc,
+    string ServerProfileId,
+    int? SchoolId,
+    string StudentRecordId,
+    string StudentDisplayName,
+    string StudentIdNumber,
+    string? CourseId,
+    int AcademicYear,
+    string? DiscountId,
+    List<DraftSubjectEntry> SelectedSubjects,
+    double? MiscFee,
+    double? Downpayment,
+    string? Remarks,
+    bool OverrideWindow,
+    bool OverrideHolds,
+    string? OverrideHoldsReason,
+    bool ForceOverload,
+    bool OverrideConflicts);
+
+public sealed record CacheSummaryInfo(
+    int EntryCount,
+    long TotalBytes,
+    DateTimeOffset? LastUpdatedUtc);
+
+[JsonSourceGenerationOptions(
+    WriteIndented = false,
+    PropertyNameCaseInsensitive = true,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(DraftSubjectEntry))]
+[JsonSerializable(typeof(EnrollmentDraftRecord))]
+public sealed partial class ResilienceJsonContext : JsonSerializerContext;
+
+/// <summary>
+/// Atomic, zero-dependency, trim-safe local disk cache and enrollment draft recovery store.
+/// </summary>
+public sealed class LocalResilienceStore
+{
+    private readonly string _cacheRootDir;
+    private readonly string _draftsRootDir;
+    private readonly object _fileLock = new();
+
+    public LocalResilienceStore()
+    {
+        var appRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "KoAkademyDesktop");
+        _cacheRootDir = Path.Combine(appRoot, "Cache");
+        _draftsRootDir = Path.Combine(appRoot, "Drafts");
+    }
+
+    public async Task SaveCacheAsync<T>(string serverId, string key, T payload, JsonTypeInfo<T> typeInfo)
+    {
+        if (string.IsNullOrWhiteSpace(serverId) || string.IsNullOrWhiteSpace(key))
+        {
+            return;
+        }
+
+        try
+        {
+            var serverDir = Path.Combine(_cacheRootDir, SanitizeSegment(serverId));
+            Directory.CreateDirectory(serverDir);
+            var targetPath = Path.Combine(serverDir, $"{SanitizeSegment(key)}.json");
+            var tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+
+            var json = JsonSerializer.Serialize(payload, typeInfo);
+            await File.WriteAllTextAsync(tempPath, json, Encoding.UTF8);
+            File.Move(tempPath, targetPath, overwrite: true);
+        }
+        catch
+        {
+            // Caching is strictly best-effort and must never break live operations.
+        }
+    }
+
+    public async Task<(T? Value, DateTimeOffset? CachedAtUtc)> TryLoadCacheAsync<T>(
+        string serverId,
+        string key,
+        JsonTypeInfo<T> typeInfo,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(serverId) || string.IsNullOrWhiteSpace(key))
+        {
+            return (default, null);
+        }
+
+        try
+        {
+            var path = Path.Combine(_cacheRootDir, SanitizeSegment(serverId), $"{SanitizeSegment(key)}.json");
+            if (!File.Exists(path))
+            {
+                return (default, null);
+            }
+
+            var updated = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+            var json = await File.ReadAllTextAsync(path, ct);
+            var value = JsonSerializer.Deserialize(json, typeInfo);
+            return (value, updated);
+        }
+        catch
+        {
+            return (default, null);
+        }
+    }
+
+    public CacheSummaryInfo GetCacheSummary(string? serverId = null)
+    {
+        try
+        {
+            var targetDir = string.IsNullOrWhiteSpace(serverId)
+                ? _cacheRootDir
+                : Path.Combine(_cacheRootDir, SanitizeSegment(serverId));
+
+            if (!Directory.Exists(targetDir))
+            {
+                return new CacheSummaryInfo(0, 0, null);
+            }
+
+            var files = Directory.GetFiles(targetDir, "*.json", SearchOption.AllDirectories);
+            long totalBytes = 0;
+            DateTimeOffset? latest = null;
+            foreach (var file in files)
+            {
+                var fi = new FileInfo(file);
+                totalBytes += fi.Length;
+                var utc = new DateTimeOffset(fi.LastWriteTimeUtc, TimeSpan.Zero);
+                if (latest is null || utc > latest)
+                {
+                    latest = utc;
+                }
+            }
+
+            return new CacheSummaryInfo(files.Length, totalBytes, latest);
+        }
+        catch
+        {
+            return new CacheSummaryInfo(0, 0, null);
+        }
+    }
+
+    public void ClearCache(string? serverId = null)
+    {
+        try
+        {
+            var targetDir = string.IsNullOrWhiteSpace(serverId)
+                ? _cacheRootDir
+                : Path.Combine(_cacheRootDir, SanitizeSegment(serverId));
+
+            if (Directory.Exists(targetDir))
+            {
+                Directory.Delete(targetDir, recursive: true);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    public void SaveEnrollmentDraft(EnrollmentDraftRecord draft)
+    {
+        lock (_fileLock)
+        {
+            try
+            {
+                Directory.CreateDirectory(_draftsRootDir);
+                var path = GetDraftPath(draft.ServerProfileId, draft.SchoolId);
+                var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
+                var json = JsonSerializer.Serialize(draft, ResilienceJsonContext.Default.EnrollmentDraftRecord);
+                File.WriteAllText(tempPath, json, Encoding.UTF8);
+                File.Move(tempPath, path, overwrite: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    public EnrollmentDraftRecord? LoadEnrollmentDraft(string serverProfileId, int? schoolId)
+    {
+        lock (_fileLock)
+        {
+            try
+            {
+                var path = GetDraftPath(serverProfileId, schoolId);
+                if (!File.Exists(path))
+                {
+                    return null;
+                }
+
+                var json = File.ReadAllText(path, Encoding.UTF8);
+                var draft = JsonSerializer.Deserialize(json, ResilienceJsonContext.Default.EnrollmentDraftRecord);
+                if (draft is null)
+                {
+                    return null;
+                }
+
+                if (DateTimeOffset.UtcNow - draft.SavedAtUtc > TimeSpan.FromDays(7))
+                {
+                    ClearEnrollmentDraft(serverProfileId, schoolId);
+                    return null;
+                }
+
+                return draft;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+
+    public void ClearEnrollmentDraft(string serverProfileId, int? schoolId)
+    {
+        lock (_fileLock)
+        {
+            try
+            {
+                var path = GetDraftPath(serverProfileId, schoolId);
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private string GetDraftPath(string serverProfileId, int? schoolId)
+    {
+        var serverToken = SanitizeSegment(string.IsNullOrWhiteSpace(serverProfileId) ? "default" : serverProfileId);
+        var schoolToken = schoolId?.ToString() ?? "0";
+        return Path.Combine(_draftsRootDir, $"enrollment_{serverToken}_{schoolToken}.json");
+    }
+
+    private static string SanitizeSegment(string raw)
+    {
+        var sb = new StringBuilder(raw.Length);
+        foreach (var ch in raw)
+        {
+            sb.Append(char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '_');
+        }
+
+        var result = sb.ToString();
+        return result.Length == 0 ? "default" : (result.Length > 64 ? result[..64] : result);
+    }
+}

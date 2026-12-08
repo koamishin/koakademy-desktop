@@ -311,6 +311,29 @@
 
         <!-- ROW 1: INLINE FEEDBACK & CONDITIONAL POLICY OVERRIDES -->
         <StackPanel Grid.Row="1" Spacing="0">
+            <InfoBar
+                x:Name="DraftRecoveryBar"
+                Title="Unsaved Enrollment Draft Found"
+                Margin="16,6,16,0"
+                IsClosable="True"
+                IsOpen="False"
+                Severity="Informational">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Name="RestoreDraftButton"
+                        Click="RestoreDraftButton_Click"
+                        Content="Restore Draft"
+                        Style="{StaticResource AccentButtonStyle}" />
+                </InfoBar.ActionButton>
+                <InfoBar.Content>
+                    <Button
+                        x:Name="DiscardDraftButton"
+                        Margin="0,0,0,8"
+                        Click="DiscardDraftButton_Click"
+                        Content="Discard Saved Draft" />
+                </InfoBar.Content>
+            </InfoBar>
+
             <InfoBar x:Name="PageInfoBar" Margin="16,6,16,6" IsClosable="True" IsOpen="False" Severity="Warning" />
 
             <Border
@@ -429,7 +452,8 @@
                                                 Header="Downpayment"
                                                 Minimum="0"
                                                 SpinButtonPlacementMode="Hidden"
-                                                Value="0" />
+                                                Value="0"
+                                                ValueChanged="DraftField_Changed" />
                                         </Grid>
 
                                         <TextBox
@@ -437,7 +461,8 @@
                                             AcceptsReturn="True"
                                             Header="Remarks (Optional)"
                                             MinHeight="60"
-                                            PlaceholderText="Registrar or scholarship notes..." />
+                                            PlaceholderText="Registrar or scholarship notes..."
+                                            TextChanged="DraftTextField_Changed" />
 
                                         <StackPanel Spacing="2" Margin="0,2,0,0">
                                             <CheckBox x:Name="ForceOverloadCheck" Content="Force class overload if section is full" IsChecked="False" />
