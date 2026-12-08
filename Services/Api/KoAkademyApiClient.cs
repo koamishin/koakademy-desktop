@@ -427,6 +427,20 @@ public sealed partial class KoAkademyApiClient
         }
     }
 
+    public async Task<bool> SendHeartbeatAsync(string baseUrl, string token, CancellationToken ct = default)
+    {
+        try
+        {
+            using var request = BuildRequest(HttpMethod.Post, baseUrl, "/api/v1/auth/heartbeat", token);
+            using var response = await _httpClient.SendAsync(request, ct);
+            return response.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public async Task<ApiResult<MfaStatusData>> GetMfaStatusAsync(string baseUrl, string token, CancellationToken ct = default)
     {
         try

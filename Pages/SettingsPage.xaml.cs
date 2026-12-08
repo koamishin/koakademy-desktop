@@ -6,6 +6,7 @@ using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Resilience;
+using KoAkademyDesktop.Services.Security;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
 using KoAkademyDesktop.Views.Common;
@@ -25,6 +26,7 @@ public sealed partial class SettingsPage : Page
     private readonly DirectPrintService _directPrintService;
     private readonly DesktopNotificationService _notificationService;
     private readonly LocalResilienceStore _resilienceStore;
+    private readonly SecureConnectionService _securityService;
     private readonly AppSessionContext _session;
     private readonly AuthSessionService _authService;
     private readonly AppUpdateService _updateService;
@@ -43,6 +45,7 @@ public sealed partial class SettingsPage : Page
         _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
         _notificationService = App.Services.GetRequiredService<DesktopNotificationService>();
         _resilienceStore = App.Services.GetRequiredService<LocalResilienceStore>();
+        _securityService = App.Services.GetRequiredService<SecureConnectionService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _authService = App.Services.GetRequiredService<AuthSessionService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
@@ -90,6 +93,9 @@ public sealed partial class SettingsPage : Page
         };
         MinimizeToTrayToggle.IsOn = prefs.MinimizeToTray;
         DesktopNotificationsToggle.IsOn = prefs.EnableDesktopNotifications;
+        RequireHttpsToggle.IsOn = prefs.RequireHttpsForRemoteServers;
+        EnablePinningToggle.IsOn = prefs.EnableCertificatePinning;
+        DpapiEncryptionToggle.IsOn = prefs.EncryptLocalCacheWithDpapi;
         AutoCheckUpdatesToggle.IsOn = prefs.AutoCheckUpdates;
 
         _brandingService.BrandingChanged -= BrandingService_BrandingChanged;
@@ -104,6 +110,7 @@ public sealed partial class SettingsPage : Page
         RefreshServerBrandingCard();
         RefreshPrintersUi();
         RefreshCacheSummaryUi();
+        RefreshConnectionSecurityUi();
 
         SessionUserText.Text = _session.User is not null
             ? $"{_session.User.Name} · {_session.User.RoleLabel}"
@@ -663,6 +670,115 @@ public sealed partial class SettingsPage : Page
     private void LockNowButton_Click(object sender, RoutedEventArgs e)
     {
         App.MainWindowInstance?.LockWorkstation();
+    }
+
+    private void RefreshConnectionSecurityUi()
+    {
+        var active = _profileService.GetActiveProfile();
+        var snap = _securityService.GetSnapshotForServer(active);
+        var isPinned = !string.IsNullOrWhiteSpace(active.PinnedSpkiSha256);
+
+        ResetPinButton.Visibility = isPinned ? Visibility.Visible : Visibility.Collapsed;
+
+        if (snap is null)
+        {
+            TlsStatusBadgeText.Text = active.BaseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                ? (isPinned ? "HTTPS · Pinned" : "HTTPS · Ready")
+                : "HTTP";
+            TlsProtocolCipherText.Text = $"{active.BaseUrl} · Click 'Inspect TLS Now' for live handshake details";
+            TlsCertificateDetailsText.Text = "TLS 1.2 / 1.3 minimum enforced with redirect downgrade protection.";
+            TlsSpkiPinText.Text = isPinned
+                ? $"Pinned SPKI (SHA-256): {active.PinnedSpkiSha256}"
+                : "SPKI Pin: Not pinned yet (inspect TLS to pin this server's public key).";
+            return;
+        }
+
+        if (!snap.IsHttps)
+        {
+            TlsStatusBadgeText.Text = "Local HTTP";
+            TlsStatusBadgeBorder.Background = ThemeBrushHelper.GetBrush(this, "KoWarningSoftBrush");
+            TlsStatusBadgeText.Foreground = ThemeBrushHelper.GetBrush(this, "KoWarningBrush");
+        }
+        else if (!string.IsNullOrWhiteSpace(snap.WarningMessage) || snap.PinMatches == false)
+        {
+            TlsStatusBadgeText.Text = "Attention";
+            TlsStatusBadgeBorder.Background = ThemeBrushHelper.GetBrush(this, "KoDangerSoftBrush");
+            TlsStatusBadgeText.Foreground = ThemeBrushHelper.GetBrush(this, "KoDangerBrush");
+        }
+        else
+        {
+            TlsStatusBadgeText.Text = snap.IsPinned ? $"{snap.TlsProtocol} · Pinned" : $"{snap.TlsProtocol} · Verified";
+            TlsStatusBadgeBorder.Background = ThemeBrushHelper.GetBrush(this, "KoSuccessSoftBrush");
+            TlsStatusBadgeText.Foreground = ThemeBrushHelper.GetBrush(this, "KoSuccessBrush");
+        }
+
+        TlsProtocolCipherText.Text = $"{snap.Host} · {snap.TlsProtocol} · {snap.CipherSuite}";
+        TlsCertificateDetailsText.Text = snap.CertSubject is not null
+            ? $"Issued to {snap.CertSubject} by {snap.CertIssuer ?? "Trusted CA"} · Expires {snap.CertNotAfterUtc?.LocalDateTime:MMM dd, yyyy}" +
+              (snap.RevocationChecked ? " · Revocation Verified" : " · Chain Verified (Offline CRL)")
+            : (snap.WarningMessage ?? "No TLS certificate presented.");
+
+        TlsSpkiPinText.Text = !string.IsNullOrWhiteSpace(snap.WarningMessage)
+            ? $"Security Notice: {snap.WarningMessage}"
+            : (snap.IsPinned
+                ? $"Pinned SPKI (SHA-256): {active.PinnedSpkiSha256} (Matches live server)"
+                : (!string.IsNullOrWhiteSpace(snap.SpkiSha256)
+                    ? $"Observed SPKI (SHA-256): {snap.SpkiSha256} (Not pinned yet)"
+                    : "SPKI Pin: Available for HTTPS servers only."));
+    }
+
+    private async void InspectTlsButton_Click(object sender, RoutedEventArgs e)
+    {
+        InspectTlsButton.IsEnabled = false;
+        TlsProtocolCipherText.Text = "Performing live TLS 1.2/1.3 handshake inspection...";
+        var active = _profileService.GetActiveProfile();
+        _ = await _securityService.InspectLiveTlsAsync(active.BaseUrl);
+        InspectTlsButton.IsEnabled = true;
+        RefreshConnectionSecurityUi();
+    }
+
+    private async void PinCertificateButton_Click(object sender, RoutedEventArgs e)
+    {
+        PinCertificateButton.IsEnabled = false;
+        var active = _profileService.GetActiveProfile();
+        var existing = _securityService.GetSnapshotForServer(active);
+        if (existing is null || string.IsNullOrWhiteSpace(existing.SpkiSha256))
+        {
+            _ = await _securityService.InspectLiveTlsAsync(active.BaseUrl);
+        }
+
+        var pinned = _securityService.PinActiveServerCertificate();
+        PinCertificateButton.IsEnabled = true;
+        RefreshConnectionSecurityUi();
+        if (!pinned)
+        {
+            TlsSpkiPinText.Text = "Could not pin certificate. Ensure the active server uses a valid reachable HTTPS endpoint.";
+        }
+    }
+
+    private void ResetPinButton_Click(object sender, RoutedEventArgs e)
+    {
+        _securityService.ClearActiveServerCertificatePin();
+        RefreshConnectionSecurityUi();
+    }
+
+    private void RequireHttpsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { RequireHttpsForRemoteServers = RequireHttpsToggle.IsOn });
+    }
+
+    private void EnablePinningToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { EnableCertificatePinning = EnablePinningToggle.IsOn });
+        RefreshConnectionSecurityUi();
+    }
+
+    private void DpapiEncryptionToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { EncryptLocalCacheWithDpapi = DpapiEncryptionToggle.IsOn });
     }
 
     private void DesktopNotificationsToggle_Toggled(object sender, RoutedEventArgs e)

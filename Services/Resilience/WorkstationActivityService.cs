@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Security;
 
 namespace KoAkademyDesktop.Services.Resilience;
 
@@ -36,13 +38,15 @@ public sealed class WorkstationActivityService
 {
     private const int MaxEntriesPerDay = 100;
 
+    private readonly ServerProfileService _profileService;
     private readonly string _activityDir;
     private readonly List<WorkstationActivityEntry> _entries = [];
     private readonly object _sync = new();
     private string _loadedDateKey;
 
-    public WorkstationActivityService()
+    public WorkstationActivityService(ServerProfileService profileService)
     {
+        _profileService = profileService;
         _activityDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "KoAkademyDesktop",
@@ -172,7 +176,12 @@ public sealed class WorkstationActivityService
                 return;
             }
 
-            var json = File.ReadAllText(path, Encoding.UTF8);
+            var rawBytes = File.ReadAllBytes(path);
+            var json = WindowsDpapiHelper.UnprotectText(rawBytes);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return;
+            }
             var parsed = JsonSerializer.Deserialize(json, ActivityLogJsonContext.Default.ListWorkstationActivityEntry);
             if (parsed is not null)
             {
@@ -193,7 +202,8 @@ public sealed class WorkstationActivityService
             var path = GetDateFilePath(_loadedDateKey);
             var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
             var json = JsonSerializer.Serialize(_entries, ActivityLogJsonContext.Default.ListWorkstationActivityEntry);
-            File.WriteAllText(tmp, json, Encoding.UTF8);
+            var bytes = WindowsDpapiHelper.ProtectText(json, _profileService.Preferences.EncryptLocalCacheWithDpapi);
+            File.WriteAllBytes(tmp, bytes);
             File.Move(tmp, path, overwrite: true);
         }
         catch

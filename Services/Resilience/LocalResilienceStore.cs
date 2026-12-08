@@ -2,6 +2,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Security;
 
 namespace KoAkademyDesktop.Services.Resilience;
 
@@ -45,18 +47,22 @@ public sealed partial class ResilienceJsonContext : JsonSerializerContext;
 /// </summary>
 public sealed class LocalResilienceStore
 {
+    private readonly ServerProfileService _profileService;
     private readonly string _cacheRootDir;
     private readonly string _draftsRootDir;
     private readonly object _fileLock = new();
 
-    public LocalResilienceStore()
+    public LocalResilienceStore(ServerProfileService profileService)
     {
+        _profileService = profileService;
         var appRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "KoAkademyDesktop");
         _cacheRootDir = Path.Combine(appRoot, "Cache");
         _draftsRootDir = Path.Combine(appRoot, "Drafts");
     }
+
+    private bool UseDpapi => _profileService.Preferences.EncryptLocalCacheWithDpapi;
 
     public async Task SaveCacheAsync<T>(string serverId, string key, T payload, JsonTypeInfo<T> typeInfo)
     {
@@ -73,7 +79,8 @@ public sealed class LocalResilienceStore
             var tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
 
             var json = JsonSerializer.Serialize(payload, typeInfo);
-            await File.WriteAllTextAsync(tempPath, json, Encoding.UTF8);
+            var bytes = WindowsDpapiHelper.ProtectText(json, UseDpapi);
+            await File.WriteAllBytesAsync(tempPath, bytes);
             File.Move(tempPath, targetPath, overwrite: true);
         }
         catch
@@ -102,7 +109,12 @@ public sealed class LocalResilienceStore
             }
 
             var updated = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
-            var json = await File.ReadAllTextAsync(path, ct);
+            var rawBytes = await File.ReadAllBytesAsync(path, ct);
+            var json = WindowsDpapiHelper.UnprotectText(rawBytes);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return (default, null);
+            }
             var value = JsonSerializer.Deserialize(json, typeInfo);
             return (value, updated);
         }
@@ -175,7 +187,8 @@ public sealed class LocalResilienceStore
                 var path = GetDraftPath(draft.ServerProfileId, draft.SchoolId);
                 var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
                 var json = JsonSerializer.Serialize(draft, ResilienceJsonContext.Default.EnrollmentDraftRecord);
-                File.WriteAllText(tempPath, json, Encoding.UTF8);
+                var bytes = WindowsDpapiHelper.ProtectText(json, UseDpapi);
+                File.WriteAllBytes(tempPath, bytes);
                 File.Move(tempPath, path, overwrite: true);
             }
             catch
@@ -196,7 +209,12 @@ public sealed class LocalResilienceStore
                     return null;
                 }
 
-                var json = File.ReadAllText(path, Encoding.UTF8);
+                var rawBytes = File.ReadAllBytes(path);
+                var json = WindowsDpapiHelper.UnprotectText(rawBytes);
+                if (string.IsNullOrWhiteSpace(json))
+                {
+                    return null;
+                }
                 var draft = JsonSerializer.Deserialize(json, ResilienceJsonContext.Default.EnrollmentDraftRecord);
                 if (draft is null)
                 {

@@ -17,6 +17,8 @@ public sealed record ServerProfile
     public string? CachedIconPngPath { get; init; }
     public string? CachedIconIcoPath { get; init; }
     public DateTimeOffset? BrandingFetchedAtUtc { get; init; }
+    public string? PinnedSpkiSha256 { get; init; }
+    public DateTimeOffset? CertificatePinnedAtUtc { get; init; }
 
     [JsonIgnore]
     public string EffectiveAppName
@@ -84,6 +86,10 @@ public sealed record AppPreferences
     public bool AutoCheckUpdates { get; init; } = true;
     public string? SkippedUpdateVersion { get; init; }
     public DateTimeOffset? LastUpdateCheckUtc { get; init; }
+    public bool RequireHttpsForRemoteServers { get; init; } = true;
+    public bool EnableCertificatePinning { get; init; } = true;
+    public bool EncryptLocalCacheWithDpapi { get; init; } = true;
+    public string? WorkstationDeviceId { get; init; }
 }
 
 // --- Auth DTOs ---

@@ -204,6 +204,24 @@ public sealed class ServerProfileService
         return updated;
     }
 
+    public void UpdateServerPin(string profileId, string? spkiSha256)
+    {
+        var idx = _profiles.FindIndex(p => p.Id == profileId);
+        if (idx < 0)
+        {
+            return;
+        }
+
+        _profiles[idx] = _profiles[idx] with
+        {
+            PinnedSpkiSha256 = string.IsNullOrWhiteSpace(spkiSha256) ? null : spkiSha256.Trim(),
+            CertificatePinnedAtUtc = string.IsNullOrWhiteSpace(spkiSha256) ? null : DateTimeOffset.UtcNow,
+        };
+
+        SaveProfiles();
+        ProfilesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public void UpdateProfileMetadata(string profileId, string? lastEmail, int? lastSchoolId)
     {
         var idx = _profiles.FindIndex(p => p.Id == profileId);
@@ -331,6 +349,12 @@ public sealed class ServerProfileService
             _profiles.Add(local);
             _preferences = _preferences with { ActiveServerProfileId = local.Id };
             SaveProfiles();
+            SavePreferences();
+        }
+
+        if (string.IsNullOrWhiteSpace(_preferences.WorkstationDeviceId))
+        {
+            _preferences = _preferences with { WorkstationDeviceId = Guid.NewGuid().ToString("N") };
             SavePreferences();
         }
     }

@@ -6,6 +6,7 @@ using KoAkademyDesktop.Services.Finance;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Resilience;
+using KoAkademyDesktop.Services.Security;
 using KoAkademyDesktop.Services.Shell;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
@@ -35,16 +36,28 @@ public partial class App : Application
         services.AddSingleton<AppSessionContext>();
         services.AddSingleton<CredentialVaultService>();
         services.AddSingleton<ServerProfileService>();
+        services.AddSingleton<SecureConnectionService>();
+        services.AddTransient<SecureApiDelegatingHandler>();
         services.AddSingleton<LocalResilienceStore>();
         services.AddSingleton<WorkstationActivityService>();
         services.AddSingleton<DesktopSocialOAuthService>();
         services.AddSingleton<ThemeService>();
 
-        services.AddHttpClient<KoAkademyApiClient>();
-        services.AddHttpClient<AdminWorkspaceService>();
-        services.AddHttpClient<StudentManagementService>();
-        services.AddHttpClient<EnrollmentManagementService>();
-        services.AddHttpClient<DesktopDocumentService>();
+        services.AddHttpClient<KoAkademyApiClient>()
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
+        services.AddHttpClient<AdminWorkspaceService>()
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
+        services.AddHttpClient<StudentManagementService>()
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
+        services.AddHttpClient<EnrollmentManagementService>()
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
+        services.AddHttpClient<DesktopDocumentService>()
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
         services.AddSingleton<DocumentOcrService>();
         services.AddHttpClient("GitHubUpdates");
         services.AddHttpClient("ServerBranding");

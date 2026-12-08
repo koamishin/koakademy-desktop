@@ -8,6 +8,7 @@ using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Resilience;
+using KoAkademyDesktop.Services.Security;
 using KoAkademyDesktop.Services.Shell;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
@@ -42,11 +43,13 @@ public sealed partial class MainWindow : Window
 {
     private readonly AppSessionContext _session;
     private readonly AuthSessionService _authService;
+    private readonly KoAkademyApiClient _apiClient;
     private readonly AdminWorkspaceService _workspaceService;
     private readonly EnrollmentManagementService _enrollmentService;
     private readonly ThemeService _themeService;
     private readonly AppBrandingService _brandingService;
     private readonly ServerProfileService _profileService;
+    private readonly SecureConnectionService _securityService;
     private readonly BarcodeScannerService _scannerService;
     private readonly DirectPrintService _directPrintService;
     private readonly WorkstationActivityService _activityService;
@@ -55,6 +58,8 @@ public sealed partial class MainWindow : Window
     private readonly IdleLockMonitorService _idleLockService;
     private readonly AppUpdateService _updateService;
 
+    private CancellationTokenSource? _heartbeatCts;
+    private bool _handlingUnauthorized;
     private string _activeActivityFilter = "all";
 
     private sealed class WorkspaceTabState
@@ -93,11 +98,13 @@ public sealed partial class MainWindow : Window
 
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _authService = App.Services.GetRequiredService<AuthSessionService>();
+        _apiClient = App.Services.GetRequiredService<KoAkademyApiClient>();
         _workspaceService = App.Services.GetRequiredService<AdminWorkspaceService>();
         _enrollmentService = App.Services.GetRequiredService<EnrollmentManagementService>();
         _themeService = App.Services.GetRequiredService<ThemeService>();
         _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
+        _securityService = App.Services.GetRequiredService<SecureConnectionService>();
         _scannerService = App.Services.GetRequiredService<BarcodeScannerService>();
         _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
         _activityService = App.Services.GetRequiredService<WorkstationActivityService>();
@@ -138,6 +145,7 @@ public sealed partial class MainWindow : Window
         _trayService.Initialize(_brandingService.CurrentAppName, _brandingService.CurrentIconIcoPath);
 
         _idleLockService.IdleLockTriggered += IdleLockService_IdleLockTriggered;
+        _securityService.UnauthorizedSessionDetected += SecurityService_UnauthorizedSessionDetected;
 
         ApplyBrandingChrome();
     }
@@ -547,9 +555,11 @@ public sealed partial class MainWindow : Window
             NavigateToTag("overview");
             _notificationService.Start();
             _idleLockService.Start();
+            StartPresenceHeartbeat();
         }
         else
         {
+            StopPresenceHeartbeat();
             UnlockWorkstationInternal();
             _idleLockService.Stop();
             _notificationService.Stop();
@@ -1645,8 +1655,88 @@ public sealed partial class MainWindow : Window
         ShiftSwitchOperatorButton.IsEnabled = true;
     }
 
+    private void StartPresenceHeartbeat()
+    {
+        StopPresenceHeartbeat();
+        if (_isDebugCaptureMode || !_session.IsAuthenticated || _session.IsDemoPreview)
+        {
+            return;
+        }
+
+        _heartbeatCts = new CancellationTokenSource();
+        var ct = _heartbeatCts.Token;
+        _ = RunPresenceHeartbeatLoopAsync(ct);
+    }
+
+    private void StopPresenceHeartbeat()
+    {
+        _heartbeatCts?.Cancel();
+        _heartbeatCts?.Dispose();
+        _heartbeatCts = null;
+    }
+
+    private async Task RunPresenceHeartbeatLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(3));
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (_isWorkstationLocked || !_session.IsAuthenticated || _session.IsDemoPreview)
+                {
+                    continue;
+                }
+
+                var server = _session.ActiveServer;
+                var token = _session.AccessToken;
+                if (server is not null && !string.IsNullOrWhiteSpace(token))
+                {
+                    _ = await _apiClient.SendHeartbeatAsync(server.BaseUrl, token, ct);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+        }
+    }
+
+    private void SecurityService_UnauthorizedSessionDetected(object? sender, string reason)
+    {
+        if (!_session.IsAuthenticated || _session.IsDemoPreview || _handlingUnauthorized)
+        {
+            return;
+        }
+
+        _handlingUnauthorized = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                if (!_session.IsAuthenticated || _session.IsDemoPreview)
+                {
+                    return;
+                }
+
+                _session.SignOut();
+                ShellInfoBar.Severity = InfoBarSeverity.Warning;
+                ShellInfoBar.Message = reason;
+                ShellInfoBar.IsOpen = true;
+            }
+            finally
+            {
+                _handlingUnauthorized = false;
+            }
+        });
+    }
+
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        StopPresenceHeartbeat();
+        _securityService.UnauthorizedSessionDetected -= SecurityService_UnauthorizedSessionDetected;
+
         _idleLockService.IdleLockTriggered -= IdleLockService_IdleLockTriggered;
         _idleLockService.Dispose();
 
