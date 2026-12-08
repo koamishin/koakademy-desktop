@@ -182,6 +182,26 @@ public sealed record VerifyStudentGateData(
     [property: JsonPropertyName("student_type")] string? StudentType,
     [property: JsonPropertyName("note")] string? Note);
 
+public sealed record RecordPaymentRequest(
+    [property: JsonPropertyName("student_query")] string StudentQuery,
+    [property: JsonPropertyName("amount")] double Amount,
+    [property: JsonPropertyName("payment_method")] string PaymentMethod,
+    [property: JsonPropertyName("reference_number")] string? ReferenceNumber = null,
+    [property: JsonPropertyName("remarks")] string? Remarks = null);
+
+public sealed record RecordPaymentEnvelope(
+    [property: JsonPropertyName("message")] string? Message,
+    [property: JsonPropertyName("data")] RecordedPaymentDto? Data);
+
+public sealed record RecordedPaymentDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("receipt_number")] string ReceiptNumber,
+    [property: JsonPropertyName("student_name")] string StudentName,
+    [property: JsonPropertyName("student_id")] string StudentId,
+    [property: JsonPropertyName("amount")] double Amount,
+    [property: JsonPropertyName("payment_method")] string PaymentMethod,
+    [property: JsonPropertyName("balance_after")] double BalanceAfter);
+
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
@@ -197,4 +217,7 @@ public sealed record VerifyStudentGateData(
 [JsonSerializable(typeof(VerifyStudentGateRequest))]
 [JsonSerializable(typeof(VerifyStudentGateEnvelope))]
 [JsonSerializable(typeof(VerifyStudentGateData))]
+[JsonSerializable(typeof(RecordPaymentRequest))]
+[JsonSerializable(typeof(RecordPaymentEnvelope))]
+[JsonSerializable(typeof(RecordedPaymentDto))]
 public sealed partial class AdminWorkspaceJsonContext : JsonSerializerContext;

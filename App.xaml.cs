@@ -2,6 +2,7 @@
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Finance;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
@@ -44,6 +45,7 @@ public partial class App : Application
         services.AddSingleton<AppBrandingService>();
         services.AddSingleton<DirectPrintService>();
         services.AddSingleton<BarcodeScannerService>();
+        services.AddSingleton<CashierShiftService>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<AuthSessionService>();
 

@@ -1,12 +1,18 @@
+using System.Globalization;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Finance;
+using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Navigation;
 
 namespace KoAkademyDesktop.Views.Finance;
 
@@ -14,12 +20,22 @@ public sealed partial class FinancePage : Page
 {
     private readonly AdminWorkspaceService _workspaceService;
     private readonly AppSessionContext _session;
+    private readonly AppBrandingService _brandingService;
+    private readonly ServerProfileService _profileService;
+    private readonly DirectPrintService _directPrintService;
+    private readonly CashierShiftService _shiftService;
 
-    private bool _showingRequests = true;
+    private string _activeMode = "pos"; // "pos" | "requests" | "payments"
     private List<TuitionRequestItemDto> _requests = [];
     private List<PaymentItemDto> _payments = [];
+    private List<StudentItemDto> _posStudents = [];
+    private StudentItemDto? _selectedPosStudent;
+    private ReceiptPrintPayload? _lastPrintedReceipt;
     private TuitionRequestItemDto? _selectedRequest;
+    private PaymentItemDto? _selectedPayment;
+    private string? _pendingPosQuery;
     private CancellationTokenSource? _searchDebounceCts;
+    private CancellationTokenSource? _posSearchCts;
 
     public FinancePage()
     {
@@ -27,6 +43,10 @@ public sealed partial class FinancePage : Page
 
         _workspaceService = App.Services.GetRequiredService<AdminWorkspaceService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
+        _brandingService = App.Services.GetRequiredService<AppBrandingService>();
+        _profileService = App.Services.GetRequiredService<ServerProfileService>();
+        _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
+        _shiftService = App.Services.GetRequiredService<CashierShiftService>();
 
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(FinanceListView, 170);
 
@@ -37,22 +57,62 @@ public sealed partial class FinancePage : Page
 
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);
 
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        if (e.Parameter is CashierPosNavArgs args)
+        {
+            _pendingPosQuery = args.StudentQuery;
+            if (args.OpenPosTab)
+            {
+                _activeMode = "pos";
+            }
+        }
+    }
+
     private void FinancePage_ActualThemeChanged(FrameworkElement sender, object args)
     {
         RenderTable();
+        RenderPosStudentMatches();
+        UpdateChangeAndPreview();
     }
 
     private async void FinancePage_Loaded(object sender, RoutedEventArgs e)
     {
         _session.ContextChanged += Session_ContextChanged;
+        _shiftService.ShiftUpdated += ShiftService_ShiftUpdated;
+
+        var prefs = _profileService.Preferences;
+        PosAutoPrintCheckBox.IsChecked = prefs.AutoPrintReceiptOnPayment;
+        PosKickDrawerCheckBox.IsChecked = prefs.OpenCashDrawerOnCashPayment;
+        PosPrinterTargetText.Text = string.IsNullOrWhiteSpace(prefs.DefaultReceiptPrinter)
+            ? $"Preview Only ({prefs.ReceiptPaperWidthMm} mm)"
+            : $"{prefs.DefaultReceiptPrinter} · {prefs.ReceiptPaperWidthMm} mm";
+
         SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
+        RefreshShiftStrip();
+        ApplyActiveModeVisibility();
+
+        if (!string.IsNullOrWhiteSpace(_pendingPosQuery))
+        {
+            PosStudentSearchBox.Text = _pendingPosQuery;
+            await LoadPosStudentsAsync(_pendingPosQuery, autoSelectFirst: true);
+            _pendingPosQuery = null;
+        }
+        else
+        {
+            await LoadPosStudentsAsync(string.Empty, autoSelectFirst: true);
+        }
+
         await LoadDataAsync();
     }
 
     private void FinancePage_Unloaded(object sender, RoutedEventArgs e)
     {
         _searchDebounceCts?.Cancel();
+        _posSearchCts?.Cancel();
         _session.ContextChanged -= Session_ContextChanged;
+        _shiftService.ShiftUpdated -= ShiftService_ShiftUpdated;
     }
 
     private void Session_ContextChanged(object? sender, EventArgs e)
@@ -61,27 +121,591 @@ public sealed partial class FinancePage : Page
         {
             SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
             FinanceSplitView.IsPaneOpen = false;
+            await LoadPosStudentsAsync(PosStudentSearchBox.Text, autoSelectFirst: false);
             await LoadDataAsync();
         });
     }
 
+    private void ShiftService_ShiftUpdated(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshShiftStrip);
+    }
+
+    private void RefreshShiftStrip()
+    {
+        ShiftCountText.Text = _shiftService.TransactionCount.ToString(CultureInfo.InvariantCulture);
+        ShiftCashText.Text = $"₱{_shiftService.CashTotal:N2}";
+        ShiftTotalText.Text = $"₱{_shiftService.GrandTotal:N2}";
+    }
+
     private async void ModeSelectorBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (!IsLoaded) return;
-
-        var wantRequests = sender.SelectedItem?.Tag?.ToString() != "payments";
-        if (wantRequests == _showingRequests)
+        if (!IsLoaded)
         {
             return;
         }
 
-        _showingRequests = wantRequests;
+        var next = sender.SelectedItem?.Tag?.ToString() ?? "pos";
+        if (string.Equals(next, _activeMode, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _activeMode = next;
         FinanceSplitView.IsPaneOpen = false;
-        await LoadDataAsync(isSoftRefresh: true);
+        ApplyActiveModeVisibility();
+
+        if (_activeMode == "pos")
+        {
+            SummaryText.Text = "Cashier Counter Ready";
+            if (_posStudents.Count == 0)
+            {
+                await LoadPosStudentsAsync(PosStudentSearchBox.Text, autoSelectFirst: true);
+            }
+        }
+        else
+        {
+            await LoadDataAsync(isSoftRefresh: true);
+        }
     }
+
+    private void ApplyActiveModeVisibility()
+    {
+        var isPos = _activeMode == "pos";
+        CashierPosView.Visibility = isPos ? Visibility.Visible : Visibility.Collapsed;
+        LedgerTableContainer.Visibility = isPos ? Visibility.Collapsed : Visibility.Visible;
+        PosShiftMetricsStrip.Visibility = isPos ? Visibility.Visible : Visibility.Collapsed;
+        SearchBox.Visibility = isPos ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // ── Cashier POS Counter Logic ───────────────────────────────────────────
+
+    private async void PosStudentSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+        {
+            return;
+        }
+
+        _posSearchCts?.Cancel();
+        _posSearchCts = new CancellationTokenSource();
+        var ct = _posSearchCts.Token;
+
+        try
+        {
+            await Task.Delay(180, ct);
+            await LoadPosStudentsAsync(sender.Text.Trim(), autoSelectFirst: false, ct);
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private async void PosStudentSearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        await LoadPosStudentsAsync(sender.Text.Trim(), autoSelectFirst: true);
+    }
+
+    private async Task LoadPosStudentsAsync(string query, bool autoSelectFirst, CancellationToken ct = default)
+    {
+        var res = await _workspaceService.GetStudentsAsync(string.IsNullOrWhiteSpace(query) ? null : query, ct);
+        if (ct.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _posStudents = res.IsSuccess && res.Data is not null ? res.Data : [];
+        RenderPosStudentMatches();
+
+        if (autoSelectFirst && _posStudents.Count > 0)
+        {
+            var exact = _posStudents.FirstOrDefault(s =>
+                string.Equals(s.StudentId, query, StringComparison.OrdinalIgnoreCase)) ?? _posStudents[0];
+            SelectPosStudent(exact);
+        }
+    }
+
+    private void RenderPosStudentMatches()
+    {
+        PosStudentMatchesList.Items.Clear();
+        var query = PosStudentSearchBox.Text.Trim();
+        var mono = new FontFamily("Cascadia Mono, Consolas");
+
+        for (var i = 0; i < Math.Min(_posStudents.Count, 8); i++)
+        {
+            var student = _posStudents[i];
+            var isSelected = _selectedPosStudent is not null && string.Equals(student.Id, _selectedPosStudent.Id, StringComparison.Ordinal);
+
+            var row = new Grid
+            {
+                ColumnSpacing = 10,
+                Padding = new Thickness(6, 5, 6, 5),
+                Tag = i,
+            };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var avatar = new PersonPicture { Width = 28, Height = 28, DisplayName = student.FullName, VerticalAlignment = VerticalAlignment.Center };
+            var info = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(this, student.FullName, query, fontSize: 12.5, baseWeight: FontWeights.SemiBold));
+            info.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(this, $"{student.StudentId} · {student.Program} · {student.YearLevel}", query, fontSize: 11, defaultFgKey: "TextFillColorSecondaryBrush"));
+
+            var balBadge = new Border
+            {
+                Padding = new Thickness(7, 2, 7, 2),
+                CornerRadius = new CornerRadius(4),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = BrushOf(student.Balance > 0 ? "KoWarningSoftBrush" : "KoSuccessSoftBrush"),
+                Child = new TextBlock
+                {
+                    Text = student.Balance > 0 ? student.BalanceFormatted : "Paid",
+                    FontFamily = mono,
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushOf(student.Balance > 0 ? "KoWarningBrush" : "KoSuccessBrush"),
+                },
+            };
+
+            Grid.SetColumn(avatar, 0);
+            Grid.SetColumn(info, 1);
+            Grid.SetColumn(balBadge, 2);
+            row.Children.Add(avatar);
+            row.Children.Add(info);
+            row.Children.Add(balBadge);
+
+            var border = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(1),
+                BorderBrush = isSelected ? BrushOf("KoBrandAccentBrush") : BrushOf("KoHairlineBorderBrush"),
+                Background = isSelected ? BrushOf("KoSurfaceSubtleBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                Tag = i,
+                Child = row,
+            };
+
+            PosStudentMatchesList.Items.Add(border);
+        }
+    }
+
+    private void PosStudentMatchesList_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is FrameworkElement fe && fe.Tag is int idx && idx >= 0 && idx < _posStudents.Count)
+        {
+            SelectPosStudent(_posStudents[idx]);
+        }
+    }
+
+    private void SelectPosStudent(StudentItemDto student)
+    {
+        _selectedPosStudent = student;
+        PosPostSuccessActions.Visibility = Visibility.Collapsed;
+        PosFeedbackBar.IsOpen = false;
+
+        PosStudentAvatar.DisplayName = student.FullName;
+        PosStudentNameText.Text = student.FullName;
+        PosStudentMetaText.Text = $"{student.StudentId} · {student.ProgramTitle} · {student.YearLevel}";
+
+        var isCleared = student.IsCleared && student.ActiveHoldsCount == 0;
+        PosClearanceText.Text = isCleared ? "Cleared" : $"{student.ActiveHoldsCount} Hold{(student.ActiveHoldsCount == 1 ? "" : "s")}";
+        PosClearanceBadge.Background = BrushOf(isCleared ? "KoSuccessSoftBrush" : "KoDangerSoftBrush");
+        PosClearanceText.Foreground = BrushOf(isCleared ? "KoSuccessBrush" : "KoDangerBrush");
+
+        PosTuitionText.Text = student.TuitionFormatted;
+        PosPaidText.Text = student.PaidFormatted;
+        PosBalanceText.Text = student.BalanceFormatted;
+        PosPaymentProgressBar.Value = student.PaidPercent;
+
+        if (student.Balance > 0)
+        {
+            PosAmountBox.Text = student.Balance.ToString("0.00", CultureInfo.InvariantCulture);
+            PosTenderedBox.Text = string.Empty;
+        }
+        else
+        {
+            PosAmountBox.Text = string.Empty;
+        }
+
+        RenderPosStudentMatches();
+        UpdateChangeAndPreview();
+    }
+
+    private void PresetAmount_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedPosStudent is null || sender is not Button btn || btn.Tag is not string tag)
+        {
+            return;
+        }
+
+        var amount = tag switch
+        {
+            "full" => _selectedPosStudent.Balance,
+            "half" => Math.Round(_selectedPosStudent.Balance / 2.0, 2),
+            "5000" => 5000.00,
+            "2500" => 2500.00,
+            _ => _selectedPosStudent.Balance,
+        };
+
+        if (amount > 0)
+        {
+            PosAmountBox.Text = amount.ToString("0.00", CultureInfo.InvariantCulture);
+            UpdateChangeAndPreview();
+        }
+    }
+
+    private void PosPaymentMethodComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded)
+        {
+            return;
+        }
+
+        var method = GetSelectedPaymentMethod();
+        var isCash = string.Equals(method, "Cash", StringComparison.OrdinalIgnoreCase);
+        PosTenderedBox.IsEnabled = isCash;
+        PosKickDrawerCheckBox.IsEnabled = isCash;
+        PosReferenceBox.Header = isCash ? "Reference Number (Optional for Cash)" : $"{method} Reference / Trace No.";
+
+        if (!isCash)
+        {
+            PosTenderedBox.Text = string.Empty;
+        }
+
+        UpdateChangeAndPreview();
+    }
+
+    private void PosAmountOrTender_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateChangeAndPreview();
+    }
+
+    private string GetSelectedPaymentMethod() =>
+        (PosPaymentMethodComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Cash";
+
+    private static double ParsePeso(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return 0;
+        }
+
+        var cleaned = raw.Replace("₱", string.Empty).Replace(",", string.Empty).Trim();
+        return double.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out var val) && val > 0
+            ? Math.Round(val, 2)
+            : 0;
+    }
+
+    private void UpdateChangeAndPreview()
+    {
+        var amount = ParsePeso(PosAmountBox.Text);
+        var method = GetSelectedPaymentMethod();
+        var isCash = string.Equals(method, "Cash", StringComparison.OrdinalIgnoreCase);
+        var tendered = isCash ? ParsePeso(PosTenderedBox.Text) : 0;
+
+        if (isCash && tendered > 0)
+        {
+            var diff = Math.Round(tendered - amount, 2);
+            if (diff < 0)
+            {
+                PosChangeLabel.Text = "SHORT BY";
+                PosChangeAmountText.Text = $"₱{Math.Abs(diff):N2}";
+                PosChangeAmountText.Foreground = BrushOf("KoDangerBrush");
+                PosChangeBanner.BorderBrush = BrushOf("KoDangerBrush");
+            }
+            else
+            {
+                PosChangeLabel.Text = "CHANGE DUE";
+                PosChangeAmountText.Text = $"₱{diff:N2}";
+                PosChangeAmountText.Foreground = BrushOf("KoSuccessBrush");
+                PosChangeBanner.BorderBrush = BrushOf("KoSuccessBrush");
+            }
+        }
+        else
+        {
+            PosChangeLabel.Text = isCash ? "EXACT CASH / CHANGE DUE" : $"{method.ToUpperInvariant()} EXACT TENDER";
+            PosChangeAmountText.Text = "₱0.00";
+            PosChangeAmountText.Foreground = BrushOf("TextFillColorPrimaryBrush");
+            PosChangeBanner.BorderBrush = BrushOf("KoHairlineBorderBrush");
+        }
+
+        var balAfter = _selectedPosStudent is not null
+            ? Math.Max(0, Math.Round(_selectedPosStudent.Balance - amount, 2))
+            : 0;
+        PosBalanceAfterText.Text = $"₱{balAfter:N2}";
+
+        if (_selectedPosStudent is not null && amount > 0)
+        {
+            var previewPayload = BuildReceiptPayload(
+                receiptNumber: "OR-PREVIEW",
+                student: _selectedPosStudent,
+                amount: amount,
+                method: method,
+                tendered: isCash && tendered > 0 ? tendered : (double?)null,
+                changeDue: isCash && tendered >= amount && tendered > 0 ? Math.Round(tendered - amount, 2) : (double?)null,
+                balanceAfter: balAfter);
+            PosReceiptPreviewText.Text = _directPrintService.BuildReceiptTextPreview(previewPayload);
+        }
+        else
+        {
+            PosReceiptPreviewText.Text = "Select a student and enter an amount to preview the Official Receipt...";
+        }
+    }
+
+    private ReceiptPrintPayload BuildReceiptPayload(
+        string receiptNumber,
+        StudentItemDto student,
+        double amount,
+        string method,
+        double? tendered,
+        double? changeDue,
+        double balanceAfter) =>
+        new(
+            InstitutionName: _brandingService.CurrentAppName,
+            CampusName: _session.ActiveSchoolDisplay,
+            TermLabel: _session.ActiveTermDisplay,
+            ReceiptNumber: receiptNumber,
+            PaidAt: DateTimeOffset.Now,
+            CashierName: _session.User?.Name ?? "Cashier",
+            StudentName: student.FullName,
+            StudentId: student.StudentId,
+            Program: $"{student.Program} · {student.YearLevel}",
+            PaymentMethod: method,
+            ReferenceNumber: string.IsNullOrWhiteSpace(PosReferenceBox.Text) ? null : PosReferenceBox.Text.Trim(),
+            AmountPaid: amount,
+            CashTendered: tendered,
+            ChangeDue: changeDue,
+            BalanceAfter: balanceAfter,
+            Remarks: string.IsNullOrWhiteSpace(PosRemarksBox.Text) ? null : PosRemarksBox.Text.Trim());
+
+    private async void PostPaymentAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (_activeMode == "pos")
+        {
+            args.Handled = true;
+            await ExecutePosPaymentAsync();
+        }
+    }
+
+    private async void PosPostPaymentButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ExecutePosPaymentAsync();
+    }
+
+    private async Task ExecutePosPaymentAsync()
+    {
+        if (_selectedPosStudent is null)
+        {
+            ShowPosFeedback("Select or scan a student before posting a payment.", InfoBarSeverity.Warning);
+            return;
+        }
+
+        var amount = ParsePeso(PosAmountBox.Text);
+        if (amount <= 0)
+        {
+            ShowPosFeedback("Enter a valid payment amount greater than ₱0.00.", InfoBarSeverity.Warning);
+            return;
+        }
+
+        var method = GetSelectedPaymentMethod();
+        var isCash = string.Equals(method, "Cash", StringComparison.OrdinalIgnoreCase);
+        var tendered = isCash ? ParsePeso(PosTenderedBox.Text) : 0;
+        if (isCash && tendered > 0 && tendered < amount)
+        {
+            ShowPosFeedback($"Cash tendered (₱{tendered:N2}) is less than the payment amount (₱{amount:N2}).", InfoBarSeverity.Error);
+            return;
+        }
+
+        PosPostPaymentButton.IsEnabled = false;
+        PosPostSpinner.IsActive = true;
+        PosPostSpinner.Visibility = Visibility.Visible;
+        PosPostButtonLabel.Text = "Posting Payment...";
+
+        try
+        {
+            var req = new RecordPaymentRequest(
+                StudentQuery: _selectedPosStudent.StudentId,
+                Amount: amount,
+                PaymentMethod: method,
+                ReferenceNumber: string.IsNullOrWhiteSpace(PosReferenceBox.Text) ? null : PosReferenceBox.Text.Trim(),
+                Remarks: string.IsNullOrWhiteSpace(PosRemarksBox.Text) ? "Counter POS payment via KoAkademy Desktop" : PosRemarksBox.Text.Trim());
+
+            var res = await _workspaceService.RecordPaymentAsync(req);
+            if (!res.IsSuccess || res.Data is null)
+            {
+                ShowPosFeedback(res.ErrorMessage ?? "Payment could not be recorded.", InfoBarSeverity.Error);
+                return;
+            }
+
+            var recorded = res.Data;
+            _shiftService.RecordTransaction(
+                recorded.ReceiptNumber,
+                recorded.StudentName,
+                recorded.StudentId,
+                recorded.PaymentMethod,
+                recorded.Amount,
+                req.ReferenceNumber);
+
+            var changeDue = isCash && tendered > 0 ? Math.Round(tendered - recorded.Amount, 2) : (double?)null;
+            _lastPrintedReceipt = BuildReceiptPayload(
+                recorded.ReceiptNumber,
+                _selectedPosStudent,
+                recorded.Amount,
+                recorded.PaymentMethod,
+                isCash && tendered > 0 ? tendered : null,
+                changeDue,
+                recorded.BalanceAfter);
+
+            PosReceiptPreviewText.Text = _directPrintService.BuildReceiptTextPreview(_lastPrintedReceipt);
+            PosPostSuccessActions.Visibility = Visibility.Visible;
+
+            var printNote = string.Empty;
+            if (PosAutoPrintCheckBox.IsChecked == true && _directPrintService.HasDefaultReceiptPrinter)
+            {
+                var printRes = _directPrintService.PrintThermalReceipt(
+                    _lastPrintedReceipt,
+                    kickCashDrawer: isCash && PosKickDrawerCheckBox.IsChecked == true);
+                printNote = printRes.IsSuccess
+                    ? $" · Printed to {printRes.PrinterName}"
+                    : $" · Print warning: {printRes.Message}";
+            }
+            else if (isCash && PosKickDrawerCheckBox.IsChecked == true && _directPrintService.HasDefaultReceiptPrinter)
+            {
+                _ = _directPrintService.KickCashDrawer();
+            }
+
+            // Refresh student balance cleanly in UI
+            _selectedPosStudent = _selectedPosStudent with { Balance = recorded.BalanceAfter };
+            PosBalanceText.Text = _selectedPosStudent.BalanceFormatted;
+            PosPaidText.Text = _selectedPosStudent.PaidFormatted;
+            PosPaymentProgressBar.Value = _selectedPosStudent.PaidPercent;
+            PosBalanceAfterText.Text = $"₱{recorded.BalanceAfter:N2}";
+
+            ShowPosFeedback(
+                $"Posted {recorded.ReceiptNumber} · ₱{recorded.Amount:N2} ({recorded.PaymentMethod}). Remaining balance: ₱{recorded.BalanceAfter:N2}{printNote}",
+                InfoBarSeverity.Success);
+
+            await LoadPosStudentsAsync(PosStudentSearchBox.Text.Trim(), autoSelectFirst: false);
+        }
+        finally
+        {
+            PosPostSpinner.IsActive = false;
+            PosPostSpinner.Visibility = Visibility.Collapsed;
+            PosPostButtonLabel.Text = "Post Payment & Print OR  (F9)";
+            PosPostPaymentButton.IsEnabled = true;
+        }
+    }
+
+    private void PosReprintOrButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lastPrintedReceipt is null)
+        {
+            return;
+        }
+
+        var res = _directPrintService.PrintThermalReceipt(_lastPrintedReceipt, kickCashDrawer: false);
+        ShowPosFeedback(res.Message, res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
+    }
+
+    private void PosNextStudentButton_Click(object sender, RoutedEventArgs e)
+    {
+        _selectedPosStudent = null;
+        PosStudentSearchBox.Text = string.Empty;
+        PosAmountBox.Text = string.Empty;
+        PosTenderedBox.Text = string.Empty;
+        PosReferenceBox.Text = string.Empty;
+        PosRemarksBox.Text = string.Empty;
+        PosPostSuccessActions.Visibility = Visibility.Collapsed;
+        PosFeedbackBar.IsOpen = false;
+        PosStudentNameText.Text = "Select a student to collect payment";
+        PosStudentMetaText.Text = "Scan a Student ID or pick from the list above";
+        PosTuitionText.Text = "₱0.00";
+        PosPaidText.Text = "₱0.00";
+        PosBalanceText.Text = "₱0.00";
+        PosPaymentProgressBar.Value = 0;
+        UpdateChangeAndPreview();
+        PosStudentSearchBox.Focus(FocusState.Programmatic);
+    }
+
+    private void ShowPosFeedback(string message, InfoBarSeverity severity)
+    {
+        PosFeedbackBar.Severity = severity;
+        PosFeedbackBar.Message = message;
+        PosFeedbackBar.IsOpen = true;
+    }
+
+    private async void ShiftXReadingButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (XamlRoot is null)
+        {
+            return;
+        }
+
+        var xText = _shiftService.BuildXReadingText(
+            _brandingService.CurrentAppName,
+            _session.User?.Name ?? "Cashier",
+            _session.ActiveTermDisplay,
+            _profileService.Preferences.ReceiptPaperWidthMm);
+
+        var dialog = new ContentDialog
+        {
+            Title = "Cashier Shift Reconciliation (X-Reading)",
+            Content = new ScrollViewer
+            {
+                MaxHeight = 440,
+                Content = new TextBlock
+                {
+                    Text = xText,
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                    FontSize = 12,
+                    IsTextSelectionEnabled = true,
+                },
+            },
+            PrimaryButtonText = _directPrintService.HasDefaultReceiptPrinter ? "Print X-Reading Slip" : "Copy Summary",
+            SecondaryButtonText = "Reset Shift",
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary)
+        {
+            if (_directPrintService.HasDefaultReceiptPrinter)
+            {
+                var printRes = _directPrintService.PrintRawTextSlip("Cashier Shift X-Reading", xText);
+                ShowPosFeedback(printRes.Message, printRes.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
+            }
+            else
+            {
+                var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                dp.SetText(xText);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+                ShowPosFeedback("Copied Shift X-Reading summary to clipboard.", InfoBarSeverity.Informational);
+            }
+        }
+        else if (result == ContentDialogResult.Secondary)
+        {
+            _shiftService.ResetShift();
+            ShowPosFeedback("Cashier shift counters reset for new shift.", InfoBarSeverity.Informational);
+        }
+    }
+
+    private void KickDrawerButton_Click(object sender, RoutedEventArgs e)
+    {
+        var res = _directPrintService.KickCashDrawer();
+        ShowPosFeedback(res.Message, res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
+    }
+
+    // ── Tuition Requests & Payments Ledger ──────────────────────────────────
 
     private async Task LoadDataAsync(bool isSoftRefresh = false, CancellationToken ct = default)
     {
+        if (_activeMode == "pos")
+        {
+            SummaryText.Text = $"{_shiftService.TransactionCount} shift ORs · ₱{_shiftService.GrandTotal:N2}";
+            return;
+        }
+
         if (isSoftRefresh)
         {
             SearchProgressBar.Visibility = Visibility.Visible;
@@ -95,7 +719,7 @@ public sealed partial class FinancePage : Page
         }
         ActionFeedbackBar.IsOpen = false;
 
-        if (_showingRequests)
+        if (_activeMode == "requests")
         {
             var result = await _workspaceService.GetTuitionRequestsAsync("open", SearchBox.Text, ct);
             if (ct.IsCancellationRequested) return;
@@ -124,7 +748,7 @@ public sealed partial class FinancePage : Page
         FinanceListView.Items.Clear();
         var query = SearchBox.Text.Trim();
 
-        if (_showingRequests)
+        if (_activeMode == "requests")
         {
             if (_requests.Count == 0)
             {
@@ -141,7 +765,7 @@ public sealed partial class FinancePage : Page
                 FinanceListView.Items.Add(row);
             }
         }
-        else
+        else if (_activeMode == "payments")
         {
             if (_payments.Count == 0)
             {
@@ -255,11 +879,11 @@ public sealed partial class FinancePage : Page
             return;
         }
 
-        if (_showingRequests && idx >= 0 && idx < _requests.Count)
+        if (_activeMode == "requests" && idx >= 0 && idx < _requests.Count)
         {
             ShowRequestInspector(_requests[idx]);
         }
-        else if (!_showingRequests && idx >= 0 && idx < _payments.Count)
+        else if (_activeMode == "payments" && idx >= 0 && idx < _payments.Count)
         {
             ShowPaymentInspector(_payments[idx]);
         }
@@ -268,6 +892,7 @@ public sealed partial class FinancePage : Page
     private void ShowRequestInspector(TuitionRequestItemDto req)
     {
         _selectedRequest = req;
+        _selectedPayment = null;
         DetailAvatar.DisplayName = req.StudentName;
         DetailTitleText.Text = req.StudentName;
         DetailSubtitleText.Text = $"{req.StudentId} · {req.SubmittedAt}";
@@ -281,12 +906,14 @@ public sealed partial class FinancePage : Page
         DetailStatusText.Text = FormatStatus(req.Status);
 
         RequestActionsPanel.Visibility = req.Status is "pending" or "in_review" ? Visibility.Visible : Visibility.Collapsed;
+        PaymentActionsPanel.Visibility = Visibility.Collapsed;
         FinanceSplitView.IsPaneOpen = true;
     }
 
     private void ShowPaymentInspector(PaymentItemDto pay)
     {
         _selectedRequest = null;
+        _selectedPayment = pay;
         DetailAvatar.DisplayName = pay.StudentName;
         DetailTitleText.Text = pay.StudentName;
         DetailSubtitleText.Text = $"{pay.StudentId} · {pay.PaidAt}";
@@ -300,7 +927,62 @@ public sealed partial class FinancePage : Page
         DetailStatusText.Text = pay.Status;
 
         RequestActionsPanel.Visibility = Visibility.Collapsed;
+        PaymentActionsPanel.Visibility = Visibility.Visible;
         FinanceSplitView.IsPaneOpen = true;
+    }
+
+    private async void ReprintLedgerReceiptButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedPayment is null)
+        {
+            return;
+        }
+
+        var receipt = new ReceiptPrintPayload(
+            InstitutionName: _brandingService.CurrentAppName,
+            CampusName: _session.ActiveSchoolDisplay,
+            TermLabel: _session.ActiveTermDisplay,
+            ReceiptNumber: _selectedPayment.ReceiptNumber,
+            PaidAt: DateTimeOffset.Now,
+            CashierName: _selectedPayment.CashierName,
+            StudentName: _selectedPayment.StudentName,
+            StudentId: _selectedPayment.StudentId,
+            Program: _selectedPayment.PrimaryCategoryLabel,
+            PaymentMethod: _selectedPayment.PaymentMethod,
+            ReferenceNumber: _selectedPayment.ReceiptNumber,
+            AmountPaid: _selectedPayment.Amount,
+            CashTendered: null,
+            ChangeDue: null,
+            BalanceAfter: null,
+            Remarks: $"REPRINT · {_selectedPayment.Description}");
+
+        if (!_directPrintService.HasDefaultReceiptPrinter && XamlRoot is not null)
+        {
+            var dlg = new ContentDialog
+            {
+                Title = $"Thermal OR Reprint Preview · {_selectedPayment.ReceiptNumber}",
+                Content = new ScrollViewer
+                {
+                    MaxHeight = 420,
+                    Content = new TextBlock
+                    {
+                        Text = _directPrintService.BuildReceiptTextPreview(receipt),
+                        FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                        FontSize = 12,
+                        IsTextSelectionEnabled = true,
+                    },
+                },
+                CloseButtonText = "Close",
+                XamlRoot = XamlRoot,
+            };
+            await dlg.ShowAsync();
+            return;
+        }
+
+        var res = _directPrintService.PrintThermalReceipt(receipt, kickCashDrawer: false);
+        ActionFeedbackBar.Severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
+        ActionFeedbackBar.Message = res.Message;
+        ActionFeedbackBar.IsOpen = true;
     }
 
     private void CloseDrawerButton_Click(object sender, RoutedEventArgs e)
@@ -386,7 +1068,17 @@ public sealed partial class FinancePage : Page
         }
     }
 
-    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await LoadDataAsync();
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeMode == "pos")
+        {
+            await LoadPosStudentsAsync(PosStudentSearchBox.Text.Trim(), autoSelectFirst: false);
+        }
+        else
+        {
+            await LoadDataAsync();
+        }
+    }
 
     private static string FormatStatus(string status) => status switch
     {

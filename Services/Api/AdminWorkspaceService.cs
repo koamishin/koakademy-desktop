@@ -376,6 +376,88 @@ public sealed class AdminWorkspaceService
         }
     }
 
+    public async Task<ApiResult<RecordedPaymentDto>> RecordPaymentAsync(RecordPaymentRequest payload, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(payload.StudentQuery) || payload.Amount <= 0)
+        {
+            return ApiResult<RecordedPaymentDto>.Failure("Select a student and enter a valid payment amount.");
+        }
+
+        if (_session.IsDemoPreview)
+        {
+            var idx = _previewStudents.FindIndex(s =>
+                string.Equals(s.StudentId, payload.StudentQuery, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.Id, payload.StudentQuery, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.Email, payload.StudentQuery, StringComparison.OrdinalIgnoreCase));
+
+            if (idx < 0)
+            {
+                return ApiResult<RecordedPaymentDto>.Failure($"No student found matching '{payload.StudentQuery}'.");
+            }
+
+            var student = _previewStudents[idx];
+            var nextBalance = Math.Max(0, Math.Round(student.Balance - payload.Amount, 2));
+            _previewStudents[idx] = student with { Balance = nextBalance };
+
+            var nextOrNum = $"OR-{DateTime.Now:yyyy}-{4420 + _previewPayments.Count}";
+            var txId = (600 + _previewPayments.Count).ToString();
+            var cashier = _session.User?.Name ?? "Cashier";
+
+            _previewPayments.Insert(0, new PaymentItemDto(
+                Id: txId,
+                StudentName: student.FullName,
+                StudentId: student.StudentId,
+                ReceiptNumber: nextOrNum,
+                PaymentMethod: payload.PaymentMethod,
+                Amount: payload.Amount,
+                Status: "Paid",
+                PaidAt: $"Today · {DateTime.Now:h:mm tt}",
+                CashierName: cashier,
+                PrimaryCategoryLabel: "Tuition Fee",
+                Description: string.IsNullOrWhiteSpace(payload.Remarks) ? "Counter POS payment" : payload.Remarks!));
+
+            return ApiResult<RecordedPaymentDto>.Success(new RecordedPaymentDto(
+                Id: txId,
+                ReceiptNumber: nextOrNum,
+                StudentName: student.FullName,
+                StudentId: student.StudentId,
+                Amount: payload.Amount,
+                PaymentMethod: payload.PaymentMethod,
+                BalanceAfter: nextBalance));
+        }
+
+        if (_session.ActiveServer is null || string.IsNullOrWhiteSpace(_session.AccessToken))
+        {
+            return ApiResult<RecordedPaymentDto>.Failure("Not authenticated.");
+        }
+
+        try
+        {
+            using var request = CreateRequest(HttpMethod.Post, "/api/v1/admin/records/payments");
+            request.Content = new StringContent(
+                JsonSerializer.Serialize(payload, AdminWorkspaceJsonContext.Default.RecordPaymentRequest),
+                Encoding.UTF8,
+                "application/json");
+
+            using var response = await _httpClient.SendAsync(request, ct);
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            var envelope = await JsonSerializer.DeserializeAsync(stream, AdminWorkspaceJsonContext.Default.RecordPaymentEnvelope, ct);
+
+            if (response.IsSuccessStatusCode && envelope?.Data is not null)
+            {
+                return ApiResult<RecordedPaymentDto>.Success(envelope.Data, response.StatusCode);
+            }
+
+            return ApiResult<RecordedPaymentDto>.Failure(
+                envelope?.Message ?? $"Payment posting failed (HTTP {(int)response.StatusCode}).",
+                status: response.StatusCode);
+        }
+        catch (Exception ex)
+        {
+            return ApiResult<RecordedPaymentDto>.Failure($"Could not record payment: {ex.Message}");
+        }
+    }
+
     private async Task<ApiResult<T>> SendGetAsync<T>(string relativePath, JsonTypeInfo<T> typeInfo, CancellationToken ct)
     {
         if (_session.ActiveServer is null || string.IsNullOrWhiteSpace(_session.AccessToken))
