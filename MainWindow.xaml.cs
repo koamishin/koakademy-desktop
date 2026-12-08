@@ -14,6 +14,7 @@ using KoAkademyDesktop.Views.Enrollments;
 using KoAkademyDesktop.Views.Finance;
 using KoAkademyDesktop.Views.Students;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -22,6 +23,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
+using Windows.UI.Core;
 #if DEBUG
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Graphics.Imaging;
@@ -42,12 +44,32 @@ public sealed partial class MainWindow : Window
     private readonly BarcodeScannerService _scannerService;
     private readonly AppUpdateService _updateService;
 
+    private sealed class WorkspaceTabState
+    {
+        public required TabViewItem TabItem { get; init; }
+        public required Frame Frame { get; init; }
+        public required string RouteTag { get; set; }
+        public required string Title { get; set; }
+        public required string Glyph { get; set; }
+        public Type? PageType { get; set; }
+        public object? Parameter { get; set; }
+        public bool IsPinned { get; set; }
+    }
+
+    private readonly List<WorkspaceTabState> _tabs = [];
+    private readonly List<SecondaryWorkspaceWindow> _secondaryWindows = [];
+
     private UpdateReleaseInfo? _pendingUpdateRelease;
     private WalkUpScanDialog? _activeScanDialog;
     private bool _suppressNavSelection;
     private bool _isQuickSearchOpen;
     private List<(string Kind, string Glyph, string Title, string Subtitle, Action Execute)> _quickSearchItems = [];
     private CancellationTokenSource? _quickSearchCts;
+
+    private WorkspaceTabState? ActiveTab =>
+        WorkspaceTabView.SelectedItem is TabViewItem tvi ? tvi.Tag as WorkspaceTabState : _tabs.FirstOrDefault();
+
+    private Frame? ActiveFrame => ActiveTab?.Frame;
 
     public MainWindow()
     {
@@ -74,7 +96,8 @@ public sealed partial class MainWindow : Window
 
         RootLayout.Loaded += RootLayout_Loaded;
         RootLayout.ActualThemeChanged += RootLayout_ActualThemeChanged;
-        NavFrame.Navigated += NavFrame_Navigated;
+        RootLayout.PreviewKeyDown += RootLayout_PreviewKeyDown;
+        Closed += MainWindow_Closed;
 
         _session.SessionChanged += Session_SessionChanged;
         _session.ContextChanged += Session_ContextChanged;
@@ -216,14 +239,14 @@ public sealed partial class MainWindow : Window
             CloseQuickSearch(clearText: true);
             await Task.Delay(200);
 
-            if (NavFrame.Content is EnrollmentsPage enrollmentsPage)
+            if (ActiveFrame?.Content is EnrollmentsPage enrollmentsPage)
             {
                 await enrollmentsPage.SwitchToBoardForPreviewAsync();
                 await Task.Delay(350);
                 await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05c_enrollments_board_dark.png"));
             }
 
-            NavFrame.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs("1", ["1", "2", "3", "4", "5", "6"]));
+            ActiveFrame?.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs("1", ["1", "2", "3", "4", "5", "6"]));
             await Task.Delay(650);
             await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05b_enrollment_detail_dark.png"));
 
@@ -301,7 +324,7 @@ public sealed partial class MainWindow : Window
             await Task.Delay(500);
             await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06_students_dark.png"));
 
-            if (NavFrame.Content is StudentsPage studentsPage)
+            if (ActiveFrame?.Content is StudentsPage studentsPage)
             {
                 await studentsPage.OpenFirstStudentForPreviewAsync();
                 await Task.Delay(350);
@@ -422,7 +445,8 @@ public sealed partial class MainWindow : Window
     {
         var appName = _brandingService.CurrentAppName;
         Title = appName;
-        AppTitleBar.Title = appName;
+        TitleBarBrandText.Text = appName;
+        ToolTipService.SetToolTip(TitleBarBrandText, appName);
 
         if (_brandingService.HasCustomIcon && !string.IsNullOrWhiteSpace(_brandingService.CurrentIconPngPath))
         {
@@ -475,13 +499,14 @@ public sealed partial class MainWindow : Window
         TitleBarSearchBox.Visibility = isAuth ? Visibility.Visible : Visibility.Collapsed;
         EnterpriseStatusBar.Visibility = isAuth ? Visibility.Visible : Visibility.Collapsed;
         AppTitleBar.IsPaneToggleButtonVisible = isAuth;
-        AppTitleBar.IsBackButtonVisible = isAuth && NavFrame.CanGoBack;
+        AppTitleBar.IsBackButtonVisible = isAuth && (ActiveFrame?.CanGoBack ?? false);
 
         if (isAuth)
         {
             ApplyBrandingChrome();
             RefreshGlobalContextChrome();
             RebuildRoleAdaptiveNavigation(preserveSelection: false);
+            ClearAllTabs();
             NavigateToTag("overview");
         }
         else
@@ -489,8 +514,7 @@ public sealed partial class MainWindow : Window
             CloseQuickSearch(clearText: true);
             ApplyBrandingChrome();
             ShellInfoBar.IsOpen = false;
-            NavFrame.BackStack.Clear();
-            NavFrame.Content = null;
+            ClearAllTabs();
             SignInControl.RefreshServerState();
         }
     }
@@ -698,63 +722,447 @@ public sealed partial class MainWindow : Window
         return item;
     }
 
-    public void NavigateToTag(string tag)
+    private static (Type PageType, string Title, string Glyph) ResolveRoute(string tag) => tag.ToLowerInvariant() switch
     {
-        CloseQuickSearch(clearText: false);
+        "overview" => (typeof(AdminOverviewPage), "Command Center", "\uE80F"),
+        "enrollments" => (typeof(EnrollmentsPage), "Enrollments", "\uE7BE"),
+        "enrollments.create" => (typeof(EnrollmentCreatePage), "New Enrollment", "\uE710"),
+        "enrollments.batch" => (typeof(EnrollmentBatchPage), "Batch Cohort", "\uE716"),
+        "enrollments.waitlists" => (typeof(EnrollmentWaitlistsPage), "Seats & Waitlists", "\uE81C"),
+        "enrollments.period" => (typeof(EnrollmentPeriodPage), "Term Window", "\uE787"),
+        "students" => (typeof(StudentsPage), "Students", "\uE716"),
+        "finance" => (typeof(FinancePage), "Finance & Cashier", "\uE8C7"),
+        "academics" => (typeof(AcademicsPage), "Academics", "\uE82D"),
+        "administration" => (typeof(AdministrationPage), "Administration", "\uE72E"),
+        "settings" => (typeof(SettingsPage), "Settings", "\uE713"),
+        _ => (typeof(AdminOverviewPage), "Command Center", "\uE80F"),
+    };
 
-        if (tag == "settings")
+    private static (string Tag, string Title, string Glyph) ResolvePageMetadata(Type pageType) => pageType switch
+    {
+        var t when t == typeof(AdminOverviewPage) => ("overview", "Command Center", "\uE80F"),
+        var t when t == typeof(EnrollmentsPage) => ("enrollments", "Enrollments", "\uE7BE"),
+        var t when t == typeof(EnrollmentDetailPage) => ("enrollments", "Enrollment Detail", "\uE7BE"),
+        var t when t == typeof(EnrollmentCreatePage) => ("enrollments.create", "New Enrollment", "\uE710"),
+        var t when t == typeof(EnrollmentBatchPage) => ("enrollments.batch", "Batch Cohort", "\uE716"),
+        var t when t == typeof(EnrollmentWaitlistsPage) => ("enrollments.waitlists", "Seats & Waitlists", "\uE81C"),
+        var t when t == typeof(EnrollmentPeriodPage) => ("enrollments.period", "Term Window", "\uE787"),
+        var t when t == typeof(StudentsPage) => ("students", "Students", "\uE716"),
+        var t when t == typeof(FinancePage) => ("finance", "Finance & Cashier", "\uE8C7"),
+        var t when t == typeof(AcademicsPage) => ("academics", "Academics", "\uE82D"),
+        var t when t == typeof(AdministrationPage) => ("administration", "Administration", "\uE72E"),
+        var t when t == typeof(SettingsPage) => ("settings", "Settings", "\uE713"),
+        _ => ("overview", "Workspace", "\uE80F"),
+    };
+
+    private void ClearAllTabs()
+    {
+        foreach (var tab in _tabs)
+        {
+            tab.Frame.Navigated -= TabFrame_Navigated;
+            tab.Frame.BackStack.Clear();
+            tab.Frame.Content = null;
+        }
+
+        _tabs.Clear();
+        WorkspaceTabView.TabItems.Clear();
+    }
+
+    private WorkspaceTabState CreateWorkspaceTab(
+        string tag,
+        Type pageType,
+        object? parameter = null,
+        string? customTitle = null,
+        string? customGlyph = null,
+        bool select = true)
+    {
+        var (_, defaultTitle, defaultGlyph) = ResolveRoute(tag);
+        var title = string.IsNullOrWhiteSpace(customTitle) ? defaultTitle : customTitle;
+        var glyph = string.IsNullOrWhiteSpace(customGlyph) ? defaultGlyph : customGlyph;
+
+        var frame = new Frame();
+        var tabItem = new TabViewItem
+        {
+            Header = title,
+            IconSource = new FontIconSource { Glyph = glyph },
+            Content = frame,
+            IsClosable = true,
+        };
+
+        var state = new WorkspaceTabState
+        {
+            TabItem = tabItem,
+            Frame = frame,
+            RouteTag = tag,
+            Title = title,
+            Glyph = glyph,
+            PageType = pageType,
+            Parameter = parameter,
+        };
+
+        tabItem.Tag = state;
+        tabItem.ContextFlyout = BuildTabContextFlyout(state);
+        frame.Tag = state;
+        frame.Navigated += TabFrame_Navigated;
+
+        _tabs.Add(state);
+        WorkspaceTabView.TabItems.Add(tabItem);
+
+        if (select)
+        {
+            WorkspaceTabView.SelectedItem = tabItem;
+        }
+
+        frame.Navigate(pageType, parameter);
+        UpdateTabClosableStates();
+        SyncChromeForActiveTab();
+        return state;
+    }
+
+    private MenuFlyout BuildTabContextFlyout(WorkspaceTabState state)
+    {
+        var flyout = new MenuFlyout();
+
+        var pinItem = new MenuFlyoutItem
+        {
+            Text = state.IsPinned ? "Unpin Tab" : "Pin Tab",
+            Icon = new FontIcon { Glyph = "\uE718" },
+        };
+        pinItem.Click += (_, _) =>
+        {
+            state.IsPinned = !state.IsPinned;
+            UpdateTabVisuals(state);
+            UpdateTabClosableStates();
+            state.TabItem.ContextFlyout = BuildTabContextFlyout(state);
+        };
+
+        var duplicateItem = new MenuFlyoutItem
+        {
+            Text = "Duplicate Tab",
+            Icon = new FontIcon { Glyph = "\uE8C8" },
+        };
+        duplicateItem.Click += (_, _) =>
+        {
+            CreateWorkspaceTab(
+                state.RouteTag,
+                state.PageType ?? typeof(AdminOverviewPage),
+                state.Parameter,
+                state.Title,
+                state.Glyph,
+                select: true);
+        };
+
+        var tearOutItem = new MenuFlyoutItem
+        {
+            Text = "Open in New Window (Second Monitor)",
+            Icon = new FontIcon { Glyph = "\uE8A7" },
+        };
+        tearOutItem.Click += (_, _) => TearOutTab(state);
+
+        var closeItem = new MenuFlyoutItem
+        {
+            Text = "Close Tab",
+            Icon = new FontIcon { Glyph = "\uE711" },
+            IsEnabled = !state.IsPinned && _tabs.Count > 1,
+        };
+        closeItem.Click += (_, _) => CloseTab(state);
+
+        var closeOthersItem = new MenuFlyoutItem
+        {
+            Text = "Close Other Tabs",
+            Icon = new FontIcon { Glyph = "\uE8BB" },
+        };
+        closeOthersItem.Click += (_, _) =>
+        {
+            var others = _tabs.Where(t => t != state && !t.IsPinned).ToList();
+            foreach (var other in others)
+            {
+                CloseTab(other);
+            }
+        };
+
+        flyout.Items.Add(pinItem);
+        flyout.Items.Add(duplicateItem);
+        flyout.Items.Add(tearOutItem);
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        flyout.Items.Add(closeItem);
+        flyout.Items.Add(closeOthersItem);
+        return flyout;
+    }
+
+    private void UpdateTabVisuals(WorkspaceTabState state)
+    {
+        state.TabItem.Header = state.IsPinned ? $"\uD83D\uDCCC {state.Title}" : state.Title;
+        state.TabItem.IconSource = new FontIconSource { Glyph = state.Glyph };
+    }
+
+    private void UpdateTabClosableStates()
+    {
+        var canCloseUnpinned = _tabs.Count > 1;
+        foreach (var tab in _tabs)
+        {
+            tab.TabItem.IsClosable = !tab.IsPinned && canCloseUnpinned;
+        }
+    }
+
+    private void CloseTab(WorkspaceTabState state)
+    {
+        if (state.IsPinned || _tabs.Count <= 1)
+        {
+            return;
+        }
+
+        var idx = _tabs.IndexOf(state);
+        state.Frame.Navigated -= TabFrame_Navigated;
+        state.Frame.BackStack.Clear();
+        state.Frame.Content = null;
+        _tabs.Remove(state);
+        WorkspaceTabView.TabItems.Remove(state.TabItem);
+
+        if (WorkspaceTabView.SelectedItem is null && _tabs.Count > 0)
+        {
+            var nextIdx = Math.Clamp(idx - 1, 0, _tabs.Count - 1);
+            WorkspaceTabView.SelectedItem = _tabs[nextIdx].TabItem;
+        }
+
+        UpdateTabClosableStates();
+        SyncChromeForActiveTab();
+    }
+
+    public void TearOutActiveTab()
+    {
+        if (ActiveTab is not null)
+        {
+            TearOutTab(ActiveTab);
+        }
+    }
+
+    private void TearOutTab(WorkspaceTabState state)
+    {
+        var pageType = state.PageType ?? state.Frame.CurrentSourcePageType ?? typeof(AdminOverviewPage);
+        var secondary = new SecondaryWorkspaceWindow(
+            state.RouteTag,
+            pageType,
+            state.Parameter,
+            state.Title,
+            state.Glyph);
+
+        secondary.DockRequested += (tag, pType, param, title, glyph) =>
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                CreateWorkspaceTab(tag, pType, param, title, glyph, select: true);
+                Activate();
+            });
+        };
+        secondary.Closed += (_, _) => _secondaryWindows.Remove(secondary);
+        _secondaryWindows.Add(secondary);
+        secondary.Activate();
+
+        if (_tabs.Count > 1 && !state.IsPinned)
+        {
+            CloseTab(state);
+        }
+    }
+
+    private void SyncChromeForActiveTab()
+    {
+        var active = ActiveTab;
+        if (active is null)
+        {
+            AppTitleBar.IsBackButtonVisible = false;
+            return;
+        }
+
+        AppTitleBar.IsBackButtonVisible = _session.IsAuthenticated && active.Frame.CanGoBack;
+        if (string.Equals(active.RouteTag, "settings", StringComparison.OrdinalIgnoreCase))
         {
             _suppressNavSelection = true;
             NavView.SelectedItem = NavView.SettingsItem;
             _suppressNavSelection = false;
-            NavFrame.Navigate(typeof(SettingsPage));
-            AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
+        }
+        else
+        {
+            SelectNavItemByTag(active.RouteTag);
+        }
+    }
+
+    private void WorkspaceTabView_AddTabButtonClick(TabView sender, object args)
+    {
+        if (!_session.IsAuthenticated)
+        {
             return;
         }
 
-        SelectNavItemByTag(tag);
-
-        var pageType = tag.ToLowerInvariant() switch
-        {
-            "overview" => typeof(AdminOverviewPage),
-            "enrollments" => typeof(EnrollmentsPage),
-            "enrollments.create" => typeof(EnrollmentCreatePage),
-            "enrollments.batch" => typeof(EnrollmentBatchPage),
-            "enrollments.waitlists" => typeof(EnrollmentWaitlistsPage),
-            "enrollments.period" => typeof(EnrollmentPeriodPage),
-            "students" => typeof(StudentsPage),
-            "finance" => typeof(FinancePage),
-            "academics" => typeof(AcademicsPage),
-            "administration" => typeof(AdministrationPage),
-            _ => typeof(AdminOverviewPage),
-        };
-
-        NavFrame.Navigate(pageType);
-        AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
+        CreateWorkspaceTab("overview", typeof(AdminOverviewPage), select: true);
     }
 
-    private void NavFrame_Navigated(object sender, Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    private void WorkspaceTabView_TabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)
     {
-        AppTitleBar.IsBackButtonVisible = _session.IsAuthenticated && NavFrame.CanGoBack;
-
-        var matchedTag = e.SourcePageType switch
+        if (args.Tab.Tag is WorkspaceTabState state)
         {
-            var t when t == typeof(AdminOverviewPage) => "overview",
-            var t when t == typeof(EnrollmentsPage) || t == typeof(EnrollmentDetailPage) => "enrollments",
-            var t when t == typeof(EnrollmentCreatePage) => "enrollments.create",
-            var t when t == typeof(EnrollmentBatchPage) => "enrollments.batch",
-            var t when t == typeof(EnrollmentWaitlistsPage) => "enrollments.waitlists",
-            var t when t == typeof(EnrollmentPeriodPage) => "enrollments.period",
-            var t when t == typeof(StudentsPage) => "students",
-            var t when t == typeof(FinancePage) => "finance",
-            var t when t == typeof(AcademicsPage) => "academics",
-            var t when t == typeof(AdministrationPage) => "administration",
-            _ => null,
-        };
+            CloseTab(state);
+        }
+    }
 
-        if (matchedTag is not null)
+    private void WorkspaceTabView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        SyncChromeForActiveTab();
+    }
+
+    private void TearOutActiveTabButton_Click(object sender, RoutedEventArgs e)
+    {
+        TearOutActiveTab();
+    }
+
+    private void NewTabAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!_session.IsAuthenticated)
         {
-            SelectNavItemByTag(matchedTag);
+            return;
+        }
+
+        args.Handled = true;
+        CreateWorkspaceTab("overview", typeof(AdminOverviewPage), select: true);
+    }
+
+    private void CloseTabAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!_session.IsAuthenticated || ActiveTab is null || ActiveTab.IsPinned || _tabs.Count <= 1)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        CloseTab(ActiveTab);
+    }
+
+    private void TearOutTabAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!_session.IsAuthenticated || ActiveTab is null)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        TearOutActiveTab();
+    }
+
+    private void RootLayout_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (!_session.IsAuthenticated || _tabs.Count <= 1 || e.Key != VirtualKey.Tab)
+        {
+            return;
+        }
+
+        var ctrlDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
+        if (!ctrlDown)
+        {
+            return;
+        }
+
+        var shiftDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
+        var currentIndex = WorkspaceTabView.SelectedIndex;
+        if (currentIndex < 0)
+        {
+            currentIndex = 0;
+        }
+
+        var nextIndex = shiftDown
+            ? (currentIndex - 1 + _tabs.Count) % _tabs.Count
+            : (currentIndex + 1) % _tabs.Count;
+
+        WorkspaceTabView.SelectedIndex = nextIndex;
+        e.Handled = true;
+    }
+
+    private void MainWindow_Closed(object sender, WindowEventArgs args)
+    {
+        foreach (var secondary in _secondaryWindows.ToList())
+        {
+            try { secondary.Close(); } catch { }
+        }
+        _secondaryWindows.Clear();
+    }
+
+    public void NavigateToTag(string tag, bool forceNewTab = false)
+    {
+        CloseQuickSearch(clearText: false);
+        var (pageType, title, glyph) = ResolveRoute(tag);
+
+        if (!forceNewTab)
+        {
+            var existing = _tabs.FirstOrDefault(t =>
+                string.Equals(t.RouteTag, tag, StringComparison.OrdinalIgnoreCase)
+                && t.Frame.CurrentSourcePageType == pageType);
+            if (existing is not null)
+            {
+                WorkspaceTabView.SelectedItem = existing.TabItem;
+                SyncChromeForActiveTab();
+                return;
+            }
+        }
+
+        if (forceNewTab || ActiveTab is null || ActiveTab.IsPinned)
+        {
+            CreateWorkspaceTab(tag, pageType, null, title, glyph, select: true);
+            return;
+        }
+
+        var active = ActiveTab;
+        active.RouteTag = tag;
+        active.Title = title;
+        active.Glyph = glyph;
+        active.PageType = pageType;
+        active.Parameter = null;
+        UpdateTabVisuals(active);
+        active.Frame.Navigate(pageType);
+        SyncChromeForActiveTab();
+    }
+
+    public void OpenPageInTab(
+        string tag,
+        Type pageType,
+        object? parameter = null,
+        string? customTitle = null,
+        string? customGlyph = null,
+        bool forceNewTab = false)
+    {
+        CloseQuickSearch(clearText: false);
+        if (forceNewTab || ActiveTab is null || ActiveTab.IsPinned)
+        {
+            CreateWorkspaceTab(tag, pageType, parameter, customTitle, customGlyph, select: true);
+            return;
+        }
+
+        var (_, defaultTitle, defaultGlyph) = ResolveRoute(tag);
+        var active = ActiveTab;
+        active.RouteTag = tag;
+        active.Title = string.IsNullOrWhiteSpace(customTitle) ? defaultTitle : customTitle;
+        active.Glyph = string.IsNullOrWhiteSpace(customGlyph) ? defaultGlyph : customGlyph;
+        active.PageType = pageType;
+        active.Parameter = parameter;
+        UpdateTabVisuals(active);
+        active.Frame.Navigate(pageType, parameter);
+        SyncChromeForActiveTab();
+    }
+
+    private void TabFrame_Navigated(object sender, Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        if (sender is Frame frame && frame.Tag is WorkspaceTabState state)
+        {
+            var (matchedTag, pageTitle, pageGlyph) = ResolvePageMetadata(e.SourcePageType);
+            state.RouteTag = matchedTag;
+            state.PageType = e.SourcePageType;
+            state.Parameter = e.Parameter;
+            state.Title = pageTitle;
+            state.Glyph = pageGlyph;
+            UpdateTabVisuals(state);
+
+            if (ActiveTab == state)
+            {
+                SyncChromeForActiveTab();
+            }
         }
     }
 
@@ -813,10 +1221,10 @@ public sealed partial class MainWindow : Window
 
     private void TitleBar_BackRequested(TitleBar sender, object args)
     {
-        if (NavFrame.CanGoBack)
+        if (ActiveFrame is { CanGoBack: true } frame)
         {
-            NavFrame.GoBack();
-            AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
+            frame.GoBack();
+            AppTitleBar.IsBackButtonVisible = frame.CanGoBack;
         }
     }
 
@@ -829,9 +1237,7 @@ public sealed partial class MainWindow : Window
 
         if (args.IsSettingsSelected)
         {
-            CloseQuickSearch(clearText: false);
-            NavFrame.Navigate(typeof(SettingsPage));
-            AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
+            NavigateToTag("settings");
             return;
         }
 
@@ -948,8 +1354,13 @@ public sealed partial class MainWindow : Window
         {
             if (!string.IsNullOrWhiteSpace(dialog.RequestedEnrollmentId))
             {
-                SelectNavItemByTag("enrollments");
-                NavFrame.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(dialog.RequestedEnrollmentId, [dialog.RequestedEnrollmentId]));
+                OpenPageInTab(
+                    "enrollments",
+                    typeof(EnrollmentDetailPage),
+                    new EnrollmentDetailNavArgs(dialog.RequestedEnrollmentId, [dialog.RequestedEnrollmentId]),
+                    customTitle: "Enrollment Detail",
+                    customGlyph: "\uE7BE",
+                    forceNewTab: ActiveTab is not null && ActiveTab.RouteTag != "enrollments");
             }
             else
             {
@@ -964,10 +1375,17 @@ public sealed partial class MainWindow : Window
 
     public void NavigateToCashierPos(string? studentQuery = null)
     {
-        CloseQuickSearch(clearText: false);
-        SelectNavItemByTag("finance");
-        NavFrame.Navigate(typeof(FinancePage), new CashierPosNavArgs(studentQuery, OpenPosTab: true));
-        AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
+        var openInFreshTab = !string.IsNullOrWhiteSpace(studentQuery)
+            && ActiveTab is not null
+            && !string.Equals(ActiveTab.RouteTag, "finance", StringComparison.OrdinalIgnoreCase);
+
+        OpenPageInTab(
+            "finance",
+            typeof(FinancePage),
+            new CashierPosNavArgs(studentQuery, OpenPosTab: true),
+            customTitle: "Cashier POS",
+            customGlyph: "\uE8C7",
+            forceNewTab: openInFreshTab);
     }
 
     private void CommandPaletteAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -1127,7 +1545,7 @@ public sealed partial class MainWindow : Window
                         "\uE7BE",
                         enr.StudentName,
                         $"{enr.StudentId} · {enr.Program} Yr {enr.YearLevel} · {enr.Status}",
-                        () => NavFrame.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(capturedId, queueIds))));
+                        () => OpenPageInTab("enrollments", typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(capturedId, queueIds), enr.StudentName, "\uE7BE")));
                 }
             }
 

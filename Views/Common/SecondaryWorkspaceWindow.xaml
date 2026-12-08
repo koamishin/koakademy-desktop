@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Window
+    x:Class="KoAkademyDesktop.Views.Common.SecondaryWorkspaceWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Title="KoAkademy Workspace"
+    mc:Ignorable="d">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <TitleBar
+            x:Name="SecondaryTitleBar"
+            Grid.Row="0"
+            BackRequested="SecondaryTitleBar_BackRequested"
+            IsBackButtonVisible="False"
+            IsPaneToggleButtonVisible="False">
+            <TitleBar.LeftHeader>
+                <StackPanel Margin="10,0,8,0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Grid Width="22" Height="22">
+                        <Border
+                            x:Name="FallbackBadge"
+                            Width="22"
+                            Height="22"
+                            Background="#F59E0B"
+                            CornerRadius="5">
+                            <TextBlock
+                                x:Name="FallbackGlyph"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                FontWeight="Bold"
+                                Foreground="#18181B"
+                                Text="K" />
+                        </Border>
+                        <Image
+                            x:Name="BrandImage"
+                            Width="20"
+                            Height="20"
+                            Stretch="Uniform"
+                            Visibility="Collapsed" />
+                    </Grid>
+                    <TextBlock
+                        x:Name="WindowHeaderTitle"
+                        MaxWidth="360"
+                        VerticalAlignment="Center"
+                        FontSize="12.5"
+                        FontWeight="SemiBold"
+                        Text="Workspace"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </TitleBar.LeftHeader>
+
+            <TitleBar.RightHeader>
+                <StackPanel Margin="0,0,8,0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button
+                        x:Name="DockBackButton"
+                        Height="30"
+                        Padding="10,0"
+                        Click="DockBackButton_Click"
+                        CornerRadius="6"
+                        ToolTipService.ToolTip="Dock this view back into the main window as a tab">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12" Glyph="&#xE8A7;" />
+                            <TextBlock FontSize="12" Text="Dock to Main Window" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </TitleBar.RightHeader>
+        </TitleBar>
+
+        <Frame
+            x:Name="SecondaryFrame"
+            Grid.Row="1"
+            Navigated="SecondaryFrame_Navigated" />
+    </Grid>
+</Window>

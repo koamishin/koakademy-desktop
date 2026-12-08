@@ -16,6 +16,9 @@
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="CommandPaletteAccelerator_Invoked" />
             <KeyboardAccelerator Key="S" Modifiers="Control,Shift" Invoked="WalkUpScanAccelerator_Invoked" />
+            <KeyboardAccelerator Key="T" Modifiers="Control" Invoked="NewTabAccelerator_Invoked" />
+            <KeyboardAccelerator Key="W" Modifiers="Control" Invoked="CloseTabAccelerator_Invoked" />
+            <KeyboardAccelerator Key="O" Modifiers="Control,Shift" Invoked="TearOutTabAccelerator_Invoked" />
             <KeyboardAccelerator Key="F5" Invoked="RefreshAccelerator_Invoked" />
         </Grid.KeyboardAccelerators>
 
@@ -30,43 +33,52 @@
         <TitleBar
             x:Name="AppTitleBar"
             Grid.Row="0"
-            Title="KoAkademy"
             BackRequested="TitleBar_BackRequested"
             IsBackButtonVisible="False"
             IsPaneToggleButtonVisible="False"
             PaneToggleRequested="TitleBar_PaneToggleRequested">
             <TitleBar.LeftHeader>
-                <Grid Margin="8,0,6,0" VerticalAlignment="Center">
-                    <Border
-                        x:Name="TitleBarFallbackBadge"
-                        Width="22"
-                        Height="22"
-                        Background="#F59E0B"
-                        CornerRadius="5">
-                        <TextBlock
-                            x:Name="TitleBarFallbackGlyph"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            FontSize="12.5"
-                            FontWeight="Bold"
-                            Foreground="#18181B"
-                            Text="K" />
-                    </Border>
-                    <Border
-                        x:Name="TitleBarLogoContainer"
-                        Width="24"
-                        Height="24"
-                        CornerRadius="5"
-                        Visibility="Collapsed">
-                        <Image
-                            x:Name="TitleBarBrandImage"
+                <StackPanel Margin="8,0,8,0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Grid VerticalAlignment="Center">
+                        <Border
+                            x:Name="TitleBarFallbackBadge"
                             Width="22"
                             Height="22"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Stretch="Uniform" />
-                    </Border>
-                </Grid>
+                            Background="#F59E0B"
+                            CornerRadius="5">
+                            <TextBlock
+                                x:Name="TitleBarFallbackGlyph"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                FontSize="12.5"
+                                FontWeight="Bold"
+                                Foreground="#18181B"
+                                Text="K" />
+                        </Border>
+                        <Border
+                            x:Name="TitleBarLogoContainer"
+                            Width="24"
+                            Height="24"
+                            CornerRadius="5"
+                            Visibility="Collapsed">
+                            <Image
+                                x:Name="TitleBarBrandImage"
+                                Width="22"
+                                Height="22"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Stretch="Uniform" />
+                        </Border>
+                    </Grid>
+                    <TextBlock
+                        x:Name="TitleBarBrandText"
+                        MaxWidth="210"
+                        VerticalAlignment="Center"
+                        FontSize="12.5"
+                        FontWeight="SemiBold"
+                        Text="KoAkademy"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
             </TitleBar.LeftHeader>
 
             <TitleBar.Content>
@@ -279,7 +291,36 @@
                     </Grid>
                 </Border>
             </NavigationView.PaneFooter>
-            <Frame x:Name="NavFrame" />
+            <TabView
+                x:Name="WorkspaceTabView"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                AddTabButtonClick="WorkspaceTabView_AddTabButtonClick"
+                CanDragTabs="True"
+                CanReorderTabs="True"
+                CloseButtonOverlayMode="OnPointerOver"
+                IsAddTabButtonVisible="True"
+                SelectionChanged="WorkspaceTabView_SelectionChanged"
+                TabCloseRequested="WorkspaceTabView_TabCloseRequested"
+                TabWidthMode="SizeToContent">
+                <TabView.TabStripFooter>
+                    <Button
+                        x:Name="TearOutTabButton"
+                        Height="28"
+                        Margin="4,4,10,4"
+                        Padding="9,0"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="Pop Out Active Tab to New Window"
+                        Click="TearOutActiveTabButton_Click"
+                        CornerRadius="5"
+                        ToolTipService.ToolTip="Open active tab in a separate window for a second monitor (Ctrl+Shift+O)">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon FontSize="11" Glyph="&#xE8A7;" />
+                            <TextBlock FontSize="11.5" Text="Pop out" />
+                        </StackPanel>
+                    </Button>
+                </TabView.TabStripFooter>
+            </TabView>
         </NavigationView>
 
         <!-- Non-Blocking Quick Search Dismiss Backdrop -->
