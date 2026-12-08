@@ -41,13 +41,13 @@ jobs:
       - name: Restore dependencies
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet restore KoAkademyDesktop.csproj -r win-x64
+          dotnet restore KoAkademyDesktop.csproj -r win-x64 -p:Configuration=Release -p:Platform=x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Release (x64)
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet build KoAkademyDesktop.csproj -c Release -p:Platform=x64 --no-restore
+          dotnet build KoAkademyDesktop.csproj -c Release -r win-x64 -p:Platform=x64 --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Locate WinApp CLI
