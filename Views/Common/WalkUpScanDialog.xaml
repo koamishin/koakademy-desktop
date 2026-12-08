@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentDialog
+    x:Class="KoAkademyDesktop.Views.Common.WalkUpScanDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    CloseButtonText="Close"
+    DefaultButton="Close"
+    mc:Ignorable="d">
+
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMaxWidth">620</x:Double>
+    </ContentDialog.Resources>
+
+    <StackPanel Width="540" Spacing="14">
+        <!-- Header + Continuous Scan Input -->
+        <StackPanel Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <FontIcon FontSize="15" Foreground="{ThemeResource KoBrandAccentBrush}" Glyph="&#xED14;" />
+                <TextBlock FontSize="16" FontWeight="SemiBold" Text="Walk-Up ID &amp; QR Verification" />
+            </StackPanel>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox
+                    x:Name="ScanInputBox"
+                    Grid.Column="0"
+                    AutomationProperties.Name="Scan or Enter Student ID, Receipt, or QR Code"
+                    KeyDown="ScanInputBox_KeyDown"
+                    PlaceholderText="Scan USB barcode/QR or type Student ID (e.g. 2024-0192)..." />
+                <Button
+                    x:Name="LookupButton"
+                    Grid.Column="1"
+                    Height="32"
+                    AutomationProperties.Name="Verify Scanned Code"
+                    Click="LookupButton_Click"
+                    Content="Verify"
+                    Style="{StaticResource AccentButtonStyle}" />
+            </Grid>
+            <TextBlock
+                x:Name="ScanTypeCaptionText"
+                FontSize="11.5"
+                Style="{StaticResource KoCaptionMutedStyle}"
+                Text="USB barcode &amp; QR scanner ready. Scan back-to-back or press Enter." />
+        </StackPanel>
+
+        <!-- Loading Indicator -->
+        <StackPanel
+            x:Name="LoadingPanel"
+            Padding="0,12"
+            HorizontalAlignment="Center"
+            Orientation="Horizontal"
+            Spacing="10"
+            Visibility="Collapsed">
+            <ProgressRing x:Name="LoadingRing" Width="20" Height="20" IsActive="False" />
+            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Verifying against institution server..." />
+        </StackPanel>
+
+        <!-- Status Banner -->
+        <Border
+            x:Name="StatusBannerBorder"
+            Padding="12,10"
+            BorderThickness="1"
+            CornerRadius="8"
+            Visibility="Collapsed">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <FontIcon x:Name="StatusBannerIcon" Grid.Column="0" FontSize="16" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock x:Name="StatusBannerTitle" FontSize="13.5" FontWeight="SemiBold" />
+                    <TextBlock x:Name="StatusBannerDetail" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Student Dossier Snapshot -->
+        <Border
+            x:Name="StudentResultCard"
+            Padding="16,14"
+            Style="{StaticResource KoCardBorderStyle}"
+            Visibility="Collapsed">
+            <StackPanel Spacing="14">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <PersonPicture
+                        x:Name="StudentAvatar"
+                        Grid.Column="0"
+                        Width="44"
+                        Height="44"
+                        VerticalAlignment="Center"
+                        DisplayName="Student" />
+
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock x:Name="StudentNameText" FontSize="16" FontWeight="SemiBold" Text="—" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="StudentSubText" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="—" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <Border
+                        x:Name="ClearancePillBorder"
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource KoPillBadgeStyle}">
+                        <TextBlock x:Name="ClearancePillText" FontSize="11" FontWeight="SemiBold" Text="Cleared" />
+                    </Border>
+                </Grid>
+
+                <!-- Tuition & Balance Strip -->
+                <Grid
+                    x:Name="FinanceSnapshotGrid"
+                    ColumnSpacing="10"
+                    Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Padding="10,8" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                        <StackPanel Spacing="2">
+                            <TextBlock FontSize="10.5" Style="{StaticResource KoCaptionMutedStyle}" Text="ASSESSED" />
+                            <TextBlock x:Name="AssessedText" FontSize="14" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="1" Padding="10,8" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                        <StackPanel Spacing="2">
+                            <TextBlock FontSize="10.5" Style="{StaticResource KoCaptionMutedStyle}" Text="PAID" />
+                            <TextBlock x:Name="PaidText" FontSize="14" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="2" Padding="10,8" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                        <StackPanel Spacing="2">
+                            <TextBlock FontSize="10.5" Style="{StaticResource KoCaptionMutedStyle}" Text="BALANCE DUE" />
+                            <TextBlock x:Name="BalanceText" FontSize="14" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Active Holds List -->
+                <StackPanel x:Name="HoldsPanel" Spacing="4" Visibility="Collapsed" />
+
+                <!-- 1-Click Counter Actions -->
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button
+                        x:Name="CollectPaymentButton"
+                        AutomationProperties.Name="Collect Payment in Cashier POS"
+                        Click="CollectPaymentButton_Click"
+                        Style="{StaticResource KoPrimaryButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12" Glyph="&#xE8C7;" />
+                            <TextBlock FontWeight="SemiBold" Text="Collect Payment (POS)" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        x:Name="OpenEnrollmentButton"
+                        AutomationProperties.Name="Open Student Enrollment"
+                        Click="OpenEnrollmentButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12" Glyph="&#xE7BE;" />
+                            <TextBlock Text="Open Enrollment" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        x:Name="OpenStudentButton"
+                        AutomationProperties.Name="Open Students Directory"
+                        Click="OpenStudentButton_Click"
+                        Content="Students" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</ContentDialog>

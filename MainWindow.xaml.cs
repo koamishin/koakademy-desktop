@@ -3,6 +3,7 @@ using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Pages;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
 using KoAkademyDesktop.Views.Academics;
@@ -38,9 +39,11 @@ public sealed partial class MainWindow : Window
     private readonly ThemeService _themeService;
     private readonly AppBrandingService _brandingService;
     private readonly ServerProfileService _profileService;
+    private readonly BarcodeScannerService _scannerService;
     private readonly AppUpdateService _updateService;
 
     private UpdateReleaseInfo? _pendingUpdateRelease;
+    private WalkUpScanDialog? _activeScanDialog;
     private bool _suppressNavSelection;
     private bool _isQuickSearchOpen;
     private List<(string Kind, string Glyph, string Title, string Subtitle, Action Execute)> _quickSearchItems = [];
@@ -57,6 +60,7 @@ public sealed partial class MainWindow : Window
         _themeService = App.Services.GetRequiredService<ThemeService>();
         _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
+        _scannerService = App.Services.GetRequiredService<BarcodeScannerService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
 
         ExtendsContentIntoTitleBar = true;
@@ -77,6 +81,8 @@ public sealed partial class MainWindow : Window
         _themeService.AppearanceChanged += ThemeService_AppearanceChanged;
         _brandingService.BrandingChanged += BrandingService_BrandingChanged;
         _updateService.UpdateStateChanged += UpdateService_UpdateStateChanged;
+        _scannerService.AttachToRoot(RootLayout);
+        _scannerService.ScanDetected += ScannerService_ScanDetected;
 
         ApplyBrandingChrome();
     }
@@ -876,6 +882,92 @@ public sealed partial class MainWindow : Window
     private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
     {
         _themeService.ToggleLightDark();
+    }
+
+    private async void WalkUpScanButton_Click(object sender, RoutedEventArgs e)
+    {
+        await OpenWalkUpScanDialogAsync(initialScan: null);
+    }
+
+    private async void WalkUpScanAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        await OpenWalkUpScanDialogAsync(initialScan: null);
+    }
+
+    private void ScannerService_ScanDetected(object? sender, BarcodeScanEventArgs args)
+    {
+        if (!_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (_activeScanDialog is not null)
+            {
+                await _activeScanDialog.ApplyExternalScanAsync(args.RawValue);
+                return;
+            }
+
+            await OpenWalkUpScanDialogAsync(args.RawValue);
+        });
+    }
+
+    public async Task OpenWalkUpScanDialogAsync(string? initialScan)
+    {
+        if (!_session.IsAuthenticated || RootLayout.XamlRoot is null || _activeScanDialog is not null)
+        {
+            return;
+        }
+
+        var dialog = new WalkUpScanDialog(initialScan)
+        {
+            XamlRoot = RootLayout.XamlRoot,
+        };
+        _activeScanDialog = dialog;
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        finally
+        {
+            _activeScanDialog = null;
+        }
+
+        if (dialog.RequestedAction == "pos")
+        {
+            NavigateToCashierPos(dialog.RequestedStudentQuery);
+        }
+        else if (dialog.RequestedAction == "enrollment")
+        {
+            if (!string.IsNullOrWhiteSpace(dialog.RequestedEnrollmentId))
+            {
+                SelectNavItemByTag("enrollments");
+                NavFrame.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(dialog.RequestedEnrollmentId, [dialog.RequestedEnrollmentId]));
+            }
+            else
+            {
+                NavigateToTag("enrollments");
+            }
+        }
+        else if (dialog.RequestedAction == "students")
+        {
+            NavigateToTag("students");
+        }
+    }
+
+    public void NavigateToCashierPos(string? studentQuery = null)
+    {
+        CloseQuickSearch(clearText: false);
+        SelectNavItemByTag("finance");
+        NavFrame.Navigate(typeof(FinancePage), new CashierPosNavArgs(studentQuery, OpenPosTab: true));
+        AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
     }
 
     private void CommandPaletteAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

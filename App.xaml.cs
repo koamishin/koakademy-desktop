@@ -43,6 +43,7 @@ public partial class App : Application
         services.AddHttpClient("ServerBranding");
         services.AddSingleton<AppBrandingService>();
         services.AddSingleton<DirectPrintService>();
+        services.AddSingleton<BarcodeScannerService>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<AuthSessionService>();
 

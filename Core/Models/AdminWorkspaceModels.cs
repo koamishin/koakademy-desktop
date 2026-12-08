@@ -164,6 +164,24 @@ public sealed record ApproveTuitionRequestBody(
 public sealed record RejectTuitionRequestBody(
     [property: JsonPropertyName("reason")] string Reason);
 
+public sealed record VerifyStudentGateRequest(
+    [property: JsonPropertyName("student_id")] string? StudentId = null,
+    [property: JsonPropertyName("email")] string? Email = null);
+
+public sealed record VerifyStudentGateEnvelope(
+    [property: JsonPropertyName("message")] string? Message,
+    [property: JsonPropertyName("data")] VerifyStudentGateData? Data);
+
+public sealed record VerifyStudentGateData(
+    [property: JsonPropertyName("exists")] bool Exists,
+    [property: JsonPropertyName("student_id")] string? StudentId,
+    [property: JsonPropertyName("email")] string? Email,
+    [property: JsonPropertyName("full_name")] string? FullName,
+    [property: JsonPropertyName("program")] string? Program,
+    [property: JsonPropertyName("status")] string? Status,
+    [property: JsonPropertyName("student_type")] string? StudentType,
+    [property: JsonPropertyName("note")] string? Note);
+
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
@@ -176,4 +194,7 @@ public sealed record RejectTuitionRequestBody(
 [JsonSerializable(typeof(TuitionRequestsEnvelope))]
 [JsonSerializable(typeof(ApproveTuitionRequestBody))]
 [JsonSerializable(typeof(RejectTuitionRequestBody))]
+[JsonSerializable(typeof(VerifyStudentGateRequest))]
+[JsonSerializable(typeof(VerifyStudentGateEnvelope))]
+[JsonSerializable(typeof(VerifyStudentGateData))]
 public sealed partial class AdminWorkspaceJsonContext : JsonSerializerContext;

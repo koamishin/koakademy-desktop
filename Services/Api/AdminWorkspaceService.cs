@@ -297,6 +297,85 @@ public sealed class AdminWorkspaceService
         return await SendPostEmptyAsync($"/api/v1/admin/users/{Uri.EscapeDataString(userId)}/revoke-sessions", ct);
     }
 
+    public async Task<ApiResult<VerifyStudentGateData>> VerifyStudentGateAsync(string query, CancellationToken ct = default)
+    {
+        var token = query.Trim();
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return ApiResult<VerifyStudentGateData>.Failure("Enter or scan a Student ID or email address.");
+        }
+
+        if (_session.IsDemoPreview)
+        {
+            var matched = _previewStudents.FirstOrDefault(s =>
+                string.Equals(s.StudentId, token, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.Email, token, StringComparison.OrdinalIgnoreCase)
+                || s.FullName.Contains(token, StringComparison.OrdinalIgnoreCase));
+
+            if (matched is null)
+            {
+                return ApiResult<VerifyStudentGateData>.Success(new VerifyStudentGateData(
+                    Exists: false,
+                    StudentId: token,
+                    Email: null,
+                    FullName: null,
+                    Program: null,
+                    Status: "not_found",
+                    StudentType: null,
+                    Note: $"No student found matching '{token}'."));
+            }
+
+            var hasHold = matched.ActiveHoldsCount > 0 || !matched.IsCleared;
+            return ApiResult<VerifyStudentGateData>.Success(new VerifyStudentGateData(
+                Exists: true,
+                StudentId: matched.StudentId,
+                Email: matched.Email,
+                FullName: matched.FullName,
+                Program: matched.Program,
+                Status: hasHold ? "hold" : "active",
+                StudentType: matched.YearLevel,
+                Note: hasHold
+                    ? (matched.ActiveHolds?.FirstOrDefault()?.Title ?? "Active blocking hold on student account")
+                    : $"{matched.ProgramTitle} · {matched.YearLevel} · Cleared"));
+        }
+
+        if (_session.ActiveServer is null || string.IsNullOrWhiteSpace(_session.AccessToken))
+        {
+            return ApiResult<VerifyStudentGateData>.Failure("Not authenticated.");
+        }
+
+        try
+        {
+            var isEmail = token.Contains('@', StringComparison.Ordinal);
+            var payload = isEmail
+                ? new VerifyStudentGateRequest(Email: token)
+                : new VerifyStudentGateRequest(StudentId: token);
+
+            using var request = CreateRequest(HttpMethod.Post, "/api/v1/admin/students/verify");
+            request.Content = new StringContent(
+                JsonSerializer.Serialize(payload, AdminWorkspaceJsonContext.Default.VerifyStudentGateRequest),
+                Encoding.UTF8,
+                "application/json");
+
+            using var response = await _httpClient.SendAsync(request, ct);
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            var envelope = await JsonSerializer.DeserializeAsync(stream, AdminWorkspaceJsonContext.Default.VerifyStudentGateEnvelope, ct);
+
+            if (envelope?.Data is not null)
+            {
+                return ApiResult<VerifyStudentGateData>.Success(envelope.Data, response.StatusCode);
+            }
+
+            return response.IsSuccessStatusCode
+                ? ApiResult<VerifyStudentGateData>.Failure("Empty verification response.")
+                : ApiResult<VerifyStudentGateData>.Failure(envelope?.Message ?? $"Verification failed (HTTP {(int)response.StatusCode}).", status: response.StatusCode);
+        }
+        catch (Exception ex)
+        {
+            return ApiResult<VerifyStudentGateData>.Failure($"Could not verify student: {ex.Message}");
+        }
+    }
+
     private async Task<ApiResult<T>> SendGetAsync<T>(string relativePath, JsonTypeInfo<T> typeInfo, CancellationToken ct)
     {
         if (_session.ActiveServer is null || string.IsNullOrWhiteSpace(_session.AccessToken))

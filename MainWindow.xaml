@@ -15,6 +15,7 @@
     <Grid x:Name="RootLayout" KeyboardAcceleratorPlacementMode="Hidden">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="CommandPaletteAccelerator_Invoked" />
+            <KeyboardAccelerator Key="S" Modifiers="Control,Shift" Invoked="WalkUpScanAccelerator_Invoked" />
             <KeyboardAccelerator Key="F5" Invoked="RefreshAccelerator_Invoked" />
         </Grid.KeyboardAccelerators>
 
@@ -153,6 +154,19 @@
                                 Text="SAS · 1st Sem 2025–2026" />
                             <FontIcon FontSize="9" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE70D;" />
                         </StackPanel>
+                    </Button>
+
+                    <!-- Walk-Up USB Barcode / QR Verification Trigger -->
+                    <Button
+                        x:Name="WalkUpScanButton"
+                        Width="32"
+                        Height="32"
+                        Padding="0"
+                        AutomationProperties.Name="Walk-Up ID and QR Verification"
+                        Click="WalkUpScanButton_Click"
+                        CornerRadius="6"
+                        ToolTipService.ToolTip="Walk-Up ID / QR Lookup (Ctrl+Shift+S) · USB Scanner Active">
+                        <FontIcon FontSize="13.5" Glyph="&#xED14;" />
                     </Button>
 
                     <!-- Quick Light / Dark Toggle -->

@@ -520,6 +520,7 @@ public sealed partial class SettingsPage : Page
         AutoPrintReceiptCheckBox.IsChecked = prefs.AutoPrintReceiptOnPayment;
         CashDrawerKickCheckBox.IsChecked = prefs.OpenCashDrawerOnCashPayment;
         SilentPrintDocumentsToggle.IsOn = prefs.SilentPrintDocuments;
+        GlobalBarcodeScannerToggle.IsOn = prefs.EnableGlobalBarcodeScanner;
 
         var receiptSummary = string.IsNullOrWhiteSpace(prefs.DefaultReceiptPrinter)
             ? "Receipt: Preview only"
@@ -593,6 +594,27 @@ public sealed partial class SettingsPage : Page
 
         _profileService.UpdatePreferences(p => p with { SilentPrintDocuments = SilentPrintDocumentsToggle.IsOn });
         RefreshPrintersUi();
+    }
+
+    private void GlobalBarcodeScannerToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        _profileService.UpdatePreferences(p => p with { EnableGlobalBarcodeScanner = GlobalBarcodeScannerToggle.IsOn });
+        HardwareStatusText.Text = GlobalBarcodeScannerToggle.IsOn
+            ? "Global USB barcode & QR scanner listener enabled."
+            : "Global USB barcode & QR scanner listener paused.";
+    }
+
+    private async void TestScannerPopupButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.MainWindowInstance is not null)
+        {
+            await App.MainWindowInstance.OpenWalkUpScanDialogAsync("2024-0192");
+        }
     }
 
     private void RefreshPrintersButton_Click(object sender, RoutedEventArgs e)

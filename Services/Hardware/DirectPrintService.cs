@@ -86,7 +86,7 @@ public sealed class DirectPrintService
         {
             lock (_jobsLock)
             {
-                return [.. _recentJobs];
+                return _recentJobs.ToList();
             }
         }
     }

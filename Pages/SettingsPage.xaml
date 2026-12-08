@@ -422,6 +422,31 @@
                             Toggled="SilentPrintDocumentsToggle_Toggled" />
                     </Grid>
 
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Global USB Barcode &amp; QR Scanner" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Detect HID barcode/QR scanner bursts anywhere in the app to open Walk-Up Student Verification (Ctrl+Shift+S)."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="GlobalBarcodeScannerToggle"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Enable Global USB Barcode and QR Scanner"
+                            OffContent="Off"
+                            OnContent="On"
+                            Toggled="GlobalBarcodeScannerToggle_Toggled" />
+                    </Grid>
+
                     <TextBlock
                         x:Name="HardwareStatusText"
                         Style="{StaticResource KoCaptionMutedStyle}"
@@ -449,6 +474,11 @@
                             AutomationProperties.Name="Print Test Document Page"
                             Click="TestDocumentPrintButton_Click"
                             Content="Test Document Print" />
+                        <Button
+                            x:Name="TestScannerPopupButton"
+                            AutomationProperties.Name="Test Walk-Up Scanner Verification"
+                            Click="TestScannerPopupButton_Click"
+                            Content="Test QR Scan" />
                     </StackPanel>
                 </StackPanel>
             </Border>
