@@ -44,7 +44,7 @@
                         FontSize="11.5"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource KoInfoBrush}"
-                        Text="MSIX" />
+                        Text="Installer" />
                 </Border>
             </Grid>
         </Border>

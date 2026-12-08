@@ -50,7 +50,7 @@ public sealed partial class SettingsPage : Page
         new("Local Offline Cache Snapshots", "notifications", "Notifications & Cache", "offline cache clear storage snapshot"),
         new("Institution Server & App Branding", "server", "Server & Updates", "server url icon logo name branding lock switch"),
         new("Active Session & Sign Out", "server", "Server & Updates", "session account sync sign out logout"),
-        new("Software Updates & GitHub Releases", "server", "Server & Updates", "update version release msix github check"),
+        new("Software Updates & GitHub Releases", "server", "Server & Updates", "update version release exe msi installer github check"),
     ];
 
     private readonly ThemeService _themeService;
@@ -156,7 +156,7 @@ public sealed partial class SettingsPage : Page
         _themeService.AppearanceChanged -= ThemeService_AppearanceChanged;
         _themeService.AppearanceChanged += ThemeService_AppearanceChanged;
 
-        var modeLabel = _updateService.IsPackagedMsix ? "Signed MSIX" : "Unpackaged";
+        var modeLabel = _updateService.IsPackagedMsix ? "Signed MSIX" : "Windows Desktop";
         AppVersionSummaryText.Text = $"KoAkademy Desktop v{_updateService.CurrentVersionDisplay} · {_updateService.ArchitectureDisplay} · {modeLabel}";
         ApplyUpdateStatus(_updateService.LastResult);
 

@@ -178,7 +178,7 @@ public sealed class AppUpdateService
 
             var latestDisplay = FormatVersion(latestVersion);
             var assets = release.Assets ?? [];
-            var installerAsset = SelectBestInstallerAsset(assets, ArchitectureDisplay);
+            var installerAsset = SelectBestInstallerAsset(assets, ArchitectureDisplay, IsPackagedMsix);
             var checksumsAsset = assets.FirstOrDefault(a =>
                 a.Name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase));
 
@@ -350,6 +350,8 @@ public sealed class AppUpdateService
 
             var isMsix = safeFileName.EndsWith(".msix", StringComparison.OrdinalIgnoreCase)
                 || safeFileName.EndsWith(".msixbundle", StringComparison.OrdinalIgnoreCase);
+            var isMsi = safeFileName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase);
+            var isExe = safeFileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
 
             if (IsPackagedMsix && isMsix && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
             {
@@ -389,18 +391,42 @@ public sealed class AppUpdateService
                 }
                 catch
                 {
-                    // Fall through to native Windows App Installer shell launch for user-guided completion
+                    // Fall through to shell launch for user-guided completion
                     // (for example, if certificate trust or elevation is needed).
                 }
             }
 
-            progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Launching Windows App Installer..."));
+            if (isMsi)
+            {
+                progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Launching Windows Installer (.msi)..."));
+                Process.Start(new ProcessStartInfo("msiexec.exe", $"/i \"{localPath}\"") { UseShellExecute = true });
+
+                return new UpdateInstallResult(
+                    IsSuccess: true,
+                    RequiresManualInstallerCompletion: true,
+                    Message: $"Verified installer downloaded and launched ({safeFileName}). Follow the Windows Installer prompts to finish updating to v{release.VersionString}.",
+                    DownloadedFilePath: localPath);
+            }
+
+            if (isExe)
+            {
+                progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Launching Setup Installer (.exe)..."));
+                Process.Start(new ProcessStartInfo(localPath) { UseShellExecute = true });
+
+                return new UpdateInstallResult(
+                    IsSuccess: true,
+                    RequiresManualInstallerCompletion: true,
+                    Message: $"Verified setup installer downloaded and launched ({safeFileName}). Follow the setup wizard to finish updating to v{release.VersionString}.",
+                    DownloadedFilePath: localPath);
+            }
+
+            progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Launching Windows installer..."));
             Process.Start(new ProcessStartInfo(localPath) { UseShellExecute = true });
 
             return new UpdateInstallResult(
                 IsSuccess: true,
                 RequiresManualInstallerCompletion: true,
-                Message: $"Verified installer downloaded and launched ({safeFileName}). Follow the Windows App Installer prompt to finish updating to v{release.VersionString}.",
+                Message: $"Verified installer downloaded and launched ({safeFileName}). Follow the installer prompt to finish updating to v{release.VersionString}.",
                 DownloadedFilePath: localPath);
         }
         catch (OperationCanceledException)
@@ -475,7 +501,10 @@ public sealed class AppUpdateService
         return null;
     }
 
-    private static GitHubReleaseAssetDto? SelectBestInstallerAsset(List<GitHubReleaseAssetDto> assets, string arch)
+    private static GitHubReleaseAssetDto? SelectBestInstallerAsset(
+        List<GitHubReleaseAssetDto> assets,
+        string arch,
+        bool preferMsix)
     {
         if (assets.Count == 0)
         {
@@ -484,13 +513,32 @@ public sealed class AppUpdateService
 
         var archShort = arch.Replace("win-", "", StringComparison.OrdinalIgnoreCase);
 
-        return assets.FirstOrDefault(a =>
-                   a.Name.EndsWith(".msix", StringComparison.OrdinalIgnoreCase)
-                   && (a.Name.Contains(arch, StringComparison.OrdinalIgnoreCase)
-                       || a.Name.Contains(archShort, StringComparison.OrdinalIgnoreCase)))
-               ?? assets.FirstOrDefault(a => a.Name.EndsWith(".msixbundle", StringComparison.OrdinalIgnoreCase))
-               ?? assets.FirstOrDefault(a => a.Name.EndsWith(".msix", StringComparison.OrdinalIgnoreCase))
-               ?? assets.FirstOrDefault(a => a.Name.EndsWith(".appinstaller", StringComparison.OrdinalIgnoreCase));
+        bool MatchesArch(GitHubReleaseAssetDto asset) =>
+            asset.Name.Contains(arch, StringComparison.OrdinalIgnoreCase)
+            || asset.Name.Contains(archShort, StringComparison.OrdinalIgnoreCase);
+
+        static bool IsSetupExe(GitHubReleaseAssetDto asset) =>
+            asset.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            && (asset.Name.Contains("setup", StringComparison.OrdinalIgnoreCase)
+                || asset.Name.Contains("installer", StringComparison.OrdinalIgnoreCase));
+
+        GitHubReleaseAssetDto? FindExeOrMsi() =>
+            assets.FirstOrDefault(a => IsSetupExe(a) && MatchesArch(a))
+            ?? assets.FirstOrDefault(a => a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && MatchesArch(a))
+            ?? assets.FirstOrDefault(a => a.Name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) && MatchesArch(a))
+            ?? assets.FirstOrDefault(IsSetupExe)
+            ?? assets.FirstOrDefault(a => a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            ?? assets.FirstOrDefault(a => a.Name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase));
+
+        GitHubReleaseAssetDto? FindMsix() =>
+            assets.FirstOrDefault(a => a.Name.EndsWith(".msix", StringComparison.OrdinalIgnoreCase) && MatchesArch(a))
+            ?? assets.FirstOrDefault(a => a.Name.EndsWith(".msixbundle", StringComparison.OrdinalIgnoreCase))
+            ?? assets.FirstOrDefault(a => a.Name.EndsWith(".msix", StringComparison.OrdinalIgnoreCase))
+            ?? assets.FirstOrDefault(a => a.Name.EndsWith(".appinstaller", StringComparison.OrdinalIgnoreCase));
+
+        return preferMsix
+            ? FindMsix() ?? FindExeOrMsi()
+            : FindExeOrMsi() ?? FindMsix();
     }
 
     private static string? ExtractSha256FromDigest(string? digest)

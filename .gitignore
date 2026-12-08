@@ -64,4 +64,6 @@ Generated\ Files/
 dist/
 *.appinstaller
 *.msixbundle
+*.msi
+*-setup.exe
 SHA256SUMS.txt

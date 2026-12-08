@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   build-and-package:
-    name: Build & Verify MSIX (win-x64)
+    name: Build & Verify EXE + MSI (win-x64)
     runs-on: windows-latest
     defaults:
       run:
@@ -50,71 +50,142 @@ jobs:
           dotnet build KoAkademyDesktop.csproj -c Debug -r win-x64 --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Locate WinApp CLI
-        id: winapp
+      - name: Publish Release self-contained app (win-x64)
+        id: publish
         run: |
           $ErrorActionPreference = 'Stop'
-          $winapp = Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windows.sdk.buildtools.winapp\*\tools\win-x64\winapp.exe" -ErrorAction SilentlyContinue |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1 -ExpandProperty FullName
-
-          if (-not $winapp) {
-            $cmd = Get-Command winapp -ErrorAction SilentlyContinue
-            if ($cmd) { $winapp = $cmd.Source }
+          $publishDir = Join-Path $env:RUNNER_TEMP "ci-publish\win-x64"
+          if (Test-Path $publishDir) {
+            Remove-Item -Path $publishDir -Recurse -Force
           }
 
-          if (-not $winapp) {
-            throw "WinApp CLI (winapp.exe) was not found in the NuGet cache or PATH."
-          }
-
-          Write-Host "Using WinApp CLI: $winapp"
-          "path=$winapp" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
-      - name: Verify signed MSIX packaging
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $winapp = "${{ steps.winapp.outputs.path }}"
-          $tempDir = Join-Path $env:RUNNER_TEMP "ci-msix-verify"
-          New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
-
-          $pfxPath = Join-Path $tempDir "ci-ephemeral.pfx"
-          $msixPath = Join-Path $tempDir "KoAkademyDesktop-ci-win-x64.msix"
-          $certPassword = "CiVerify-$([guid]::NewGuid().ToString('N'))"
-
-          & $winapp cert generate `
-            --manifest Package.appxmanifest `
-            --output "$pfxPath" `
-            --password "$certPassword" `
-            --if-exists Overwrite
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          & $winapp package .\KoAkademyDesktop.csproj `
+          dotnet publish KoAkademyDesktop.csproj `
             -c Release `
-            --arch x64 `
-            --self-contained `
-            --cert "$pfxPath" `
-            --cert-password "$certPassword" `
-            --output "$msixPath"
+            -r win-x64 `
+            -p:Platform=x64 `
+            -p:WindowsPackageType=None `
+            -p:WindowsAppSDKSelfContained=true `
+            -p:SelfContained=true `
+            -p:DebugSymbols=false `
+            -p:DebugType=None `
+            -o "$publishDir"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          if (-not (Test-Path $msixPath)) {
-            throw "Expected MSIX package was not created at $msixPath."
+          $exePath = Join-Path $publishDir "KoAkademyDesktop.exe"
+          if (-not (Test-Path $exePath)) {
+            throw "Expected published executable not found at $exePath."
           }
 
-          $sizeMb = [math]::Round((Get-Item $msixPath).Length / 1MB, 2)
-          Write-Host "Packaged MSIX size: $sizeMb MB"
-
-          $sig = Get-AuthenticodeSignature -FilePath $msixPath
-          if ($null -eq $sig.SignerCertificate -or $sig.Status -in @('NotSigned', 'HashMismatch', 'NotSupportedFileFormat')) {
-            throw "MSIX signature verification failed: Status=$($sig.Status), Message=$($sig.StatusMessage)"
+          $iconPath = Join-Path $publishDir "Assets\AppIcon.ico"
+          if (-not (Test-Path $iconPath)) {
+            throw "Expected application icon not found at $iconPath."
           }
 
-          Write-Host "Verified MSIX signer: $($sig.SignerCertificate.Subject) (Thumbprint: $($sig.SignerCertificate.Thumbprint))"
+          Write-Host "Published unpackaged app to: $publishDir"
+          "publish_dir=$publishDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      - name: Clean up ephemeral CI signing files
+      - name: Verify MSI packaging (WiX)
+        env:
+          PUBLISH_DIR: ${{ steps.publish.outputs.publish_dir }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msiOutDir = Join-Path $env:RUNNER_TEMP "ci-installers\msi"
+          if (Test-Path $msiOutDir) {
+            Remove-Item -Path $msiOutDir -Recurse -Force
+          }
+
+          dotnet build installer\msi\KoAkademyDesktop.Installer.wixproj `
+            -c Release `
+            -p:ProductVersion=0.0.1.0 `
+            -p:PublishDir="$($env:PUBLISH_DIR)" `
+            -p:OutputName=KoAkademyDesktop-ci-win-x64 `
+            -p:OutputPath="$msiOutDir"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $msiPath = Join-Path $msiOutDir "KoAkademyDesktop-ci-win-x64.msi"
+          if (-not (Test-Path $msiPath)) {
+            throw "Expected MSI package was not created at $msiPath."
+          }
+
+          $sizeMb = [math]::Round((Get-Item $msiPath).Length / 1MB, 2)
+          Write-Host "Verified MSI package: $msiPath ($sizeMb MB)"
+
+      - name: Ensure Inno Setup (ISCC) is available
+        id: inno
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          function Find-Iscc {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+
+            $candidates = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
+              "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe"
+            )
+            foreach ($candidate in $candidates) {
+              if ($candidate -and (Test-Path $candidate)) {
+                return $candidate
+              }
+            }
+            return $null
+          }
+
+          $iscc = Find-Iscc
+          if (-not $iscc) {
+            Write-Host "Inno Setup not preinstalled; installing via Chocolatey..."
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              Write-Warning "Chocolatey install returned $LASTEXITCODE; falling back to winget..."
+              winget install --id JRSoftware.InnoSetup --exact --silent --accept-package-agreements --accept-source-agreements
+            }
+            $iscc = Find-Iscc
+          }
+
+          if (-not $iscc) {
+            throw "Unable to locate Inno Setup compiler (ISCC.exe)."
+          }
+
+          Write-Host "Using Inno Setup compiler: $iscc"
+          "iscc_path=$iscc" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Verify EXE setup packaging (Inno Setup)
+        env:
+          PUBLISH_DIR: ${{ steps.publish.outputs.publish_dir }}
+          ISCC_PATH: ${{ steps.inno.outputs.iscc_path }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exeOutDir = Join-Path $env:RUNNER_TEMP "ci-installers\exe"
+          New-Item -ItemType Directory -Path $exeOutDir -Force | Out-Null
+
+          & $env:ISCC_PATH `
+            "/DMyAppVersion=0.0.1" `
+            "/DMyFileVersion=0.0.1.0" `
+            "/DMyPublishDir=$($env:PUBLISH_DIR)" `
+            "/DMyRepoRoot=$PWD" `
+            "/DMyOutputDir=$exeOutDir" `
+            "/DMyOutputBaseFilename=KoAkademyDesktop-ci-win-x64-setup" `
+            "installer\inno\KoAkademyDesktop.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $setupExePath = Join-Path $exeOutDir "KoAkademyDesktop-ci-win-x64-setup.exe"
+          if (-not (Test-Path $setupExePath)) {
+            throw "Expected EXE setup installer was not created at $setupExePath."
+          }
+
+          $sizeMb = [math]::Round((Get-Item $setupExePath).Length / 1MB, 2)
+          Write-Host "Verified EXE setup installer: $setupExePath ($sizeMb MB)"
+
+      - name: Clean up temporary CI files
         if: always()
         run: |
-          $tempDir = Join-Path $env:RUNNER_TEMP "ci-msix-verify"
-          if (Test-Path $tempDir) {
-            Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+          $paths = @(
+            (Join-Path $env:RUNNER_TEMP "ci-publish"),
+            (Join-Path $env:RUNNER_TEMP "ci-installers")
+          )
+          foreach ($p in $paths) {
+            if (Test-Path $p) {
+              Remove-Item -Path $p -Recurse -Force -ErrorAction SilentlyContinue
+            }
           }

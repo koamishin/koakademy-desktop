@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="KoAkademy Desktop"
+           Manufacturer="Koamishin"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="6D4C2B9A-3E71-4F8B-A19E-5C2D84F1E7A3"
+           Scope="perMachine"
+           Language="1033">
+
+    <SummaryInformation Description="KoAkademy Desktop Installer"
+                        Manufacturer="Koamishin" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+                  AllowSameVersionUpgrades="yes" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Launch Condition="VersionNT64 AND VersionNT &gt;= 603"
+            Message="KoAkademy Desktop requires 64-bit Windows 10 or Windows 11." />
+
+    <!-- Close running app gracefully during upgrades or uninstall -->
+    <util:CloseApplication Id="CloseKoAkademyDesktop"
+                           Target="KoAkademyDesktop.exe"
+                           CloseMessage="yes"
+                           EndSessionMessage="yes"
+                           RebootPrompt="no" />
+
+    <!-- Add/Remove Programs metadata -->
+    <Icon Id="AppIcon.ico" SourceFile="$(var.RepoRoot)\Assets\AppIcon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/koamishin/koakademy-desktop" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/koamishin/koakademy-desktop" />
+    <Property Id="ARPCOMMENTS" Value="Native WinUI 3 enterprise administrative desktop workspace for KoAkademy." />
+
+    <!-- Installer UI: Welcome -> Install Folder -> Verify Ready -> Install (no boilerplate license screen) -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg"
+               Control="Next"
+               Event="NewDialog"
+               Value="InstallDirDlg"
+               Order="2"
+               Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg"
+               Control="Back"
+               Event="NewDialog"
+               Value="WelcomeDlg"
+               Order="2"
+               Condition="1" />
+    </UI>
+
+    <Feature Id="MainApplication"
+             Title="KoAkademy Desktop"
+             Description="KoAkademy Desktop application and Windows App SDK runtime."
+             Level="1"
+             AllowAbsent="no">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentGroupRef Id="AppShortcuts" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="KoAkademy Desktop" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="KoAkademy Desktop" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.PublishDir)**">
+        <Exclude Files="$(var.PublishDir)**\*.pdb" />
+      </Files>
+    </ComponentGroup>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="AppShortcuts">
+      <Component Id="StartMenuShortcutComponent"
+                 Directory="ApplicationProgramsFolder"
+                 Guid="A81F3D24-7C55-4E91-9A2E-8B10C3F4D612">
+        <Shortcut Id="StartMenuShortcut"
+                  Name="KoAkademy Desktop"
+                  Description="Native WinUI 3 administrative desktop workspace for KoAkademy"
+                  Target="[INSTALLFOLDER]KoAkademyDesktop.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RemoveFolder Id="RemoveApplicationProgramsFolder"
+                      Directory="ApplicationProgramsFolder"
+                      On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\Koamishin\KoAkademyDesktop"
+                       Name="StartMenuShortcutInstalled"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+
+      <Component Id="DesktopShortcutComponent"
+                 Directory="DesktopFolder"
+                 Guid="C2E94F18-6B42-4D7A-8E13-9A5F1D2C4B89">
+        <Shortcut Id="DesktopShortcut"
+                  Name="KoAkademy Desktop"
+                  Description="Native WinUI 3 administrative desktop workspace for KoAkademy"
+                  Target="[INSTALLFOLDER]KoAkademyDesktop.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\Koamishin\KoAkademyDesktop"
+                       Name="DesktopShortcutInstalled"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+</Wix>

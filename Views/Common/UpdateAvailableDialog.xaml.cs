@@ -27,9 +27,15 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
             : string.Empty;
         VersionSummaryText.Text = $"v{updateService.CurrentVersionDisplay} → v{release.VersionString}{publishedPart}";
 
+        var installerKind = release.InstallerAssetName?.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) == true
+            ? "MSI"
+            : release.InstallerAssetName?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true
+                ? "EXE"
+                : "Installer";
+
         AssetSizeBadgeText.Text = release.InstallerSizeBytes > 0
-            ? AppUpdateService.FormatBytes(release.InstallerSizeBytes)
-            : "Signed MSIX";
+            ? $"{installerKind} · {AppUpdateService.FormatBytes(release.InstallerSizeBytes)}"
+            : $"Windows {installerKind}";
 
         ReleaseNotesText.Text = release.ReleaseNotes;
 
