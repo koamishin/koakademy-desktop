@@ -599,7 +599,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Border x:Name="SwatchSystemDot" Width="22" Height="22" Background="#0078D4" CornerRadius="11" />
+                                    <Border x:Name="SwatchSystemDot" Width="22" Height="22" Background="#0078D4" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="11" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Windows" />
                                         <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="OS Accent" />
@@ -628,7 +628,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Border x:Name="SwatchSchoolDot" Width="22" Height="22" Background="#D97706" CornerRadius="11" />
+                                    <Border x:Name="SwatchSchoolDot" Width="22" Height="22" Background="#D97706" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="11" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="School" />
                                         <TextBlock x:Name="SchoolColorCaptionText" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Server color" />
@@ -657,7 +657,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Border Width="22" Height="22" Background="#F59E0B" CornerRadius="11" />
+                                    <Border Width="22" Height="22" Background="#F59E0B" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="11" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Amber" />
                                         <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Default" />
@@ -686,7 +686,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Border Width="22" Height="22" Background="#6366F1" CornerRadius="11" />
+                                    <Border Width="22" Height="22" Background="#6366F1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="11" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Indigo" />
                                         <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Royal blue" />
@@ -715,7 +715,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Border Width="22" Height="22" Background="#10B981" CornerRadius="11" />
+                                    <Border Width="22" Height="22" Background="#10B981" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="11" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Emerald" />
                                         <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Fresh green" />
@@ -744,7 +744,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Border Width="22" Height="22" Background="#F43F5E" CornerRadius="11" />
+                                    <Border Width="22" Height="22" Background="#F43F5E" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="11" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Rose" />
                                         <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Crimson" />
@@ -773,7 +773,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Border Width="22" Height="22" Background="#06B6D4" CornerRadius="11" />
+                                    <Border Width="22" Height="22" Background="#06B6D4" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="11" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Cyan" />
                                         <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Sky teal" />
@@ -802,7 +802,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Border Width="22" Height="22" Background="#64748B" CornerRadius="11" />
+                                    <Border Width="22" Height="22" Background="#64748B" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="11" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Slate" />
                                         <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Minimal" />

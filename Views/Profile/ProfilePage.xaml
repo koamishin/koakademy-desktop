@@ -119,7 +119,9 @@
                                 x:Name="HeroServerContextText"
                                 FontSize="11.5"
                                 Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                Text="Drag &amp; drop a photo anywhere on this card (JPG, PNG, or WebP up to 5 MB)." />
+                                Text="Drag &amp; drop a photo anywhere on this card (JPG, PNG, or WebP up to 5 MB)."
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="Wrap" />
                         </StackPanel>
 
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">

@@ -95,12 +95,13 @@
             <TitleBar.Content>
                 <AutoSuggestBox
                     x:Name="TitleBarSearchBox"
-                    Width="310"
-                    MaxWidth="350"
-                    Height="32"
+                    Width="320"
+                    MaxWidth="360"
+                    MinHeight="32"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     AutomationProperties.Name="Quick Search"
+                    FontSize="13"
                     GotFocus="TitleBarSearchBox_GotFocus"
                     KeyDown="TitleBarSearchBox_KeyDown"
                     PlaceholderText="Search or type '&gt;' for actions...  Ctrl+K"

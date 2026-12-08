@@ -459,6 +459,11 @@ public sealed class ThemeService
 
         foreach (var merged in Application.Current.Resources.MergedDictionaries)
         {
+            if (merged is XamlControlsResources)
+            {
+                continue;
+            }
+
             if (merged.ThemeDictionaries.TryGetValue(themeKey, out var obj) && obj is ResourceDictionary mergedTheme)
             {
                 targets.Add(mergedTheme);
@@ -560,6 +565,11 @@ public sealed class ThemeService
             GetOrCreateThemeDictionary(appRes, themeKey)[key] = value;
             foreach (var merged in appRes.MergedDictionaries)
             {
+                if (merged is XamlControlsResources)
+                {
+                    continue;
+                }
+
                 if (merged.ThemeDictionaries.TryGetValue(themeKey, out var obj) && obj is ResourceDictionary mergedTheme)
                 {
                     mergedTheme[key] = value;
