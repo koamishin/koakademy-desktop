@@ -22,6 +22,37 @@ namespace KoAkademyDesktop.Pages;
 
 public sealed partial class SettingsPage : Page
 {
+    private sealed record SettingSearchItem(string Label, string CategoryTag, string CategoryName, string Keywords);
+
+    private static readonly SettingSearchItem[] SearchCatalog =
+    [
+        new("App Theme (Light / Dark / Follow Windows)", "personalization", "Personalization", "theme dark light system mode color"),
+        new("Accent Color (Windows, School, Amber, Indigo, Emerald, Rose, Cyan, Slate)", "personalization", "Personalization", "accent color swatch indigo amber emerald rose cyan slate brand"),
+        new("Window Surface Material (Mica, Mica Alt, Acrylic, Solid)", "personalization", "Personalization", "backdrop mica acrylic solid glass transparency"),
+        new("Interface Density (Comfortable / Compact)", "personalization", "Personalization", "density spacing compact comfortable"),
+        new("Text Scale (95% – 120%)", "personalization", "Personalization", "font size text scale zoom readability"),
+        new("Reduce Motion & Animations", "personalization", "Personalization", "motion animation reduce performance"),
+        new("Startup Landing Page", "workspace", "Workspace & Startup", "startup landing home overview enrollments finance"),
+        new("Remember Open Tabs", "workspace", "Workspace & Startup", "tabs restore session startup"),
+        new("Sidebar Navigation Mode", "workspace", "Workspace & Startup", "sidebar rail compact expanded menu"),
+        new("Default Enrollments & Finance Views", "workspace", "Workspace & Startup", "kanban board table pos cashier default view"),
+        new("24-Hour Clock & Counter Audio Cues", "workspace", "Workspace & Startup", "clock time 24 hour sound audio chime beep"),
+        new("Export / Import Workstation Profile JSON", "workspace", "Workspace & Startup", "export import backup json portable settings"),
+        new("Thermal Receipt Printer & Cash Drawer", "hardware", "Printers & Hardware", "printer thermal receipt escpos 80mm 58mm cash drawer kick"),
+        new("Document Laser Printer & Silent PDF Print", "hardware", "Printers & Hardware", "laser pdf silent print cor soa grades"),
+        new("USB Barcode & QR Student ID Scanner", "hardware", "Printers & Hardware", "barcode qr scanner usb walkup"),
+        new("TLS 1.2 / 1.3 & SPKI Certificate Pinning", "security", "Security & Connection", "tls https ssl certificate pin spki cipher security"),
+        new("Encrypt Offline Cache (Windows DPAPI)", "security", "Security & Connection", "dpapi encrypt cache privacy"),
+        new("Windows Hello & Auto-Lock Idle Workstation", "security", "Security & Connection", "windows hello pin biometric idle lock timeout"),
+        new("Account Two-Factor Authentication (MFA)", "security", "Security & Connection", "mfa 2fa authenticator otp security"),
+        new("Minimize to System Tray", "notifications", "Notifications & Cache", "tray taskbar minimize close background"),
+        new("Windows 11 Toast Notifications", "notifications", "Notifications & Cache", "toast alert popup notification"),
+        new("Local Offline Cache Snapshots", "notifications", "Notifications & Cache", "offline cache clear storage snapshot"),
+        new("Institution Server & App Branding", "server", "Server & Updates", "server url icon logo name branding lock switch"),
+        new("Active Session & Sign Out", "server", "Server & Updates", "session account sync sign out logout"),
+        new("Software Updates & GitHub Releases", "server", "Server & Updates", "update version release msix github check"),
+    ];
+
     private readonly ThemeService _themeService;
     private readonly AppBrandingService _brandingService;
     private readonly ServerProfileService _profileService;
@@ -32,9 +63,11 @@ public sealed partial class SettingsPage : Page
     private readonly AppSessionContext _session;
     private readonly AuthSessionService _authService;
     private readonly AppUpdateService _updateService;
+
     private List<ServerProfile> _serverList = [];
     private List<InstalledPrinterInfo> _installedPrinters = [];
     private UpdateReleaseInfo? _availableRelease;
+    private string _activeCategory = "personalization";
     private bool _isInitializing = true;
 
     public SettingsPage()
@@ -56,15 +89,22 @@ public sealed partial class SettingsPage : Page
         Unloaded += SettingsPage_Unloaded;
     }
 
+    private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);
+
     private void SettingsPage_Unloaded(object sender, RoutedEventArgs e)
     {
         _brandingService.BrandingChanged -= BrandingService_BrandingChanged;
         _profileService.ProfilesChanged -= ProfileService_ProfilesChanged;
+        _themeService.AppearanceChanged -= ThemeService_AppearanceChanged;
     }
 
     private void BrandingService_BrandingChanged(object? sender, EventArgs e)
     {
-        DispatcherQueue.TryEnqueue(RefreshServerBrandingCard);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RefreshServerBrandingCard();
+            RefreshPersonalizationVisualState();
+        });
     }
 
     private void ProfileService_ProfilesChanged(object? sender, EventArgs e)
@@ -72,20 +112,17 @@ public sealed partial class SettingsPage : Page
         DispatcherQueue.TryEnqueue(RefreshServerBrandingCard);
     }
 
+    private void ThemeService_AppearanceChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshPersonalizationVisualState);
+    }
+
     private async void SettingsPage_Loaded(object sender, RoutedEventArgs e)
     {
         _isInitializing = true;
 
         var prefs = _profileService.Preferences;
-        ThemeComboBox.SelectedIndex = prefs.Theme switch
-        {
-            AppThemePreference.Light => 1,
-            AppThemePreference.Dark => 2,
-            _ => 0,
-        };
         DensityComboBox.SelectedIndex = prefs.Density == AppDensityPreference.Compact ? 1 : 0;
-        MatchInstitutionAccentCheckBox.IsChecked = prefs.MatchInstitutionAccentColor;
-        SelectComboByTag(BackdropComboBox, prefs.BackdropMaterial);
         SelectComboByTag(TextScaleComboBox, prefs.TextScalePercent.ToString());
         ReduceAnimationsToggle.IsOn = prefs.ReduceAnimations;
         SelectComboByTag(StartupLandingComboBox, prefs.StartupLandingRoute);
@@ -95,7 +132,6 @@ public sealed partial class SettingsPage : Page
         SelectComboByTag(DefaultFinanceTabComboBox, prefs.DefaultFinanceTab);
         Use24HourClockToggle.IsOn = prefs.Use24HourClock;
         CounterSoundCuesToggle.IsOn = prefs.EnableCounterSoundCues;
-        HighlightSelectedAccentSwatch(prefs.AccentPreset);
 
         WindowsHelloToggle.IsOn = prefs.RequireWindowsHelloOnLaunch;
         AutoLockIdleComboBox.SelectedIndex = prefs.AutoLockIdleMinutes switch
@@ -117,6 +153,8 @@ public sealed partial class SettingsPage : Page
         _brandingService.BrandingChanged += BrandingService_BrandingChanged;
         _profileService.ProfilesChanged -= ProfileService_ProfilesChanged;
         _profileService.ProfilesChanged += ProfileService_ProfilesChanged;
+        _themeService.AppearanceChanged -= ThemeService_AppearanceChanged;
+        _themeService.AppearanceChanged += ThemeService_AppearanceChanged;
 
         var modeLabel = _updateService.IsPackagedMsix ? "Signed MSIX" : "Unpackaged";
         AppVersionSummaryText.Text = $"KoAkademy Desktop v{_updateService.CurrentVersionDisplay} · {_updateService.ArchitectureDisplay} · {modeLabel}";
@@ -126,10 +164,21 @@ public sealed partial class SettingsPage : Page
         RefreshPrintersUi();
         RefreshCacheSummaryUi();
         RefreshConnectionSecurityUi();
+        RefreshPersonalizationVisualState();
+        SelectCategory(_activeCategory);
 
-        SessionUserText.Text = _session.User is not null
-            ? $"{_session.User.Name} · {_session.User.RoleLabel}"
-            : "Not signed in";
+        if (_session.User is not null)
+        {
+            SessionUserText.Text = $"{_session.User.Name} · {_session.User.RoleLabel}";
+            RailUserNameText.Text = _session.User.Name;
+            RailUserAvatar.DisplayName = _session.User.Name;
+        }
+        else
+        {
+            SessionUserText.Text = "Not signed in";
+            RailUserNameText.Text = "My Profile";
+            RailUserAvatar.DisplayName = "Account";
+        }
 
         SessionMetaText.Text = _session.ActiveServer is not null
             ? $"{_session.User?.Email} · {_session.ActiveServer.BaseUrl}"
@@ -139,6 +188,290 @@ public sealed partial class SettingsPage : Page
 
         await LoadMfaSummaryAsync();
     }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Category Navigation & Instant Setting Search
+    // ─────────────────────────────────────────────────────────────────────
+
+    private void CategoryNavButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag)
+        {
+            SelectCategory(tag);
+        }
+    }
+
+    private void SelectCategory(string categoryTag)
+    {
+        _activeCategory = categoryTag;
+
+        PersonalizationPanel.Visibility = categoryTag == "personalization" ? Visibility.Visible : Visibility.Collapsed;
+        WorkspacePanel.Visibility = categoryTag == "workspace" ? Visibility.Visible : Visibility.Collapsed;
+        HardwarePanel.Visibility = categoryTag == "hardware" ? Visibility.Visible : Visibility.Collapsed;
+        SecurityPanel.Visibility = categoryTag == "security" ? Visibility.Visible : Visibility.Collapsed;
+        NotificationsPanel.Visibility = categoryTag == "notifications" ? Visibility.Visible : Visibility.Collapsed;
+        ServerPanel.Visibility = categoryTag == "server" ? Visibility.Visible : Visibility.Collapsed;
+
+        var navItems = new (string Tag, Button Btn, Border Indicator, string Icon, string Title, string Subtitle)[]
+        {
+            ("personalization", CatPersonalizationBtn, CatPersonalizationIndicator, "\uE790", "Personalization", "Customize app theme, live Fluent accent color, window surface material, and layout comfort."),
+            ("workspace", CatWorkspaceBtn, CatWorkspaceIndicator, "\uE737", "Workspace & Startup", "Control landing tabs, default module views, time format, counter audio cues, and portable backups."),
+            ("hardware", CatHardwareBtn, CatHardwareIndicator, "\uE749", "Printers & Hardware", "Configure thermal receipt printers, RJ11 cash drawer kick, silent PDF laser printing, and USB QR scanners."),
+            ("security", CatSecurityBtn, CatSecurityIndicator, "\uEA18", "Security & Connection", "Inspect live TLS 1.2/1.3 handshakes, pin server keys, encrypt offline cache, and manage workstation locks."),
+            ("notifications", CatNotificationsBtn, CatNotificationsIndicator, "\uEA8F", "Notifications & Cache", "Manage system tray presence, Windows 11 toast alerts, and local offline resilience snapshots."),
+            ("server", CatServerBtn, CatServerIndicator, "\uE774", "Server & Updates", "Switch institution servers, sync app icon & name branding, manage your session, and check for releases."),
+        };
+
+        var activeBg = BrushOf("SubtleFillColorSecondaryBrush");
+        foreach (var item in navItems)
+        {
+            var isSelected = string.Equals(item.Tag, categoryTag, StringComparison.OrdinalIgnoreCase);
+            item.Indicator.Visibility = isSelected ? Visibility.Visible : Visibility.Collapsed;
+            item.Btn.Background = isSelected ? activeBg : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+
+            if (isSelected)
+            {
+                CategoryHeaderIcon.Glyph = item.Icon;
+                CategoryTitleText.Text = item.Title;
+                CategorySubtitleText.Text = item.Subtitle;
+            }
+        }
+
+        ContentScrollViewer.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    private void SettingsSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+        {
+            return;
+        }
+
+        var query = sender.Text.Trim();
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            sender.ItemsSource = null;
+            return;
+        }
+
+        var matches = SearchCatalog
+            .Where(s =>
+                s.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || s.CategoryName.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || s.Keywords.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .Select(s => $"{s.Label}  ·  {s.CategoryName}")
+            .Take(7)
+            .ToList();
+
+        sender.ItemsSource = matches;
+    }
+
+    private void SettingsSearchBox_SuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
+    {
+        if (args.SelectedItem is string label)
+        {
+            NavigateFromSearchText(label);
+        }
+    }
+
+    private void SettingsSearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        var query = args.ChosenSuggestion as string ?? args.QueryText;
+        NavigateFromSearchText(query);
+    }
+
+    private void NavigateFromSearchText(string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return;
+        }
+
+        var match = SearchCatalog.FirstOrDefault(s =>
+            query.Contains(s.Label, StringComparison.OrdinalIgnoreCase)
+            || s.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || s.Keywords.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || s.CategoryName.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+        if (match is not null)
+        {
+            SelectCategory(match.CategoryTag);
+            SettingsSearchBox.Text = string.Empty;
+            SettingsSearchBox.ItemsSource = null;
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Personalization Visual Cards (Theme, Accent, Backdrop)
+    // ─────────────────────────────────────────────────────────────────────
+
+    private void RefreshPersonalizationVisualState()
+    {
+        var prefs = _profileService.Preferences;
+        var activeProfile = _profileService.GetActiveProfile();
+        var schoolHex = activeProfile.BrandingThemeColor ?? _session.Branding?.ThemeColor;
+
+        // Live preview dots for Windows System & School Brand
+        SwatchSystemDot.Background = new SolidColorBrush(_themeService.GetPreviewAccentColor("System"));
+        SwatchSchoolDot.Background = new SolidColorBrush(_themeService.GetPreviewAccentColor("Institution", schoolHex));
+        SchoolColorCaptionText.Text = !string.IsNullOrWhiteSpace(schoolHex) ? schoolHex : "Server color";
+
+        var accentBorder = BrushOf("AccentFillColorDefaultBrush");
+        var defaultBorder = BrushOf("CardStrokeColorDefaultBrush");
+
+        // 1. Highlight Theme Card
+        var themeCards = new (AppThemePreference Mode, Button Btn, FontIcon Check)[]
+        {
+            (AppThemePreference.System, ThemeSystemCardBtn, ThemeSystemCheck),
+            (AppThemePreference.Light, ThemeLightCardBtn, ThemeLightCheck),
+            (AppThemePreference.Dark, ThemeDarkCardBtn, ThemeDarkCheck),
+        };
+        foreach (var (mode, btn, check) in themeCards)
+        {
+            var isSelected = prefs.Theme == mode;
+            btn.BorderBrush = isSelected ? accentBorder : defaultBorder;
+            btn.BorderThickness = isSelected ? new Thickness(2) : new Thickness(1);
+            check.Visibility = isSelected ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // 2. Highlight Accent Color Card
+        var selectedAccentKey = prefs.MatchInstitutionAccentColor ? "Institution" : prefs.AccentPreset;
+        var accentCards = new (string Key, Button Btn, FontIcon Check)[]
+        {
+            ("System", AccentSystemCardBtn, CheckAccentSystem),
+            ("Institution", AccentSchoolCardBtn, CheckAccentSchool),
+            ("Amber", AccentAmberCardBtn, CheckAccentAmber),
+            ("Indigo", AccentIndigoCardBtn, CheckAccentIndigo),
+            ("Emerald", AccentEmeraldCardBtn, CheckAccentEmerald),
+            ("Rose", AccentRoseCardBtn, CheckAccentRose),
+            ("Cyan", AccentCyanCardBtn, CheckAccentCyan),
+            ("Slate", AccentSlateCardBtn, CheckAccentSlate),
+        };
+        foreach (var (key, btn, check) in accentCards)
+        {
+            var isSelected = string.Equals(selectedAccentKey, key, StringComparison.OrdinalIgnoreCase);
+            btn.BorderBrush = isSelected ? accentBorder : defaultBorder;
+            btn.BorderThickness = isSelected ? new Thickness(2) : new Thickness(1);
+            check.Visibility = isSelected ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // 3. Highlight Backdrop Material Card
+        var backdropCards = new (string Key, Button Btn)[]
+        {
+            ("Mica", BackdropMicaBtn),
+            ("MicaAlt", BackdropMicaAltBtn),
+            ("Acrylic", BackdropAcrylicBtn),
+            ("Solid", BackdropSolidBtn),
+        };
+        foreach (var (key, btn) in backdropCards)
+        {
+            var isSelected = string.Equals(prefs.BackdropMaterial, key, StringComparison.OrdinalIgnoreCase);
+            btn.BorderBrush = isSelected ? accentBorder : defaultBorder;
+            btn.BorderThickness = isSelected ? new Thickness(2) : new Thickness(1);
+        }
+
+        // 4. Update Live Preview Banner Badge & Summary
+        var activeThemeLabel = ActualTheme == ElementTheme.Dark ? "Dark" : "Light";
+        var accentDisplay = prefs.MatchInstitutionAccentColor
+            ? "School Brand"
+            : (string.Equals(prefs.AccentPreset, "System", StringComparison.OrdinalIgnoreCase) ? "Windows Accent" : prefs.AccentPreset);
+
+        LiveAccentBadgeText.Text = $"{accentDisplay} · {activeThemeLabel}";
+        LivePreviewSummaryText.Text = $"Material: {prefs.BackdropMaterial} · Density: {prefs.Density} · Text Scale: {prefs.TextScalePercent}%";
+    }
+
+    private void ThemeCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string tag)
+        {
+            return;
+        }
+
+        var pref = tag switch
+        {
+            "Light" => AppThemePreference.Light,
+            "Dark" => AppThemePreference.Dark,
+            _ => AppThemePreference.System,
+        };
+        _themeService.ApplyTheme(pref);
+    }
+
+    private void AccentCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string tag)
+        {
+            return;
+        }
+
+        var schoolHex = _profileService.GetActiveProfile().BrandingThemeColor ?? _session.Branding?.ThemeColor;
+        if (string.Equals(tag, "Institution", StringComparison.OrdinalIgnoreCase))
+        {
+            _themeService.ApplyAccentColor(
+                _profileService.Preferences.AccentPreset,
+                schoolHex,
+                matchInstitution: true,
+                persist: true);
+        }
+        else
+        {
+            _themeService.ApplyAccentColor(
+                tag,
+                schoolHex,
+                matchInstitution: false,
+                persist: true);
+        }
+    }
+
+    private void BackdropCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string tag)
+        {
+            return;
+        }
+
+        _themeService.ApplyBackdrop(tag, persist: true);
+    }
+
+    private void DensityComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        var density = DensityComboBox.SelectedIndex == 1
+            ? AppDensityPreference.Compact
+            : AppDensityPreference.Comfortable;
+        _themeService.ApplyDensity(density);
+    }
+
+    private void TextScaleComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        var tag = (TextScaleComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        if (int.TryParse(tag, out var pct))
+        {
+            _themeService.ApplyTextScale(pct, persist: true);
+        }
+    }
+
+    private void ReduceAnimationsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        _themeService.ApplyReduceAnimations(ReduceAnimationsToggle.IsOn, persist: true);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Server Branding & Switching
+    // ─────────────────────────────────────────────────────────────────────
 
     private void RefreshServerBrandingCard()
     {
@@ -177,14 +510,14 @@ public sealed partial class SettingsPage : Page
         if (isLocked)
         {
             ServerLockBadgeText.Text = "Default · Locked";
-            ServerLockBadgeBorder.Background = (Brush)Application.Current.Resources["KoSuccessSoftBrush"];
-            ServerLockBadgeText.Foreground = (Brush)Application.Current.Resources["KoSuccessBrush"];
+            ServerLockBadgeBorder.Background = BrushOf("KoSuccessSoftBrush");
+            ServerLockBadgeText.Foreground = BrushOf("KoSuccessBrush");
         }
         else
         {
             ServerLockBadgeText.Text = "Unlocked";
-            ServerLockBadgeBorder.Background = (Brush)Application.Current.Resources["KoSurfaceSubtleBrush"];
-            ServerLockBadgeText.Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+            ServerLockBadgeBorder.Background = BrushOf("KoSurfaceSubtleBrush");
+            ServerLockBadgeText.Foreground = BrushOf("TextFillColorSecondaryBrush");
         }
 
         DefaultServerLockToggle.IsOn = isLocked;
@@ -439,6 +772,10 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    // ─────────────────────────────────────────────────────────────────────
+    // Security, MFA & Workstation Access
+    // ─────────────────────────────────────────────────────────────────────
+
     private async Task LoadMfaSummaryAsync()
     {
         var result = await _authService.GetMfaStatusAsync();
@@ -472,37 +809,8 @@ public sealed partial class SettingsPage : Page
             : "No MFA methods configured yet";
 
         MfaBadgeText.Text = active ? "Protected" : (methods.Count > 0 ? "Paused" : "Off");
-        MfaBadgeBorder.Background = (Brush)Application.Current.Resources[active ? "KoSuccessSoftBrush" : "KoWarningSoftBrush"];
-        MfaBadgeText.Foreground = (Brush)Application.Current.Resources[active ? "KoSuccessBrush" : "KoWarningBrush"];
-    }
-
-    private void ThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        var pref = ThemeComboBox.SelectedIndex switch
-        {
-            1 => AppThemePreference.Light,
-            2 => AppThemePreference.Dark,
-            _ => AppThemePreference.System,
-        };
-        _themeService.ApplyTheme(pref);
-    }
-
-    private void DensityComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        var density = DensityComboBox.SelectedIndex == 1
-            ? AppDensityPreference.Compact
-            : AppDensityPreference.Comfortable;
-        _themeService.ApplyDensity(density);
+        MfaBadgeBorder.Background = BrushOf(active ? "KoSuccessSoftBrush" : "KoWarningSoftBrush");
+        MfaBadgeText.Foreground = BrushOf(active ? "KoSuccessBrush" : "KoWarningBrush");
     }
 
     private void WindowsHelloToggle_Toggled(object sender, RoutedEventArgs e)
@@ -513,160 +821,6 @@ public sealed partial class SettingsPage : Page
         }
 
         _profileService.UpdatePreferences(p => p with { RequireWindowsHelloOnLaunch = WindowsHelloToggle.IsOn });
-    }
-
-    private void RefreshPrintersUi()
-    {
-        var previousInit = _isInitializing;
-        _isInitializing = true;
-
-        var prefs = _profileService.Preferences;
-        _installedPrinters = [.. _directPrintService.GetInstalledPrinters()];
-        PrintersCountBadgeText.Text = _installedPrinters.Count == 1
-            ? "1 printer"
-            : $"{_installedPrinters.Count} printers";
-
-        ReceiptPrinterComboBox.Items.Clear();
-        ReceiptPrinterComboBox.Items.Add("(Preview Only / None)");
-        DocumentPrinterComboBox.Items.Clear();
-        DocumentPrinterComboBox.Items.Add("(Use Windows Print Dialog)");
-
-        var receiptIdx = 0;
-        var docIdx = 0;
-
-        for (var i = 0; i < _installedPrinters.Count; i++)
-        {
-            var printer = _installedPrinters[i];
-            ReceiptPrinterComboBox.Items.Add(printer.DisplayLabel);
-            DocumentPrinterComboBox.Items.Add(printer.DisplayLabel);
-
-            if (!string.IsNullOrWhiteSpace(prefs.DefaultReceiptPrinter)
-                && string.Equals(printer.Name, prefs.DefaultReceiptPrinter, StringComparison.OrdinalIgnoreCase))
-            {
-                receiptIdx = i + 1;
-            }
-
-            if (!string.IsNullOrWhiteSpace(prefs.DefaultDocumentPrinter)
-                && string.Equals(printer.Name, prefs.DefaultDocumentPrinter, StringComparison.OrdinalIgnoreCase))
-            {
-                docIdx = i + 1;
-            }
-        }
-
-        ReceiptPrinterComboBox.SelectedIndex = receiptIdx;
-        DocumentPrinterComboBox.SelectedIndex = docIdx;
-        ReceiptPaperWidthComboBox.SelectedIndex = prefs.ReceiptPaperWidthMm <= 60 ? 1 : 0;
-        AutoPrintReceiptCheckBox.IsChecked = prefs.AutoPrintReceiptOnPayment;
-        CashDrawerKickCheckBox.IsChecked = prefs.OpenCashDrawerOnCashPayment;
-        SilentPrintDocumentsToggle.IsOn = prefs.SilentPrintDocuments;
-        GlobalBarcodeScannerToggle.IsOn = prefs.EnableGlobalBarcodeScanner;
-
-        var receiptSummary = string.IsNullOrWhiteSpace(prefs.DefaultReceiptPrinter)
-            ? "Receipt: Preview only"
-            : $"Receipt: {prefs.DefaultReceiptPrinter} ({prefs.ReceiptPaperWidthMm}mm)";
-        var docSummary = string.IsNullOrWhiteSpace(prefs.DefaultDocumentPrinter)
-            ? "Documents: Windows Print Dialog"
-            : $"Documents: {prefs.DefaultDocumentPrinter} ({(prefs.SilentPrintDocuments ? "Silent 1-click" : "Dialog")})";
-        HardwareStatusText.Text = $"{receiptSummary} · {docSummary}";
-
-        _isInitializing = previousInit;
-    }
-
-    private void ReceiptPrinterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        var idx = ReceiptPrinterComboBox.SelectedIndex;
-        var selectedName = idx > 0 && idx <= _installedPrinters.Count ? _installedPrinters[idx - 1].Name : null;
-        _profileService.UpdatePreferences(p => p with { DefaultReceiptPrinter = selectedName });
-        RefreshPrintersUi();
-    }
-
-    private void ReceiptPaperWidthComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        var widthMm = ReceiptPaperWidthComboBox.SelectedIndex == 1 ? 58 : 80;
-        _profileService.UpdatePreferences(p => p with { ReceiptPaperWidthMm = widthMm });
-        RefreshPrintersUi();
-    }
-
-    private void ReceiptOptionsCheckBox_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        _profileService.UpdatePreferences(p => p with
-        {
-            AutoPrintReceiptOnPayment = AutoPrintReceiptCheckBox.IsChecked == true,
-            OpenCashDrawerOnCashPayment = CashDrawerKickCheckBox.IsChecked == true,
-        });
-    }
-
-    private void DocumentPrinterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        var idx = DocumentPrinterComboBox.SelectedIndex;
-        var selectedName = idx > 0 && idx <= _installedPrinters.Count ? _installedPrinters[idx - 1].Name : null;
-        _profileService.UpdatePreferences(p => p with { DefaultDocumentPrinter = selectedName });
-        RefreshPrintersUi();
-    }
-
-    private void SilentPrintDocumentsToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        _profileService.UpdatePreferences(p => p with { SilentPrintDocuments = SilentPrintDocumentsToggle.IsOn });
-        RefreshPrintersUi();
-    }
-
-    private void GlobalBarcodeScannerToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        _profileService.UpdatePreferences(p => p with { EnableGlobalBarcodeScanner = GlobalBarcodeScannerToggle.IsOn });
-        HardwareStatusText.Text = GlobalBarcodeScannerToggle.IsOn
-            ? "Global USB barcode & QR scanner listener enabled."
-            : "Global USB barcode & QR scanner listener paused.";
-    }
-
-    private async void TestScannerPopupButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (App.MainWindowInstance is not null)
-        {
-            await App.MainWindowInstance.OpenWalkUpScanDialogAsync("2024-0192");
-        }
-    }
-
-    private void MinimizeToTrayToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        _profileService.UpdatePreferences(p => p with { MinimizeToTray = MinimizeToTrayToggle.IsOn });
-        PresenceStatusText.Text = MinimizeToTrayToggle.IsOn
-            ? "Closing the window will minimize to the Windows system tray."
-            : "Closing the window will exit the application immediately.";
     }
 
     private void AutoLockIdleComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -692,6 +846,119 @@ public sealed partial class SettingsPage : Page
         App.MainWindowInstance?.NavigateToTag("profile");
     }
 
+    private void RefreshConnectionSecurityUi()
+    {
+        var active = _profileService.GetActiveProfile();
+        var snap = _securityService.GetSnapshotForServer(active);
+        var isPinned = !string.IsNullOrWhiteSpace(active.PinnedSpkiSha256);
+
+        ResetPinButton.Visibility = isPinned ? Visibility.Visible : Visibility.Collapsed;
+
+        if (snap is null)
+        {
+            TlsStatusBadgeText.Text = active.BaseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                ? (isPinned ? "HTTPS · Pinned" : "HTTPS · Ready")
+                : "HTTP";
+            TlsProtocolCipherText.Text = $"{active.BaseUrl} · Click 'Inspect TLS Now' for live handshake details";
+            TlsCertificateDetailsText.Text = "TLS 1.2 / 1.3 minimum enforced with redirect downgrade protection.";
+            TlsSpkiPinText.Text = isPinned
+                ? $"Pinned SPKI (SHA-256): {active.PinnedSpkiSha256}"
+                : "SPKI Pin: Not pinned yet (inspect TLS to pin this server's public key).";
+            return;
+        }
+
+        if (!snap.IsHttps)
+        {
+            TlsStatusBadgeText.Text = "Local HTTP";
+            TlsStatusBadgeBorder.Background = BrushOf("KoWarningSoftBrush");
+            TlsStatusBadgeText.Foreground = BrushOf("KoWarningBrush");
+        }
+        else if (!string.IsNullOrWhiteSpace(snap.WarningMessage) || snap.PinMatches == false)
+        {
+            TlsStatusBadgeText.Text = "Attention";
+            TlsStatusBadgeBorder.Background = BrushOf("KoDangerSoftBrush");
+            TlsStatusBadgeText.Foreground = BrushOf("KoDangerBrush");
+        }
+        else
+        {
+            TlsStatusBadgeText.Text = snap.IsPinned ? $"{snap.TlsProtocol} · Pinned" : $"{snap.TlsProtocol} · Verified";
+            TlsStatusBadgeBorder.Background = BrushOf("KoSuccessSoftBrush");
+            TlsStatusBadgeText.Foreground = BrushOf("KoSuccessBrush");
+        }
+
+        TlsProtocolCipherText.Text = $"{snap.Host} · {snap.TlsProtocol} · {snap.CipherSuite}";
+        TlsCertificateDetailsText.Text = snap.CertSubject is not null
+            ? $"Issued to {snap.CertSubject} by {snap.CertIssuer ?? "Trusted CA"} · Expires {snap.CertNotAfterUtc?.LocalDateTime:MMM dd, yyyy}" +
+              (snap.RevocationChecked ? " · Revocation Verified" : " · Chain Verified (Offline CRL)")
+            : (snap.WarningMessage ?? "No TLS certificate presented.");
+
+        TlsSpkiPinText.Text = !string.IsNullOrWhiteSpace(snap.WarningMessage)
+            ? $"Security Notice: {snap.WarningMessage}"
+            : (snap.IsPinned
+                ? $"Pinned SPKI (SHA-256): {active.PinnedSpkiSha256} (Matches live server)"
+                : (!string.IsNullOrWhiteSpace(snap.SpkiSha256)
+                    ? $"Observed SPKI (SHA-256): {snap.SpkiSha256} (Not pinned yet)"
+                    : "SPKI Pin: Available for HTTPS servers only."));
+    }
+
+    private async void InspectTlsButton_Click(object sender, RoutedEventArgs e)
+    {
+        InspectTlsButton.IsEnabled = false;
+        TlsProtocolCipherText.Text = "Performing live TLS 1.2/1.3 handshake inspection...";
+        var active = _profileService.GetActiveProfile();
+        _ = await _securityService.InspectLiveTlsAsync(active.BaseUrl);
+        InspectTlsButton.IsEnabled = true;
+        RefreshConnectionSecurityUi();
+    }
+
+    private async void PinCertificateButton_Click(object sender, RoutedEventArgs e)
+    {
+        PinCertificateButton.IsEnabled = false;
+        var active = _profileService.GetActiveProfile();
+        var existing = _securityService.GetSnapshotForServer(active);
+        if (existing is null || string.IsNullOrWhiteSpace(existing.SpkiSha256))
+        {
+            _ = await _securityService.InspectLiveTlsAsync(active.BaseUrl);
+        }
+
+        var pinned = _securityService.PinActiveServerCertificate();
+        PinCertificateButton.IsEnabled = true;
+        RefreshConnectionSecurityUi();
+        if (!pinned)
+        {
+            TlsSpkiPinText.Text = "Could not pin certificate. Ensure the active server uses a valid reachable HTTPS endpoint.";
+        }
+    }
+
+    private void ResetPinButton_Click(object sender, RoutedEventArgs e)
+    {
+        _securityService.ClearActiveServerCertificatePin();
+        RefreshConnectionSecurityUi();
+    }
+
+    private void RequireHttpsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { RequireHttpsForRemoteServers = RequireHttpsToggle.IsOn });
+    }
+
+    private void EnablePinningToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { EnableCertificatePinning = EnablePinningToggle.IsOn });
+        RefreshConnectionSecurityUi();
+    }
+
+    private void DpapiEncryptionToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { EncryptLocalCacheWithDpapi = DpapiEncryptionToggle.IsOn });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Workspace, Startup & Portable JSON Profile
+    // ─────────────────────────────────────────────────────────────────────
+
     private static void SelectComboByTag(ComboBox combo, string tag)
     {
         for (var i = 0; i < combo.Items.Count; i++)
@@ -702,62 +969,11 @@ public sealed partial class SettingsPage : Page
                 return;
             }
         }
-        if (combo.Items.Count > 0) combo.SelectedIndex = 0;
-    }
 
-    private void HighlightSelectedAccentSwatch(string preset)
-    {
-        var buttons = new[] { AccentAmberBtn, AccentIndigoBtn, AccentEmeraldBtn, AccentRoseBtn, AccentCyanBtn, AccentSlateBtn };
-        foreach (var btn in buttons)
+        if (combo.Items.Count > 0)
         {
-            var selected = string.Equals(btn.Tag?.ToString(), preset, StringComparison.OrdinalIgnoreCase);
-            btn.BorderThickness = selected ? new Thickness(2.5) : new Thickness(0);
-            btn.BorderBrush = selected ? ThemeBrushHelper.GetBrush(this, "TextFillColorPrimaryBrush") : null;
+            combo.SelectedIndex = 0;
         }
-    }
-
-    private void AccentSwatch_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button btn || btn.Tag is not string preset) return;
-        _isInitializing = true;
-        MatchInstitutionAccentCheckBox.IsChecked = false;
-        _isInitializing = false;
-        _themeService.SetAccentPreset(preset);
-        HighlightSelectedAccentSwatch(preset);
-    }
-
-    private void MatchInstitutionAccentCheckBox_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing) return;
-        var match = MatchInstitutionAccentCheckBox.IsChecked == true;
-        _themeService.ApplyAccentColor(
-            _profileService.Preferences.AccentPreset,
-            _profileService.GetActiveProfile().BrandingThemeColor ?? _session.Branding?.ThemeColor,
-            matchInstitution: match,
-            persist: true);
-    }
-
-    private void BackdropComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isInitializing) return;
-        var tag = (BackdropComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Mica";
-        _themeService.ApplyBackdrop(tag, persist: true);
-    }
-
-    private void TextScaleComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isInitializing) return;
-        var tag = (TextScaleComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-        if (int.TryParse(tag, out var pct))
-        {
-            _themeService.ApplyTextScale(pct, persist: true);
-        }
-    }
-
-    private void ReduceAnimationsToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing) return;
-        _themeService.ApplyReduceAnimations(ReduceAnimationsToggle.IsOn, persist: true);
     }
 
     private void StartupLandingComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -873,151 +1089,125 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void RefreshConnectionSecurityUi()
+    // ─────────────────────────────────────────────────────────────────────
+    // Printers & Hardware
+    // ─────────────────────────────────────────────────────────────────────
+
+    private void RefreshPrintersUi()
     {
-        var active = _profileService.GetActiveProfile();
-        var snap = _securityService.GetSnapshotForServer(active);
-        var isPinned = !string.IsNullOrWhiteSpace(active.PinnedSpkiSha256);
+        var previousInit = _isInitializing;
+        _isInitializing = true;
 
-        ResetPinButton.Visibility = isPinned ? Visibility.Visible : Visibility.Collapsed;
+        var prefs = _profileService.Preferences;
+        _installedPrinters = [.. _directPrintService.GetInstalledPrinters()];
+        PrintersCountBadgeText.Text = _installedPrinters.Count == 1
+            ? "1 printer"
+            : $"{_installedPrinters.Count} printers";
 
-        if (snap is null)
+        ReceiptPrinterComboBox.Items.Clear();
+        ReceiptPrinterComboBox.Items.Add("(Preview Only / None)");
+        DocumentPrinterComboBox.Items.Clear();
+        DocumentPrinterComboBox.Items.Add("(Use Windows Print Dialog)");
+
+        var receiptIdx = 0;
+        var docIdx = 0;
+
+        for (var i = 0; i < _installedPrinters.Count; i++)
         {
-            TlsStatusBadgeText.Text = active.BaseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-                ? (isPinned ? "HTTPS · Pinned" : "HTTPS · Ready")
-                : "HTTP";
-            TlsProtocolCipherText.Text = $"{active.BaseUrl} · Click 'Inspect TLS Now' for live handshake details";
-            TlsCertificateDetailsText.Text = "TLS 1.2 / 1.3 minimum enforced with redirect downgrade protection.";
-            TlsSpkiPinText.Text = isPinned
-                ? $"Pinned SPKI (SHA-256): {active.PinnedSpkiSha256}"
-                : "SPKI Pin: Not pinned yet (inspect TLS to pin this server's public key).";
-            return;
+            var printer = _installedPrinters[i];
+            ReceiptPrinterComboBox.Items.Add(printer.DisplayLabel);
+            DocumentPrinterComboBox.Items.Add(printer.DisplayLabel);
+
+            if (!string.IsNullOrWhiteSpace(prefs.DefaultReceiptPrinter)
+                && string.Equals(printer.Name, prefs.DefaultReceiptPrinter, StringComparison.OrdinalIgnoreCase))
+            {
+                receiptIdx = i + 1;
+            }
+
+            if (!string.IsNullOrWhiteSpace(prefs.DefaultDocumentPrinter)
+                && string.Equals(printer.Name, prefs.DefaultDocumentPrinter, StringComparison.OrdinalIgnoreCase))
+            {
+                docIdx = i + 1;
+            }
         }
 
-        if (!snap.IsHttps)
-        {
-            TlsStatusBadgeText.Text = "Local HTTP";
-            TlsStatusBadgeBorder.Background = ThemeBrushHelper.GetBrush(this, "KoWarningSoftBrush");
-            TlsStatusBadgeText.Foreground = ThemeBrushHelper.GetBrush(this, "KoWarningBrush");
-        }
-        else if (!string.IsNullOrWhiteSpace(snap.WarningMessage) || snap.PinMatches == false)
-        {
-            TlsStatusBadgeText.Text = "Attention";
-            TlsStatusBadgeBorder.Background = ThemeBrushHelper.GetBrush(this, "KoDangerSoftBrush");
-            TlsStatusBadgeText.Foreground = ThemeBrushHelper.GetBrush(this, "KoDangerBrush");
-        }
-        else
-        {
-            TlsStatusBadgeText.Text = snap.IsPinned ? $"{snap.TlsProtocol} · Pinned" : $"{snap.TlsProtocol} · Verified";
-            TlsStatusBadgeBorder.Background = ThemeBrushHelper.GetBrush(this, "KoSuccessSoftBrush");
-            TlsStatusBadgeText.Foreground = ThemeBrushHelper.GetBrush(this, "KoSuccessBrush");
-        }
+        ReceiptPrinterComboBox.SelectedIndex = receiptIdx;
+        DocumentPrinterComboBox.SelectedIndex = docIdx;
+        ReceiptPaperWidthComboBox.SelectedIndex = prefs.ReceiptPaperWidthMm <= 60 ? 1 : 0;
+        AutoPrintReceiptCheckBox.IsChecked = prefs.AutoPrintReceiptOnPayment;
+        CashDrawerKickCheckBox.IsChecked = prefs.OpenCashDrawerOnCashPayment;
+        SilentPrintDocumentsToggle.IsOn = prefs.SilentPrintDocuments;
+        GlobalBarcodeScannerToggle.IsOn = prefs.EnableGlobalBarcodeScanner;
 
-        TlsProtocolCipherText.Text = $"{snap.Host} · {snap.TlsProtocol} · {snap.CipherSuite}";
-        TlsCertificateDetailsText.Text = snap.CertSubject is not null
-            ? $"Issued to {snap.CertSubject} by {snap.CertIssuer ?? "Trusted CA"} · Expires {snap.CertNotAfterUtc?.LocalDateTime:MMM dd, yyyy}" +
-              (snap.RevocationChecked ? " · Revocation Verified" : " · Chain Verified (Offline CRL)")
-            : (snap.WarningMessage ?? "No TLS certificate presented.");
+        var receiptSummary = string.IsNullOrWhiteSpace(prefs.DefaultReceiptPrinter)
+            ? "Receipt: Preview only"
+            : $"Receipt: {prefs.DefaultReceiptPrinter} ({prefs.ReceiptPaperWidthMm}mm)";
+        var docSummary = string.IsNullOrWhiteSpace(prefs.DefaultDocumentPrinter)
+            ? "Documents: Windows Print Dialog"
+            : $"Documents: {prefs.DefaultDocumentPrinter} ({(prefs.SilentPrintDocuments ? "Silent 1-click" : "Dialog")})";
+        HardwareStatusText.Text = $"{receiptSummary} · {docSummary}";
 
-        TlsSpkiPinText.Text = !string.IsNullOrWhiteSpace(snap.WarningMessage)
-            ? $"Security Notice: {snap.WarningMessage}"
-            : (snap.IsPinned
-                ? $"Pinned SPKI (SHA-256): {active.PinnedSpkiSha256} (Matches live server)"
-                : (!string.IsNullOrWhiteSpace(snap.SpkiSha256)
-                    ? $"Observed SPKI (SHA-256): {snap.SpkiSha256} (Not pinned yet)"
-                    : "SPKI Pin: Available for HTTPS servers only."));
+        _isInitializing = previousInit;
     }
 
-    private async void InspectTlsButton_Click(object sender, RoutedEventArgs e)
-    {
-        InspectTlsButton.IsEnabled = false;
-        TlsProtocolCipherText.Text = "Performing live TLS 1.2/1.3 handshake inspection...";
-        var active = _profileService.GetActiveProfile();
-        _ = await _securityService.InspectLiveTlsAsync(active.BaseUrl);
-        InspectTlsButton.IsEnabled = true;
-        RefreshConnectionSecurityUi();
-    }
-
-    private async void PinCertificateButton_Click(object sender, RoutedEventArgs e)
-    {
-        PinCertificateButton.IsEnabled = false;
-        var active = _profileService.GetActiveProfile();
-        var existing = _securityService.GetSnapshotForServer(active);
-        if (existing is null || string.IsNullOrWhiteSpace(existing.SpkiSha256))
-        {
-            _ = await _securityService.InspectLiveTlsAsync(active.BaseUrl);
-        }
-
-        var pinned = _securityService.PinActiveServerCertificate();
-        PinCertificateButton.IsEnabled = true;
-        RefreshConnectionSecurityUi();
-        if (!pinned)
-        {
-            TlsSpkiPinText.Text = "Could not pin certificate. Ensure the active server uses a valid reachable HTTPS endpoint.";
-        }
-    }
-
-    private void ResetPinButton_Click(object sender, RoutedEventArgs e)
-    {
-        _securityService.ClearActiveServerCertificatePin();
-        RefreshConnectionSecurityUi();
-    }
-
-    private void RequireHttpsToggle_Toggled(object sender, RoutedEventArgs e)
+    private void ReceiptPrinterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing) return;
-        _profileService.UpdatePreferences(p => p with { RequireHttpsForRemoteServers = RequireHttpsToggle.IsOn });
+        var idx = ReceiptPrinterComboBox.SelectedIndex;
+        var selectedName = idx > 0 && idx <= _installedPrinters.Count ? _installedPrinters[idx - 1].Name : null;
+        _profileService.UpdatePreferences(p => p with { DefaultReceiptPrinter = selectedName });
+        RefreshPrintersUi();
     }
 
-    private void EnablePinningToggle_Toggled(object sender, RoutedEventArgs e)
+    private void ReceiptPaperWidthComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing) return;
-        _profileService.UpdatePreferences(p => p with { EnableCertificatePinning = EnablePinningToggle.IsOn });
-        RefreshConnectionSecurityUi();
+        var widthMm = ReceiptPaperWidthComboBox.SelectedIndex == 1 ? 58 : 80;
+        _profileService.UpdatePreferences(p => p with { ReceiptPaperWidthMm = widthMm });
+        RefreshPrintersUi();
     }
 
-    private void DpapiEncryptionToggle_Toggled(object sender, RoutedEventArgs e)
+    private void ReceiptOptionsCheckBox_Changed(object sender, RoutedEventArgs e)
     {
         if (_isInitializing) return;
-        _profileService.UpdatePreferences(p => p with { EncryptLocalCacheWithDpapi = DpapiEncryptionToggle.IsOn });
-    }
-
-    private void DesktopNotificationsToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing)
+        _profileService.UpdatePreferences(p => p with
         {
-            return;
+            AutoPrintReceiptOnPayment = AutoPrintReceiptCheckBox.IsChecked == true,
+            OpenCashDrawerOnCashPayment = CashDrawerKickCheckBox.IsChecked == true,
+        });
+    }
+
+    private void DocumentPrinterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        var idx = DocumentPrinterComboBox.SelectedIndex;
+        var selectedName = idx > 0 && idx <= _installedPrinters.Count ? _installedPrinters[idx - 1].Name : null;
+        _profileService.UpdatePreferences(p => p with { DefaultDocumentPrinter = selectedName });
+        RefreshPrintersUi();
+    }
+
+    private void SilentPrintDocumentsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { SilentPrintDocuments = SilentPrintDocumentsToggle.IsOn });
+        RefreshPrintersUi();
+    }
+
+    private void GlobalBarcodeScannerToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { EnableGlobalBarcodeScanner = GlobalBarcodeScannerToggle.IsOn });
+        HardwareStatusText.Text = GlobalBarcodeScannerToggle.IsOn
+            ? "Global USB barcode & QR scanner listener enabled."
+            : "Global USB barcode & QR scanner listener paused.";
+    }
+
+    private async void TestScannerPopupButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.MainWindowInstance is not null)
+        {
+            await App.MainWindowInstance.OpenWalkUpScanDialogAsync("2024-0192");
         }
-
-        _profileService.UpdatePreferences(p => p with { EnableDesktopNotifications = DesktopNotificationsToggle.IsOn });
-        PresenceStatusText.Text = DesktopNotificationsToggle.IsOn
-            ? "Windows 11 toast notifications & taskbar unread badge enabled."
-            : "Windows 11 toast popups paused (in-app bell remains active).";
-    }
-
-    private void SendTestNotificationButton_Click(object sender, RoutedEventArgs e)
-    {
-        var sent = _notificationService.SendTestNotification();
-        PresenceStatusText.Text = sent
-            ? "Test Windows 11 notification dispatched. Click the toast to jump to Command Center."
-            : "Toast notifications require a packaged Windows App SDK session (MSIX) with notifications allowed in Windows Settings.";
-    }
-
-    private void RefreshCacheSummaryUi()
-    {
-        var summary = _resilienceStore.GetCacheSummary(_session.ActiveServer?.Id);
-        var kb = Math.Max(0, (summary.TotalBytes + 1023) / 1024);
-        var updated = summary.LastUpdatedUtc.HasValue
-            ? $" · Last synced {summary.LastUpdatedUtc.Value.LocalDateTime:MMM d, h:mm tt}"
-            : string.Empty;
-        LocalCacheSummaryText.Text = $"{summary.EntryCount} cached {(summary.EntryCount == 1 ? "snapshot" : "snapshots")} · {kb:N0} KB{updated}";
-    }
-
-    private void ClearOfflineCacheButton_Click(object sender, RoutedEventArgs e)
-    {
-        _resilienceStore.ClearCache();
-        RefreshCacheSummaryUi();
-        LocalCacheSummaryText.Text = "Offline cache cleared. Fresh snapshots will save automatically on your next live sync.";
     }
 
     private void RefreshPrintersButton_Click(object sender, RoutedEventArgs e)
@@ -1048,10 +1238,7 @@ public sealed partial class SettingsPage : Page
 
         if (!_directPrintService.HasDefaultReceiptPrinter)
         {
-            if (XamlRoot is null)
-            {
-                return;
-            }
+            if (XamlRoot is null) return;
 
             var preview = _directPrintService.BuildReceiptTextPreview(sample);
             var dlg = new ContentDialog
@@ -1117,6 +1304,57 @@ public sealed partial class SettingsPage : Page
         TestDocumentPrintButton.IsEnabled = true;
     }
 
+    // ─────────────────────────────────────────────────────────────────────
+    // Notifications, Tray & Offline Cache
+    // ─────────────────────────────────────────────────────────────────────
+
+    private void MinimizeToTrayToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { MinimizeToTray = MinimizeToTrayToggle.IsOn });
+        PresenceStatusText.Text = MinimizeToTrayToggle.IsOn
+            ? "Closing the window will minimize to the Windows system tray."
+            : "Closing the window will exit the application immediately.";
+    }
+
+    private void DesktopNotificationsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { EnableDesktopNotifications = DesktopNotificationsToggle.IsOn });
+        PresenceStatusText.Text = DesktopNotificationsToggle.IsOn
+            ? "Windows 11 toast notifications & taskbar unread badge enabled."
+            : "Windows 11 toast popups paused (in-app bell remains active).";
+    }
+
+    private void SendTestNotificationButton_Click(object sender, RoutedEventArgs e)
+    {
+        var sent = _notificationService.SendTestNotification();
+        PresenceStatusText.Text = sent
+            ? "Test Windows 11 notification dispatched. Click the toast to jump to Command Center."
+            : "Toast notifications require a packaged Windows App SDK session (MSIX) with notifications allowed in Windows Settings.";
+    }
+
+    private void RefreshCacheSummaryUi()
+    {
+        var summary = _resilienceStore.GetCacheSummary(_session.ActiveServer?.Id);
+        var kb = Math.Max(0, (summary.TotalBytes + 1023) / 1024);
+        var updated = summary.LastUpdatedUtc.HasValue
+            ? $" · Last synced {summary.LastUpdatedUtc.Value.LocalDateTime:MMM d, h:mm tt}"
+            : string.Empty;
+        LocalCacheSummaryText.Text = $"{summary.EntryCount} cached {(summary.EntryCount == 1 ? "snapshot" : "snapshots")} · {kb:N0} KB{updated}";
+    }
+
+    private void ClearOfflineCacheButton_Click(object sender, RoutedEventArgs e)
+    {
+        _resilienceStore.ClearCache();
+        RefreshCacheSummaryUi();
+        LocalCacheSummaryText.Text = "Offline cache cleared. Fresh snapshots will save automatically on your next live sync.";
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Session & Software Updates
+    // ─────────────────────────────────────────────────────────────────────
+
     private async void SyncSessionButton_Click(object sender, RoutedEventArgs e)
     {
         SyncSessionButton.IsEnabled = false;
@@ -1133,11 +1371,7 @@ public sealed partial class SettingsPage : Page
 
     private void AutoCheckUpdatesToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_isInitializing)
-        {
-            return;
-        }
-
+        if (_isInitializing) return;
         _profileService.UpdatePreferences(p => p with { AutoCheckUpdates = AutoCheckUpdatesToggle.IsOn });
     }
 
@@ -1157,10 +1391,7 @@ public sealed partial class SettingsPage : Page
 
     private async void InstallUpdateButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_availableRelease is null || XamlRoot is null)
-        {
-            return;
-        }
+        if (_availableRelease is null || XamlRoot is null) return;
 
         var dialog = new UpdateAvailableDialog(_updateService, _availableRelease)
         {
@@ -1202,8 +1433,8 @@ public sealed partial class SettingsPage : Page
             InstallUpdateButton.Content = $"Install v{result.LatestRelease.VersionString}";
             InstallUpdateButton.Visibility = Visibility.Visible;
             UpdateBadgeText.Text = $"v{result.LatestRelease.VersionString} available";
-            UpdateBadgeBorder.Background = (Brush)Application.Current.Resources["KoInfoSoftBrush"];
-            UpdateBadgeText.Foreground = (Brush)Application.Current.Resources["KoInfoBrush"];
+            UpdateBadgeBorder.Background = BrushOf("KoInfoSoftBrush");
+            UpdateBadgeText.Foreground = BrushOf("KoInfoBrush");
             UpdateStatusText.Text = $"{result.Message}{lastChecked}";
             return;
         }
@@ -1214,15 +1445,15 @@ public sealed partial class SettingsPage : Page
         if (result.IsSuccess)
         {
             UpdateBadgeText.Text = "Up to date";
-            UpdateBadgeBorder.Background = (Brush)Application.Current.Resources["KoSuccessSoftBrush"];
-            UpdateBadgeText.Foreground = (Brush)Application.Current.Resources["KoSuccessBrush"];
+            UpdateBadgeBorder.Background = BrushOf("KoSuccessSoftBrush");
+            UpdateBadgeText.Foreground = BrushOf("KoSuccessBrush");
             UpdateStatusText.Text = $"{result.Message}{lastChecked}";
         }
         else
         {
             UpdateBadgeText.Text = "Check failed";
-            UpdateBadgeBorder.Background = (Brush)Application.Current.Resources["KoWarningSoftBrush"];
-            UpdateBadgeText.Foreground = (Brush)Application.Current.Resources["KoWarningBrush"];
+            UpdateBadgeBorder.Background = BrushOf("KoWarningSoftBrush");
+            UpdateBadgeText.Foreground = BrushOf("KoWarningBrush");
             UpdateStatusText.Text = $"{result.Message}{lastChecked}";
         }
     }

@@ -7,1152 +7,1923 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel
-            MaxWidth="780"
-            HorizontalAlignment="Stretch"
-            Padding="36,24,36,36"
-            Spacing="22">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="244" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-            <TextBlock FontSize="24" FontWeight="SemiBold" Text="Settings" />
+        <!-- Left Category Rail (Windows 11 Settings Studio) -->
+        <Border
+            Grid.Column="0"
+            Background="{ThemeResource LayerFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+            BorderThickness="0,0,1,0"
+            Padding="14,18,14,16">
+            <Grid RowSpacing="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-            <!-- Appearance -->
-            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
-                <StackPanel Spacing="18">
-                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="Appearance" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Theme" />
-                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Follow Windows or choose Light / Dark." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ComboBox
-                            x:Name="ThemeComboBox"
-                            Grid.Column="1"
-                            Width="160"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="App Theme Selector"
-                            SelectionChanged="ThemeComboBox_SelectionChanged">
-                            <ComboBoxItem Content="System" />
-                            <ComboBoxItem Content="Light" />
-                            <ComboBoxItem Content="Dark" />
-                        </ComboBox>
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Density" />
-                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Switch between airy spacing or compact rows." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ComboBox
-                            x:Name="DensityComboBox"
-                            Grid.Column="1"
-                            Width="160"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Interface Density Selector"
-                            SelectionChanged="DensityComboBox_SelectionChanged">
-                            <ComboBoxItem Content="Comfortable" />
-                            <ComboBoxItem Content="Compact" />
-                        </ComboBox>
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <!-- Accent Color Swatches + Match Institution Brand -->
-                    <StackPanel Spacing="10">
-                        <Grid ColumnSpacing="24">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                                <TextBlock FontWeight="SemiBold" Text="Accent Color" />
-                                <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Personalize active highlights, primary actions, and focus rings." TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Button x:Name="AccentAmberBtn" Width="28" Height="28" Padding="0" Background="#F59E0B" Click="AccentSwatch_Click" CornerRadius="14" Tag="Amber" ToolTipService.ToolTip="Amber (Default)" />
-                                <Button x:Name="AccentIndigoBtn" Width="28" Height="28" Padding="0" Background="#6366F1" Click="AccentSwatch_Click" CornerRadius="14" Tag="Indigo" ToolTipService.ToolTip="Indigo" />
-                                <Button x:Name="AccentEmeraldBtn" Width="28" Height="28" Padding="0" Background="#10B981" Click="AccentSwatch_Click" CornerRadius="14" Tag="Emerald" ToolTipService.ToolTip="Emerald" />
-                                <Button x:Name="AccentRoseBtn" Width="28" Height="28" Padding="0" Background="#F43F5E" Click="AccentSwatch_Click" CornerRadius="14" Tag="Rose" ToolTipService.ToolTip="Rose" />
-                                <Button x:Name="AccentCyanBtn" Width="28" Height="28" Padding="0" Background="#06B6D4" Click="AccentSwatch_Click" CornerRadius="14" Tag="Cyan" ToolTipService.ToolTip="Cyan" />
-                                <Button x:Name="AccentSlateBtn" Width="28" Height="28" Padding="0" Background="#64748B" Click="AccentSwatch_Click" CornerRadius="14" Tag="Slate" ToolTipService.ToolTip="Slate" />
-                            </StackPanel>
-                        </Grid>
-
-                        <CheckBox
-                            x:Name="MatchInstitutionAccentCheckBox"
-                            Checked="MatchInstitutionAccentCheckBox_Changed"
-                            Content="Automatically match active school server's brand color"
-                            Unchecked="MatchInstitutionAccentCheckBox_Changed" />
-                    </StackPanel>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Window Backdrop Material" />
-                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Choose Windows 11 Mica, Mica Alt, Acrylic translucency, or Solid for RDP/legacy monitors." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ComboBox
-                            x:Name="BackdropComboBox"
-                            Grid.Column="1"
-                            Width="160"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Window Backdrop Material"
-                            SelectionChanged="BackdropComboBox_SelectionChanged">
-                            <ComboBoxItem Content="Mica" Tag="Mica" />
-                            <ComboBoxItem Content="Mica Alt" Tag="MicaAlt" />
-                            <ComboBoxItem Content="Acrylic" Tag="Acrylic" />
-                            <ComboBoxItem Content="Solid" Tag="Solid" />
-                        </ComboBox>
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Text Scale" />
-                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Adjust default control typography scale for readability." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ComboBox
-                            x:Name="TextScaleComboBox"
-                            Grid.Column="1"
-                            Width="160"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Text Scale"
-                            SelectionChanged="TextScaleComboBox_SelectionChanged">
-                            <ComboBoxItem Content="95% · Compact" Tag="95" />
-                            <ComboBoxItem Content="100% · Default" Tag="100" />
-                            <ComboBoxItem Content="110% · Comfortable" Tag="110" />
-                            <ComboBoxItem Content="120% · Large" Tag="120" />
-                        </ComboBox>
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Reduce Motion" />
-                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Disable fade transitions for instant snap updates or motion sensitivity." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="ReduceAnimationsToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="ReduceAnimationsToggle_Toggled" />
-                    </Grid>
+                <!-- Studio Header -->
+                <StackPanel Grid.Row="0" Padding="4,0,4,0" Spacing="2">
+                    <TextBlock
+                        FontSize="20"
+                        FontWeight="SemiBold"
+                        Text="Settings" />
+                    <TextBlock
+                        Style="{StaticResource KoCaptionMutedStyle}"
+                        Text="Workstation &amp; personalization" />
                 </StackPanel>
-            </Border>
 
-            <!-- Workspace, Startup & Counter Preferences -->
-            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
-                <StackPanel Spacing="18">
+                <!-- Instant Setting Search -->
+                <AutoSuggestBox
+                    x:Name="SettingsSearchBox"
+                    Grid.Row="1"
+                    PlaceholderText="Find a setting..."
+                    QueryIcon="Find"
+                    QuerySubmitted="SettingsSearchBox_QuerySubmitted"
+                    SuggestionChosen="SettingsSearchBox_SuggestionChosen"
+                    TextChanged="SettingsSearchBox_TextChanged" />
+
+                <!-- 6 Category Navigation Buttons -->
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="3">
-                        <TextBlock FontSize="15" FontWeight="SemiBold" Text="Workspace, Startup &amp; Counter Preferences" />
-                        <TextBlock
-                            Style="{StaticResource KoCaptionMutedStyle}"
-                            Text="Tailor how the desktop app opens, organizes your sidebar and modules, and behaves at your counter station."
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Startup Landing View" />
-                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Choose which workspace opens automatically after signing in." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ComboBox
-                            x:Name="StartupLandingComboBox"
-                            Grid.Column="1"
-                            Width="190"
-                            VerticalAlignment="Center"
-                            SelectionChanged="StartupLandingComboBox_SelectionChanged">
-                            <ComboBoxItem Content="Command Center" Tag="overview" />
-                            <ComboBoxItem Content="Cashier POS" Tag="finance" />
-                            <ComboBoxItem Content="Enrollments Pipeline" Tag="enrollments" />
-                            <ComboBoxItem Content="New Enrollment" Tag="enrollments.create" />
-                            <ComboBoxItem Content="Students Directory" Tag="students" />
-                            <ComboBoxItem Content="Restore Last Open Tabs" Tag="restore_tabs" />
-                        </ComboBox>
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Remember Open Tabs" />
-                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Save your active tab list between restarts when Startup is set to Restore Last Open Tabs." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="RememberOpenTabsToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="RememberOpenTabsToggle_Toggled" />
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Sidebar Navigation Mode" />
-                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Adaptive Auto, always expanded, or compact rail for smaller screens." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ComboBox
-                            x:Name="SidebarModeComboBox"
-                            Grid.Column="1"
-                            Width="190"
-                            VerticalAlignment="Center"
-                            SelectionChanged="SidebarModeComboBox_SelectionChanged">
-                            <ComboBoxItem Content="Auto (Responsive)" Tag="Auto" />
-                            <ComboBoxItem Content="Always Expanded" Tag="Expanded" />
-                            <ComboBoxItem Content="Compact Rail" Tag="Compact" />
-                        </ComboBox>
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <ComboBox
-                            x:Name="DefaultEnrollmentsViewComboBox"
-                            Grid.Column="0"
+                        <Button
+                            x:Name="CatPersonalizationBtn"
                             HorizontalAlignment="Stretch"
-                            Header="Default Enrollments Layout"
-                            SelectionChanged="DefaultEnrollmentsViewComboBox_SelectionChanged">
-                            <ComboBoxItem Content="Table Pipeline" Tag="table" />
-                            <ComboBoxItem Content="Kanban Board" Tag="board" />
-                        </ComboBox>
-                        <ComboBox
-                            x:Name="DefaultFinanceTabComboBox"
-                            Grid.Column="1"
+                            HorizontalContentAlignment="Stretch"
+                            Padding="10,9"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="CategoryNavButton_Click"
+                            CornerRadius="6"
+                            Tag="personalization">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="3" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    x:Name="CatPersonalizationIndicator"
+                                    Width="3"
+                                    Height="18"
+                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                    CornerRadius="2" />
+                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xE790;" />
+                                <StackPanel Grid.Column="2" Spacing="1">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Personalization" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Theme, colors, backdrop" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
+
+                        <Button
+                            x:Name="CatWorkspaceBtn"
                             HorizontalAlignment="Stretch"
-                            Header="Default Finance Tab"
-                            SelectionChanged="DefaultFinanceTabComboBox_SelectionChanged">
-                            <ComboBoxItem Content="Cashier POS" Tag="pos" />
-                            <ComboBoxItem Content="Tuition Requests" Tag="requests" />
-                            <ComboBoxItem Content="Payments Ledger" Tag="payments" />
-                        </ComboBox>
-                    </Grid>
+                            HorizontalContentAlignment="Stretch"
+                            Padding="10,9"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="CategoryNavButton_Click"
+                            CornerRadius="6"
+                            Tag="workspace">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="3" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    x:Name="CatWorkspaceIndicator"
+                                    Width="3"
+                                    Height="18"
+                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                    CornerRadius="2"
+                                    Visibility="Collapsed" />
+                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xE737;" />
+                                <StackPanel Grid.Column="2" Spacing="1">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Workspace &amp; Startup" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Tabs, views, audio, backup" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
 
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+                        <Button
+                            x:Name="CatHardwareBtn"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            Padding="10,9"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="CategoryNavButton_Click"
+                            CornerRadius="6"
+                            Tag="hardware">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="3" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    x:Name="CatHardwareIndicator"
+                                    Width="3"
+                                    Height="18"
+                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                    CornerRadius="2"
+                                    Visibility="Collapsed" />
+                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xE749;" />
+                                <StackPanel Grid.Column="2" Spacing="1">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Printers &amp; Hardware" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Receipts, PDF, QR scanner" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
 
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="24-Hour Status Clock" />
-                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Show sync timestamps in 24-hour format (14:30) instead of 12-hour AM/PM." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="Use24HourClockToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            OffContent="12h"
-                            OnContent="24h"
-                            Toggled="Use24HourClockToggle_Toggled" />
-                    </Grid>
+                        <Button
+                            x:Name="CatSecurityBtn"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            Padding="10,9"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="CategoryNavButton_Click"
+                            CornerRadius="6"
+                            Tag="security">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="3" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    x:Name="CatSecurityIndicator"
+                                    Width="3"
+                                    Height="18"
+                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                    CornerRadius="2"
+                                    Visibility="Collapsed" />
+                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xEA18;" />
+                                <StackPanel Grid.Column="2" Spacing="1">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Security &amp; Connection" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="TLS, pinning, Hello, lock" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
 
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+                        <Button
+                            x:Name="CatNotificationsBtn"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            Padding="10,9"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="CategoryNavButton_Click"
+                            CornerRadius="6"
+                            Tag="notifications">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="3" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    x:Name="CatNotificationsIndicator"
+                                    Width="3"
+                                    Height="18"
+                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                    CornerRadius="2"
+                                    Visibility="Collapsed" />
+                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xEA8F;" />
+                                <StackPanel Grid.Column="2" Spacing="1">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Notifications &amp; Cache" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Tray, toasts, offline data" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
 
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Counter Audio Cues" />
-                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Play subtle Windows chimes on confirmed Cashier POS postings and QR verifications, or alert tones on holds." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="CounterSoundCuesToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="CounterSoundCuesToggle_Toggled" />
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <StackPanel Spacing="8">
-                        <TextBlock
-                            x:Name="PortableProfileStatusText"
-                            Style="{StaticResource KoCaptionMutedStyle}"
-                            Text="Export or import a JSON workstation profile (appearance, printers, idle lock, security policy — never tokens) to configure multiple counter PCs identically."
-                            TextWrapping="Wrap" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button
-                                x:Name="ExportPreferencesButton"
-                                Click="ExportPreferencesButton_Click"
-                                Content="Export Preferences JSON" />
-                            <Button
-                                x:Name="ImportPreferencesButton"
-                                Click="ImportPreferencesButton_Click"
-                                Content="Import Preferences JSON" />
-                        </StackPanel>
+                        <Button
+                            x:Name="CatServerBtn"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            Padding="10,9"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="CategoryNavButton_Click"
+                            CornerRadius="6"
+                            Tag="server">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="3" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    x:Name="CatServerIndicator"
+                                    Width="3"
+                                    Height="18"
+                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                    CornerRadius="2"
+                                    Visibility="Collapsed" />
+                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xE774;" />
+                                <StackPanel Grid.Column="2" Spacing="1">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Server &amp; Updates" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Branding, session, version" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
                     </StackPanel>
-                </StackPanel>
-            </Border>
+                </ScrollViewer>
 
-            <!-- Security -->
-            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
-                <StackPanel Spacing="18">
-                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="Security" />
-
-                    <Grid ColumnSpacing="24">
+                <!-- Bottom Quick Jump to Profile -->
+                <Button
+                    Grid.Row="3"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    Padding="10,9"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    Click="OpenMyProfileButton_Click"
+                    CornerRadius="6">
+                    <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Two-Factor Authentication (MFA)" />
-                            <TextBlock x:Name="MfaSummaryText" Style="{StaticResource KoCaptionMutedStyle}" Text="Checking account security..." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <Border
-                            x:Name="MfaBadgeBorder"
-                            Grid.Column="1"
-                            VerticalAlignment="Center"
-                            Background="{ThemeResource KoSurfaceSubtleBrush}"
-                            Style="{StaticResource KoPillBadgeStyle}">
+                        <PersonPicture
+                            x:Name="RailUserAvatar"
+                            Width="30"
+                            Height="30"
+                            DisplayName="Account" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                             <TextBlock
-                                x:Name="MfaBadgeText"
-                                FontSize="11.5"
+                                x:Name="RailUserNameText"
+                                FontSize="12.5"
                                 FontWeight="SemiBold"
-                                Text="—" />
-                        </Border>
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Windows Hello on Launch" />
-                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Verify PIN or biometrics when unlocking a saved session." TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="WindowsHelloToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Require Windows Hello on Launch"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="WindowsHelloToggle_Toggled" />
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Auto-Lock on Idle (Shift-Lock)" />
+                                Text="My Profile"
+                                TextTrimming="CharacterEllipsis" />
                             <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Automatically lock this counter workstation after inactivity without closing open tabs or losing cashier shift totals."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <ComboBox
-                                x:Name="AutoLockIdleComboBox"
-                                Width="140"
-                                AutomationProperties.Name="Auto-Lock Idle Timeout"
-                                SelectionChanged="AutoLockIdleComboBox_SelectionChanged">
-                                <ComboBoxItem Content="Off" Tag="0" />
-                                <ComboBoxItem Content="5 minutes" Tag="5" />
-                                <ComboBoxItem Content="10 minutes" Tag="10" />
-                                <ComboBoxItem Content="15 minutes" Tag="15" />
-                                <ComboBoxItem Content="30 minutes" Tag="30" />
-                            </ComboBox>
-                            <Button
-                                x:Name="LockNowButton"
-                                AutomationProperties.Name="Lock Workstation Now"
-                                Click="LockNowButton_Click"
-                                Content="Lock (Ctrl+L)" />
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
-            </Border>
-
-            <!-- Connection Security & Transport Encryption -->
-            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
-                <StackPanel Spacing="18">
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3">
-                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="Connection Security &amp; Encryption" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Modern TLS 1.2/1.3 transport hardening, anti-MITM public-key pinning, and Windows DPAPI local storage encryption."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <Border
-                            x:Name="TlsStatusBadgeBorder"
-                            Grid.Column="1"
-                            VerticalAlignment="Center"
-                            Background="{ThemeResource KoSurfaceSubtleBrush}"
-                            Style="{StaticResource KoPillBadgeStyle}">
-                            <TextBlock
-                                x:Name="TlsStatusBadgeText"
-                                FontSize="11.5"
-                                FontWeight="SemiBold"
-                                Text="TLS 1.2 / 1.3" />
-                        </Border>
-                    </Grid>
-
-                    <Border Padding="14,12" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="8">
-                        <StackPanel Spacing="6">
-                            <TextBlock
-                                x:Name="TlsProtocolCipherText"
-                                FontFamily="Cascadia Mono, Consolas"
-                                FontSize="12"
-                                FontWeight="SemiBold"
-                                Text="Inspecting active server connection..." />
-                            <TextBlock
-                                x:Name="TlsCertificateDetailsText"
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Certificate Subject / Issuer / Expiry"
-                                TextWrapping="Wrap" />
-                            <TextBlock
-                                x:Name="TlsSpkiPinText"
-                                FontFamily="Cascadia Mono, Consolas"
                                 FontSize="11"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                IsTextSelectionEnabled="True"
-                                Text="SPKI Pin: Not pinned yet"
-                                TextWrapping="Wrap" />
+                                Text="Account &amp; 2FA" />
+                        </StackPanel>
+                        <FontIcon
+                            Grid.Column="2"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="&#xE76C;" />
+                    </Grid>
+                </Button>
+            </Grid>
+        </Border>
+
+        <!-- Right Settings Content Canvas -->
+        <ScrollViewer
+            x:Name="ContentScrollViewer"
+            Grid.Column="1"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel
+                MaxWidth="820"
+                HorizontalAlignment="Left"
+                Padding="28,22,28,36"
+                Spacing="16">
+
+                <!-- Category Page Header -->
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border
+                        Width="40"
+                        Height="40"
+                        Background="{ThemeResource KoBrandAccentSoftBrush}"
+                        CornerRadius="8">
+                        <FontIcon
+                            x:Name="CategoryHeaderIcon"
+                            FontSize="18"
+                            Foreground="{ThemeResource KoBrandAccentTextBrush}"
+                            Glyph="&#xE790;" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock
+                            x:Name="CategoryTitleText"
+                            Style="{StaticResource KoPageTitleStyle}"
+                            Text="Personalization" />
+                        <TextBlock
+                            x:Name="CategorySubtitleText"
+                            Style="{StaticResource KoCaptionMutedStyle}"
+                            Text="Customize app theme, live Fluent accent color, window surface material, and layout comfort." />
+                    </StackPanel>
+                </Grid>
+
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <!-- CATEGORY 1: PERSONALIZATION                             -->
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <StackPanel x:Name="PersonalizationPanel" Spacing="18">
+
+                    <!-- Live Theme & Accent Preview Banner -->
+                    <Border
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="4" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Border
+                                Grid.Row="0"
+                                Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                CornerRadius="8,8,0,0" />
+                            <StackPanel Grid.Row="1" Padding="18,14,18,16" Spacing="12">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock
+                                            FontSize="13.5"
+                                            FontWeight="SemiBold"
+                                            Text="Live Fluent 2 Preview" />
+                                        <TextBlock
+                                            x:Name="LivePreviewSummaryText"
+                                            Style="{StaticResource KoCaptionMutedStyle}"
+                                            Text="Changes repaint buttons, toggles, checkboxes, progress bars, and focus rings instantly." />
+                                    </StackPanel>
+                                    <Border
+                                        Grid.Column="1"
+                                        Background="{ThemeResource KoBrandAccentSoftBrush}"
+                                        Style="{StaticResource KoPillBadgeStyle}">
+                                        <TextBlock
+                                            x:Name="LiveAccentBadgeText"
+                                            FontSize="11.5"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource KoBrandAccentTextBrush}"
+                                            Text="Amber · Dark" />
+                                    </Border>
+                                </Grid>
+
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button
+                                        Grid.Column="0"
+                                        Content="Primary Action"
+                                        IsTabStop="False"
+                                        Style="{StaticResource AccentButtonStyle}" />
+                                    <ToggleSwitch
+                                        Grid.Column="1"
+                                        MinWidth="0"
+                                        IsOn="True"
+                                        OffContent=""
+                                        OnContent="Active" />
+                                    <CheckBox
+                                        Grid.Column="2"
+                                        MinWidth="0"
+                                        Content="Selected"
+                                        IsChecked="True" />
+                                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="4">
+                                        <TextBlock
+                                            FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="Accent Progress" />
+                                        <ProgressBar Value="68" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Section: App Theme (3 Visual Miniature Cards) -->
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="App Theme" />
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- System Theme Card -->
+                            <Button
+                                x:Name="ThemeSystemCardBtn"
+                                Grid.Column="0"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="12"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="ThemeCard_Click"
+                                CornerRadius="8"
+                                Tag="System">
+                                <StackPanel Spacing="10">
+                                    <Border
+                                        Height="64"
+                                        BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Background="#F3F3F3" CornerRadius="5,0,0,5" Padding="8">
+                                                <StackPanel Spacing="4">
+                                                    <Border Height="6" Width="38" HorizontalAlignment="Left" Background="#D4D4D8" CornerRadius="2" />
+                                                    <Border Height="16" Background="#FFFFFF" CornerRadius="3" />
+                                                    <Border Height="8" Width="28" HorizontalAlignment="Left" Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="2" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="#1E1E1E" CornerRadius="0,5,5,0" Padding="8">
+                                                <StackPanel Spacing="4">
+                                                    <Border Height="6" Width="34" HorizontalAlignment="Left" Background="#3F3F46" CornerRadius="2" />
+                                                    <Border Height="16" Background="#2B2B2B" CornerRadius="3" />
+                                                    <Border Height="8" Width="28" HorizontalAlignment="Left" Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="2" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                    <Grid>
+                                        <StackPanel Spacing="1">
+                                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="Follow Windows" />
+                                            <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Sync with OS mode" />
+                                        </StackPanel>
+                                        <FontIcon
+                                            x:Name="ThemeSystemCheck"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            FontSize="14"
+                                            Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                            Glyph="&#xE73E;"
+                                            Visibility="Collapsed" />
+                                    </Grid>
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Light Theme Card -->
+                            <Button
+                                x:Name="ThemeLightCardBtn"
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="12"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="ThemeCard_Click"
+                                CornerRadius="8"
+                                Tag="Light">
+                                <StackPanel Spacing="10">
+                                    <Border
+                                        Height="64"
+                                        Background="#F3F3F3"
+                                        BorderBrush="#22000000"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10">
+                                        <StackPanel Spacing="5">
+                                            <Border Height="6" Width="56" HorizontalAlignment="Left" Background="#D4D4D8" CornerRadius="2" />
+                                            <Border Height="18" Background="#FFFFFF" BorderBrush="#14000000" BorderThickness="1" CornerRadius="3" />
+                                            <Border Height="8" Width="42" HorizontalAlignment="Left" Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="2" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Grid>
+                                        <StackPanel Spacing="1">
+                                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="Light" />
+                                            <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Bright crisp daylight" />
+                                        </StackPanel>
+                                        <FontIcon
+                                            x:Name="ThemeLightCheck"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            FontSize="14"
+                                            Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                            Glyph="&#xE73E;"
+                                            Visibility="Collapsed" />
+                                    </Grid>
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Dark Theme Card -->
+                            <Button
+                                x:Name="ThemeDarkCardBtn"
+                                Grid.Column="2"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="12"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="ThemeCard_Click"
+                                CornerRadius="8"
+                                Tag="Dark">
+                                <StackPanel Spacing="10">
+                                    <Border
+                                        Height="64"
+                                        Background="#1E1E1E"
+                                        BorderBrush="#22FFFFFF"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10">
+                                        <StackPanel Spacing="5">
+                                            <Border Height="6" Width="56" HorizontalAlignment="Left" Background="#3F3F46" CornerRadius="2" />
+                                            <Border Height="18" Background="#2B2B2B" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="3" />
+                                            <Border Height="8" Width="42" HorizontalAlignment="Left" Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="2" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Grid>
+                                        <StackPanel Spacing="1">
+                                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="Dark" />
+                                            <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Low-glare focus mode" />
+                                        </StackPanel>
+                                        <FontIcon
+                                            x:Name="ThemeDarkCheck"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            FontSize="14"
+                                            Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                            Glyph="&#xE73E;"
+                                            Visibility="Collapsed" />
+                                    </Grid>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Section: Accent Color (8 Clickable Cards in 4x2 Grid) -->
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Accent Color" />
+                        <Grid ColumnSpacing="8" RowSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Windows System Accent -->
+                            <Button
+                                x:Name="AccentSystemCardBtn"
+                                Grid.Row="0"
+                                Grid.Column="0"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="11,10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="AccentCard_Click"
+                                CornerRadius="7"
+                                Tag="System">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="SwatchSystemDot" Width="22" Height="22" Background="#0078D4" CornerRadius="11" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Windows" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="OS Accent" />
+                                    </StackPanel>
+                                    <FontIcon x:Name="CheckAccentSystem" Grid.Column="2" FontSize="12" Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE73E;" Visibility="Collapsed" />
+                                </Grid>
+                            </Button>
+
+                            <!-- School Brand Accent -->
+                            <Button
+                                x:Name="AccentSchoolCardBtn"
+                                Grid.Row="0"
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="11,10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="AccentCard_Click"
+                                CornerRadius="7"
+                                Tag="Institution">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="SwatchSchoolDot" Width="22" Height="22" Background="#D97706" CornerRadius="11" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="School" />
+                                        <TextBlock x:Name="SchoolColorCaptionText" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Server color" />
+                                    </StackPanel>
+                                    <FontIcon x:Name="CheckAccentSchool" Grid.Column="2" FontSize="12" Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE73E;" Visibility="Collapsed" />
+                                </Grid>
+                            </Button>
+
+                            <!-- Amber -->
+                            <Button
+                                x:Name="AccentAmberCardBtn"
+                                Grid.Row="0"
+                                Grid.Column="2"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="11,10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="AccentCard_Click"
+                                CornerRadius="7"
+                                Tag="Amber">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="22" Height="22" Background="#F59E0B" CornerRadius="11" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Amber" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Default" />
+                                    </StackPanel>
+                                    <FontIcon x:Name="CheckAccentAmber" Grid.Column="2" FontSize="12" Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE73E;" Visibility="Collapsed" />
+                                </Grid>
+                            </Button>
+
+                            <!-- Indigo -->
+                            <Button
+                                x:Name="AccentIndigoCardBtn"
+                                Grid.Row="0"
+                                Grid.Column="3"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="11,10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="AccentCard_Click"
+                                CornerRadius="7"
+                                Tag="Indigo">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="22" Height="22" Background="#6366F1" CornerRadius="11" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Indigo" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Royal blue" />
+                                    </StackPanel>
+                                    <FontIcon x:Name="CheckAccentIndigo" Grid.Column="2" FontSize="12" Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE73E;" Visibility="Collapsed" />
+                                </Grid>
+                            </Button>
+
+                            <!-- Emerald -->
+                            <Button
+                                x:Name="AccentEmeraldCardBtn"
+                                Grid.Row="1"
+                                Grid.Column="0"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="11,10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="AccentCard_Click"
+                                CornerRadius="7"
+                                Tag="Emerald">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="22" Height="22" Background="#10B981" CornerRadius="11" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Emerald" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Fresh green" />
+                                    </StackPanel>
+                                    <FontIcon x:Name="CheckAccentEmerald" Grid.Column="2" FontSize="12" Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE73E;" Visibility="Collapsed" />
+                                </Grid>
+                            </Button>
+
+                            <!-- Rose -->
+                            <Button
+                                x:Name="AccentRoseCardBtn"
+                                Grid.Row="1"
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="11,10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="AccentCard_Click"
+                                CornerRadius="7"
+                                Tag="Rose">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="22" Height="22" Background="#F43F5E" CornerRadius="11" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Rose" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Crimson" />
+                                    </StackPanel>
+                                    <FontIcon x:Name="CheckAccentRose" Grid.Column="2" FontSize="12" Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE73E;" Visibility="Collapsed" />
+                                </Grid>
+                            </Button>
+
+                            <!-- Cyan -->
+                            <Button
+                                x:Name="AccentCyanCardBtn"
+                                Grid.Row="1"
+                                Grid.Column="2"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="11,10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="AccentCard_Click"
+                                CornerRadius="7"
+                                Tag="Cyan">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="22" Height="22" Background="#06B6D4" CornerRadius="11" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Cyan" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Sky teal" />
+                                    </StackPanel>
+                                    <FontIcon x:Name="CheckAccentCyan" Grid.Column="2" FontSize="12" Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE73E;" Visibility="Collapsed" />
+                                </Grid>
+                            </Button>
+
+                            <!-- Slate -->
+                            <Button
+                                x:Name="AccentSlateCardBtn"
+                                Grid.Row="1"
+                                Grid.Column="3"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="11,10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="AccentCard_Click"
+                                CornerRadius="7"
+                                Tag="Slate">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="22" Height="22" Background="#64748B" CornerRadius="11" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Slate" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Minimal" />
+                                    </StackPanel>
+                                    <FontIcon x:Name="CheckAccentSlate" Grid.Column="2" FontSize="12" Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE73E;" Visibility="Collapsed" />
+                                </Grid>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Section: Window Material (4 Clickable Cards) -->
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Window Surface Material" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button
+                                x:Name="BackdropMicaBtn"
+                                Grid.Column="0"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="12,11"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="BackdropCard_Click"
+                                CornerRadius="7"
+                                Tag="Mica">
+                                <StackPanel Spacing="2">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Mica" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Subtle wallpaper tint" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                x:Name="BackdropMicaAltBtn"
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="12,11"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="BackdropCard_Click"
+                                CornerRadius="7"
+                                Tag="MicaAlt">
+                                <StackPanel Spacing="2">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Mica Alt" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Richer tabbed contrast" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                x:Name="BackdropAcrylicBtn"
+                                Grid.Column="2"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="12,11"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="BackdropCard_Click"
+                                CornerRadius="7"
+                                Tag="Acrylic">
+                                <StackPanel Spacing="2">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Acrylic" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Frosted glass blur" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                x:Name="BackdropSolidBtn"
+                                Grid.Column="3"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="12,11"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Click="BackdropCard_Click"
+                                CornerRadius="7"
+                                Tag="Solid">
+                                <StackPanel Spacing="2">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Solid" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Opaque classic canvas" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Section: Layout & Comfort -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Layout &amp; Comfort" />
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE8FD;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Interface Density" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Compact fits more student &amp; ledger rows on screen; Comfortable adds breathing room." />
+                                </StackPanel>
+                                <ComboBox
+                                    x:Name="DensityComboBox"
+                                    Grid.Column="2"
+                                    Width="170"
+                                    VerticalAlignment="Center"
+                                    SelectionChanged="DensityComboBox_SelectionChanged">
+                                    <ComboBoxItem Content="Comfortable" />
+                                    <ComboBoxItem Content="Compact" />
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE8D2;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Text Scale" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Adjust default control and body typography size across workspace pages." />
+                                </StackPanel>
+                                <ComboBox
+                                    x:Name="TextScaleComboBox"
+                                    Grid.Column="2"
+                                    Width="170"
+                                    VerticalAlignment="Center"
+                                    SelectionChanged="TextScaleComboBox_SelectionChanged">
+                                    <ComboBoxItem Content="95% (Compact)" Tag="95" />
+                                    <ComboBoxItem Content="100% (Default)" Tag="100" />
+                                    <ComboBoxItem Content="110% (Large)" Tag="110" />
+                                    <ComboBoxItem Content="120% (Extra Large)" Tag="120" />
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE945;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Reduce Motion &amp; Animations" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Disable subtle fade and entrance transitions for instant zero-latency counter switching." />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="ReduceAnimationsToggle"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    OffContent="Off"
+                                    OnContent="Reduced"
+                                    Toggled="ReduceAnimationsToggle_Toggled" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <!-- CATEGORY 2: WORKSPACE & STARTUP                         -->
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <StackPanel x:Name="WorkspacePanel" Spacing="16" Visibility="Collapsed">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Startup &amp; Navigation" />
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE80F;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Startup Landing Page" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="First workspace module opened when you sign in to KoAkademy Desktop." />
+                                </StackPanel>
+                                <ComboBox
+                                    x:Name="StartupLandingComboBox"
+                                    Grid.Column="2"
+                                    Width="200"
+                                    VerticalAlignment="Center"
+                                    SelectionChanged="StartupLandingComboBox_SelectionChanged">
+                                    <ComboBoxItem Content="Executive Overview" Tag="overview" />
+                                    <ComboBoxItem Content="Enrollments Hub" Tag="enrollments" />
+                                    <ComboBoxItem Content="Students Directory" Tag="students" />
+                                    <ComboBoxItem Content="Finance &amp; Cashier POS" Tag="finance" />
+                                    <ComboBoxItem Content="Academics" Tag="academics" />
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE8A7;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Remember Open Tabs" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Automatically restore your open workspace tabs the next time you launch." />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="RememberOpenTabsToggle"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    OffContent="Off"
+                                    OnContent="Restore"
+                                    Toggled="RememberOpenTabsToggle_Toggled" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE700;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Sidebar Navigation Mode" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Keep the left navigation rail responsive, always expanded, or compact icons." />
+                                </StackPanel>
+                                <ComboBox
+                                    x:Name="SidebarModeComboBox"
+                                    Grid.Column="2"
+                                    Width="200"
+                                    VerticalAlignment="Center"
+                                    SelectionChanged="SidebarModeComboBox_SelectionChanged">
+                                    <ComboBoxItem Content="Auto (Responsive)" Tag="Auto" />
+                                    <ComboBoxItem Content="Always Expanded" Tag="Expanded" />
+                                    <ComboBoxItem Content="Always Compact" Tag="Compact" />
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Default Module Views &amp; Counter Feedback" />
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE8A1;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Default Enrollments Layout" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Open Enrollments directly into Data Table or Kanban Queue Board." />
+                                </StackPanel>
+                                <ComboBox
+                                    x:Name="DefaultEnrollmentsViewComboBox"
+                                    Grid.Column="2"
+                                    Width="200"
+                                    VerticalAlignment="Center"
+                                    SelectionChanged="DefaultEnrollmentsViewComboBox_SelectionChanged">
+                                    <ComboBoxItem Content="Data Table" Tag="table" />
+                                    <ComboBoxItem Content="Kanban Board" Tag="board" />
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE8C7;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Default Finance Tab" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Choose whether Finance opens on Cashier POS or Ledgers &amp; Invoices." />
+                                </StackPanel>
+                                <ComboBox
+                                    x:Name="DefaultFinanceTabComboBox"
+                                    Grid.Column="2"
+                                    Width="200"
+                                    VerticalAlignment="Center"
+                                    SelectionChanged="DefaultFinanceTabComboBox_SelectionChanged">
+                                    <ComboBoxItem Content="Cashier POS Counter" Tag="pos" />
+                                    <ComboBoxItem Content="Student Ledgers" Tag="ledgers" />
+                                    <ComboBoxItem Content="Invoices &amp; Payments" Tag="invoices" />
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE823;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="24-Hour Clock Format" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Display timestamps in 24-hour military time across activity feeds and receipts." />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="Use24HourClockToggle"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    OffContent="12-hour"
+                                    OnContent="24-hour"
+                                    Toggled="Use24HourClockToggle_Toggled" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE767;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Counter Audio Cues" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Play subtle confirmation chimes on receipt payments and barcode scans." />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="CounterSoundCuesToggle"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    OffContent="Muted"
+                                    OnContent="Enabled"
+                                    Toggled="CounterSoundCuesToggle_Toggled" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Portable Workstation Profile" />
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                        <FontIcon FontSize="15" Glyph="&#xE896;" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Export &amp; Import Settings JSON" />
+                                        <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Copy your appearance, workspace, and hardware preferences to another counter PC." />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <Button Click="ExportPreferencesButton_Click" Content="Export JSON" />
+                                        <Button Click="ImportPreferencesButton_Click" Content="Import JSON" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock
+                                    x:Name="PortableProfileStatusText"
+                                    Style="{StaticResource KoCaptionMutedStyle}"
+                                    Text="Tokens and passwords are never included in exported profile files." />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <!-- CATEGORY 3: PRINTERS & HARDWARE                         -->
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <StackPanel x:Name="HardwarePanel" Spacing="16" Visibility="Collapsed">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Connected Counter Devices" />
+                            <Border Background="{ThemeResource KoSurfaceSubtleBrush}" Style="{StaticResource KoPillBadgeStyle}">
+                                <TextBlock
+                                    x:Name="PrintersCountBadgeText"
+                                    FontSize="11"
+                                    FontWeight="SemiBold"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="0 printers" />
+                            </Border>
+                        </StackPanel>
+                        <Button
+                            HorizontalAlignment="Right"
+                            Click="RefreshPrintersButton_Click"
+                            Content="Refresh Printers" />
+                    </Grid>
+
+                    <!-- Thermal Receipt Printer Card -->
+                    <Border Style="{StaticResource KoSettingsCardStyle}">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE8A1;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Thermal Receipt Printer (ESC/POS)" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Direct raw printing for Cashier POS receipts, Shift X-Readings, and RJ11 cash drawer kick." />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="140" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox
+                                    x:Name="ReceiptPrinterComboBox"
+                                    Grid.Column="0"
+                                    HorizontalAlignment="Stretch"
+                                    Header="Receipt Printer"
+                                    SelectionChanged="ReceiptPrinterComboBox_SelectionChanged" />
+                                <ComboBox
+                                    x:Name="ReceiptPaperWidthComboBox"
+                                    Grid.Column="1"
+                                    HorizontalAlignment="Stretch"
+                                    Header="Paper Width"
+                                    SelectionChanged="ReceiptPaperWidthComboBox_SelectionChanged">
+                                    <ComboBoxItem Content="80 mm" />
+                                    <ComboBoxItem Content="58 mm" />
+                                </ComboBox>
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal" Spacing="18">
+                                <CheckBox
+                                    x:Name="AutoPrintReceiptCheckBox"
+                                    Checked="ReceiptOptionsCheckBox_Changed"
+                                    Content="Auto-print receipt on payment"
+                                    Unchecked="ReceiptOptionsCheckBox_Changed" />
+                                <CheckBox
+                                    x:Name="CashDrawerKickCheckBox"
+                                    Checked="ReceiptOptionsCheckBox_Changed"
+                                    Content="Open cash drawer on Cash payment"
+                                    Unchecked="ReceiptOptionsCheckBox_Changed" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="TestReceiptPrintButton_Click" Content="Test Receipt" />
+                                <Button Click="TestCashDrawerButton_Click" Content="Kick Cash Drawer" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button
-                            x:Name="InspectTlsButton"
-                            AutomationProperties.Name="Inspect Live TLS Handshake"
-                            Click="InspectTlsButton_Click"
-                            Content="Inspect TLS Now" />
-                        <Button
-                            x:Name="PinCertificateButton"
-                            AutomationProperties.Name="Pin Server Public Key"
-                            Click="PinCertificateButton_Click"
-                            Content="Pin Server Certificate" />
-                        <Button
-                            x:Name="ResetPinButton"
-                            AutomationProperties.Name="Reset Pinned Certificate"
-                            Click="ResetPinButton_Click"
-                            Content="Reset Pin"
-                            Visibility="Collapsed" />
-                    </StackPanel>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Enforce HTTPS for Remote Servers" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Block unencrypted HTTP connections to non-localhost servers and prevent HTTPS-to-HTTP redirect downgrades."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="RequireHttpsToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Enforce HTTPS for Remote Servers"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="RequireHttpsToggle_Toggled" />
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="TLS Certificate Pinning (Anti-MITM)" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Reject connections if a pinned school server's TLS public key changes unexpectedly."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="EnablePinningToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Enable TLS Certificate Pinning"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="EnablePinningToggle_Toggled" />
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Windows DPAPI Local Data Encryption" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Encrypt offline student caches, enrollment drafts, and workstation activity logs at rest bound to your Windows user profile."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="DpapiEncryptionToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Encrypt Local Cache with Windows DPAPI"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="DpapiEncryptionToggle_Toggled" />
-                    </Grid>
-                </StackPanel>
-            </Border>
-
-            <!-- Server & Application Branding -->
-            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
-                <StackPanel Spacing="18">
-                    <Grid ColumnSpacing="14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <Grid Grid.Column="0" VerticalAlignment="Center">
-                            <Border
-                                x:Name="SettingsBrandFallbackBadge"
-                                Width="42"
-                                Height="42"
-                                Background="#F59E0B"
-                                CornerRadius="10">
-                                <TextBlock
-                                    x:Name="SettingsBrandFallbackGlyph"
-                                    HorizontalAlignment="Center"
+                    <!-- Document Laser Printer Card -->
+                    <Border Style="{StaticResource KoSettingsCardStyle}">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE749;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Document Laser Printer (COR / SOA / Grades)" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Print official PDFs straight to paper without the Windows print dialog." />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="SilentPrintDocumentsToggle"
+                                    Grid.Column="2"
                                     VerticalAlignment="Center"
-                                    FontSize="20"
-                                    FontWeight="Bold"
-                                    Foreground="#18181B"
-                                    Text="K" />
+                                    OffContent="Dialog"
+                                    OnContent="1-Click Silent"
+                                    Toggled="SilentPrintDocumentsToggle_Toggled" />
+                            </Grid>
+
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox
+                                    x:Name="DocumentPrinterComboBox"
+                                    Grid.Column="0"
+                                    HorizontalAlignment="Stretch"
+                                    SelectionChanged="DocumentPrinterComboBox_SelectionChanged" />
+                                <Button
+                                    x:Name="TestDocumentPrintButton"
+                                    Grid.Column="1"
+                                    Click="TestDocumentPrintButton_Click"
+                                    Content="Print Test Page" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- USB Barcode / QR Scanner Card -->
+                    <Border Style="{StaticResource KoSettingsCardStyle}">
+                        <Grid ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                <FontIcon FontSize="15" Glyph="&#xED14;" />
                             </Border>
-                            <Border
-                                x:Name="SettingsBrandLogoContainer"
-                                Width="44"
-                                Height="44"
-                                CornerRadius="10"
-                                Visibility="Collapsed">
-                                <Image
-                                    x:Name="SettingsBrandLogoImage"
-                                    Width="40"
-                                    Height="40"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    Stretch="Uniform" />
-                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="USB Barcode &amp; QR Student ID Scanner" />
+                                <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Intercept fast keyboard-wedge scans anywhere in the app to pop open the walk-up counter card." />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <Button Click="TestScannerPopupButton_Click" Content="Test Popup" />
+                                <ToggleSwitch
+                                    x:Name="GlobalBarcodeScannerToggle"
+                                    OffContent="Off"
+                                    OnContent="Active"
+                                    Toggled="GlobalBarcodeScannerToggle_Toggled" />
+                            </StackPanel>
                         </Grid>
-
-                        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock
-                                x:Name="SettingsBrandedAppNameText"
-                                FontSize="15"
-                                FontWeight="SemiBold"
-                                MaxLines="2"
-                                Text="Server &amp; Application Branding"
-                                TextTrimming="CharacterEllipsis"
-                                TextWrapping="Wrap" />
-                            <TextBlock
-                                x:Name="SettingsServerUrlText"
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="http://127.0.0.1:8000"
-                                TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-
-                        <Border
-                            x:Name="ServerLockBadgeBorder"
-                            Grid.Column="2"
-                            VerticalAlignment="Center"
-                            Background="{ThemeResource KoSurfaceSubtleBrush}"
-                            Style="{StaticResource KoPillBadgeStyle}">
-                            <TextBlock
-                                x:Name="ServerLockBadgeText"
-                                FontSize="11.5"
-                                FontWeight="SemiBold"
-                                Text="Unlocked" />
-                        </Border>
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Default Institution Server" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Selecting a server automatically fetches its icon and institution name and applies them to this application."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ComboBox
-                            x:Name="DefaultServerComboBox"
-                            Grid.Column="1"
-                            Width="250"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Default Institution Server Selector"
-                            SelectionChanged="DefaultServerComboBox_SelectionChanged" />
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Lock Default Server on Sign-In" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Prevent changing servers from the sign-in screen; server changes can only be made here in Settings."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="DefaultServerLockToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Lock Default Server on Sign-In"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="DefaultServerLockToggle_Toggled" />
-                    </Grid>
-
-                    <TextBlock
-                        x:Name="SettingsBrandingStatusText"
-                        Style="{StaticResource KoCaptionMutedStyle}"
-                        Text="Application icon and name automatically sync from the selected server."
-                        TextWrapping="Wrap" />
-
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button
-                            x:Name="ApplyServerButton"
-                            AutomationProperties.Name="Apply Selected Server as Default"
-                            Click="ApplyServerButton_Click"
-                            Content="Apply &amp; Set Default"
-                            Style="{StaticResource AccentButtonStyle}" />
-                        <Button
-                            x:Name="AddServerButton"
-                            AutomationProperties.Name="Add Institution Server"
-                            Click="AddServerButton_Click"
-                            Content="Add Server..." />
-                        <Button
-                            x:Name="RefreshBrandingButton"
-                            AutomationProperties.Name="Refresh Server Icon and Name"
-                            Click="RefreshBrandingButton_Click"
-                            Content="Refresh Icon &amp; Name" />
-                        <Button
-                            x:Name="RemoveServerButton"
-                            AutomationProperties.Name="Remove Selected Server"
-                            Click="RemoveServerButton_Click"
-                            Content="Remove" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Printers & Counter Hardware -->
-            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
-                <StackPanel Spacing="18">
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3">
-                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="Printers &amp; Counter Hardware" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Configure 1-click silent printing for thermal Official Receipts and laser registrar documents."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <Border
-                            x:Name="PrintersCountBadgeBorder"
-                            Grid.Column="1"
-                            VerticalAlignment="Center"
-                            Background="{ThemeResource KoSurfaceSubtleBrush}"
-                            Style="{StaticResource KoPillBadgeStyle}">
-                            <TextBlock
-                                x:Name="PrintersCountBadgeText"
-                                FontSize="11.5"
-                                FontWeight="SemiBold"
-                                Text="0 printers" />
-                        </Border>
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Thermal Receipt Printer (ESC/POS)" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Used for silent Official Receipt (OR) and shift X-reading slips in Cashier POS."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ComboBox
-                            x:Name="ReceiptPrinterComboBox"
-                            Grid.Column="1"
-                            Width="250"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Default Thermal Receipt Printer"
-                            SelectionChanged="ReceiptPrinterComboBox_SelectionChanged" />
-                    </Grid>
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Receipt Paper Width" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Match your thermal roll size for crisp column alignment."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ComboBox
-                            x:Name="ReceiptPaperWidthComboBox"
-                            Grid.Column="1"
-                            Width="250"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Receipt Paper Width"
-                            SelectionChanged="ReceiptPaperWidthComboBox_SelectionChanged">
-                            <ComboBoxItem Content="80 mm (48 columns)" />
-                            <ComboBoxItem Content="58 mm (32 columns)" />
-                        </ComboBox>
-                    </Grid>
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Auto-Print OR &amp; Kick Cash Drawer" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Automatically print thermal receipts when posting payment, and pulse the cash drawer on Cash tender."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
-                            <CheckBox
-                                x:Name="AutoPrintReceiptCheckBox"
-                                AutomationProperties.Name="Auto-Print Receipt on Payment"
-                                Checked="ReceiptOptionsCheckBox_Changed"
-                                Content="Auto-print OR"
-                                Unchecked="ReceiptOptionsCheckBox_Changed" />
-                            <CheckBox
-                                x:Name="CashDrawerKickCheckBox"
-                                AutomationProperties.Name="Open Cash Drawer on Cash Payment"
-                                Checked="ReceiptOptionsCheckBox_Changed"
-                                Content="Kick drawer"
-                                Unchecked="ReceiptOptionsCheckBox_Changed" />
-                        </StackPanel>
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Document Laser Printer (COR / Assessments)" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Print PDF enrollment documents in 1 click without opening the Windows print dialog."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ComboBox
-                            x:Name="DocumentPrinterComboBox"
-                            Grid.Column="1"
-                            Width="250"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Default Document Printer"
-                            SelectionChanged="DocumentPrinterComboBox_SelectionChanged" />
-                    </Grid>
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="1-Click Silent PDF Printing" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Send PDFs directly to the selected document printer when clicking Quick Print."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="SilentPrintDocumentsToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Enable Silent Direct PDF Printing"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="SilentPrintDocumentsToggle_Toggled" />
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Global USB Barcode &amp; QR Scanner" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Detect HID barcode/QR scanner bursts anywhere in the app to open Walk-Up Student Verification (Ctrl+Shift+S)."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="GlobalBarcodeScannerToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Enable Global USB Barcode and QR Scanner"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="GlobalBarcodeScannerToggle_Toggled" />
-                    </Grid>
+                    </Border>
 
                     <TextBlock
                         x:Name="HardwareStatusText"
                         Style="{StaticResource KoCaptionMutedStyle}"
-                        Text="Select your counter printers to enable zero-dialog printing."
-                        TextWrapping="Wrap" />
-
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button
-                            x:Name="RefreshPrintersButton"
-                            AutomationProperties.Name="Refresh Installed Printers"
-                            Click="RefreshPrintersButton_Click"
-                            Content="Refresh Printers" />
-                        <Button
-                            x:Name="TestReceiptPrintButton"
-                            AutomationProperties.Name="Print Test Thermal Receipt"
-                            Click="TestReceiptPrintButton_Click"
-                            Content="Test Thermal Receipt" />
-                        <Button
-                            x:Name="TestCashDrawerButton"
-                            AutomationProperties.Name="Test Cash Drawer Pulse"
-                            Click="TestCashDrawerButton_Click"
-                            Content="Kick Drawer" />
-                        <Button
-                            x:Name="TestDocumentPrintButton"
-                            AutomationProperties.Name="Print Test Document Page"
-                            Click="TestDocumentPrintButton_Click"
-                            Content="Test Document Print" />
-                        <Button
-                            x:Name="TestScannerPopupButton"
-                            AutomationProperties.Name="Test Walk-Up Scanner Verification"
-                            Click="TestScannerPopupButton_Click"
-                            Content="Test QR Scan" />
-                    </StackPanel>
+                        Text="Ready" />
                 </StackPanel>
-            </Border>
 
-            <!-- Desktop Presence & Notifications -->
-            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
-                <StackPanel Spacing="18">
-                    <StackPanel Spacing="3">
-                        <TextBlock FontSize="15" FontWeight="SemiBold" Text="Desktop Presence &amp; Notifications" />
-                        <TextBlock
-                            Style="{StaticResource KoCaptionMutedStyle}"
-                            Text="Keep KoAkademy resident in the Windows system tray and receive native Windows 11 toast alerts with taskbar unread counts."
-                            TextWrapping="Wrap" />
-                    </StackPanel>
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <!-- CATEGORY 4: SECURITY & CONNECTION                       -->
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <StackPanel x:Name="SecurityPanel" Spacing="16" Visibility="Collapsed">
 
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Keep Running in System Tray" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Closing the window hides it to the Windows notification area instead of exiting. Right-click the tray icon to quit."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="MinimizeToTrayToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Keep Running in System Tray"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="MinimizeToTrayToggle_Toggled" />
-                    </Grid>
+                    <!-- TLS 1.2/1.3 & SPKI Pinning Card -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Server Transport Security" />
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="12">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                        <FontIcon FontSize="15" Glyph="&#xEA18;" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="TLS 1.2 / 1.3 &amp; Certificate SPKI Pinning" />
+                                        <TextBlock
+                                            x:Name="TlsProtocolCipherText"
+                                            Style="{StaticResource KoCaptionMutedStyle}"
+                                            Text="Inspect live server handshake, cipher suite, and SHA-256 public-key pin."
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Border
+                                        x:Name="TlsStatusBadgeBorder"
+                                        Grid.Column="2"
+                                        Background="{ThemeResource KoSuccessSoftBrush}"
+                                        Style="{StaticResource KoPillBadgeStyle}">
+                                        <TextBlock
+                                            x:Name="TlsStatusBadgeText"
+                                            FontSize="11"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource KoSuccessBrush}"
+                                            Text="HTTPS · Ready" />
+                                    </Border>
+                                </Grid>
 
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+                                <Border
+                                    Padding="12,10"
+                                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                    CornerRadius="6">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock
+                                            x:Name="TlsCertificateDetailsText"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="TLS 1.2 / 1.3 minimum enforced with HTTPS redirect downgrade protection."
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            x:Name="TlsSpkiPinText"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            IsTextSelectionEnabled="True"
+                                            Style="{StaticResource KoMonoTextStyle}"
+                                            Text="SPKI Pin: Not pinned yet."
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
 
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Windows 11 Toast Alerts &amp; Taskbar Badge" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Pop interactive Windows notifications for new enrollments, tuition payments, and holds, and overlay unread counts on the taskbar icon."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="DesktopNotificationsToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Enable Windows 11 Toast Alerts"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="DesktopNotificationsToggle_Toggled" />
-                    </Grid>
-
-                    <TextBlock
-                        x:Name="PresenceStatusText"
-                        Style="{StaticResource KoCaptionMutedStyle}"
-                        Text="System tray icon is active in the Windows notification area."
-                        TextWrapping="Wrap" />
-
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button
-                            x:Name="SendTestNotificationButton"
-                            AutomationProperties.Name="Send Test Windows Toast Notification"
-                            Click="SendTestNotificationButton_Click"
-                            Content="Send Test Notification" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Offline Resilience & Local Cache -->
-            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
-                <StackPanel Spacing="14">
-                    <StackPanel Spacing="3">
-                        <TextBlock FontSize="15" FontWeight="SemiBold" Text="Offline Resilience &amp; Local Cache" />
-                        <TextBlock
-                            Style="{StaticResource KoCaptionMutedStyle}"
-                            Text="Recent directories, classes, and enrollment catalogs are cached locally so counters can still look up records if campus Wi-Fi drops, and unsaved enrollment drafts are automatically recovered."
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <TextBlock
-                        x:Name="LocalCacheSummaryText"
-                        Style="{StaticResource KoCaptionMutedStyle}"
-                        Text="0 cached snapshots · 0 KB"
-                        TextWrapping="Wrap" />
-
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button
-                            x:Name="ClearOfflineCacheButton"
-                            AutomationProperties.Name="Clear Local Offline Cache"
-                            Click="ClearOfflineCacheButton_Click"
-                            Content="Clear Offline Cache" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Account Session -->
-            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
-                <StackPanel Spacing="16">
-                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="Account Session" />
-
-                    <StackPanel Spacing="4">
-                        <TextBlock x:Name="SessionUserText" FontWeight="SemiBold" Text="—" />
-                        <TextBlock x:Name="SessionMetaText" Style="{StaticResource KoCaptionMutedStyle}" Text="—" TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button
-                            x:Name="OpenMyProfileButton"
-                            AutomationProperties.Name="Open My Profile, 2FA and Active Devices"
-                            Click="OpenMyProfileButton_Click"
-                            Content="My Profile &amp; 2FA"
-                            Style="{StaticResource AccentButtonStyle}" />
-                        <Button
-                            x:Name="SyncSessionButton"
-                            AutomationProperties.Name="Sync Now"
-                            Click="SyncSessionButton_Click"
-                            Content="Sync Now" />
-                        <Button
-                            x:Name="SignOutButton"
-                            AutomationProperties.Name="Sign Out"
-                            Click="SignOutButton_Click"
-                            Content="Sign Out" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Software Updates -->
-            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
-                <StackPanel Spacing="18">
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3">
-                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="Software Updates" />
-                            <TextBlock
-                                x:Name="AppVersionSummaryText"
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="KoAkademy Desktop v0.4.0"
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <Border
-                            x:Name="UpdateBadgeBorder"
-                            Grid.Column="1"
-                            VerticalAlignment="Center"
-                            Background="{ThemeResource KoSurfaceSubtleBrush}"
-                            Style="{StaticResource KoPillBadgeStyle}">
-                            <TextBlock
-                                x:Name="UpdateBadgeText"
-                                FontSize="11.5"
-                                FontWeight="SemiBold"
-                                Text="v0.4.0" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button
+                                        x:Name="InspectTlsButton"
+                                        Click="InspectTlsButton_Click"
+                                        Content="Inspect TLS Now"
+                                        Style="{StaticResource AccentButtonStyle}" />
+                                    <Button
+                                        x:Name="PinCertificateButton"
+                                        Click="PinCertificateButton_Click"
+                                        Content="Pin Server Public Key" />
+                                    <Button
+                                        x:Name="ResetPinButton"
+                                        Click="ResetPinButton_Click"
+                                        Content="Clear Pin"
+                                        Visibility="Collapsed" />
+                                </StackPanel>
+                            </StackPanel>
                         </Border>
-                    </Grid>
 
-                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE72E;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Require HTTPS for Remote Servers" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Block plaintext HTTP connections to non-local servers and prevent HTTP downgrade redirects." />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="RequireHttpsToggle"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    OffContent="Allow HTTP"
+                                    OnContent="Enforced"
+                                    Toggled="RequireHttpsToggle_Toggled" />
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="Automatically Check for Updates" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Check GitHub Releases quietly on startup and prompt when a signed update is ready."
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            x:Name="AutoCheckUpdatesToggle"
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Automatically Check for Updates on Startup"
-                            OffContent="Off"
-                            OnContent="On"
-                            Toggled="AutoCheckUpdatesToggle_Toggled" />
-                    </Grid>
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE8D7;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Enforce SPKI Certificate Pinning" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Reject connections if a pinned server's public key fingerprint changes unexpectedly." />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="EnablePinningToggle"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    OffContent="Off"
+                                    OnContent="Enforced"
+                                    Toggled="EnablePinningToggle_Toggled" />
+                            </Grid>
+                        </Border>
 
-                    <TextBlock
-                        x:Name="UpdateStatusText"
-                        Style="{StaticResource KoCaptionMutedStyle}"
-                        Text="Click Check for Updates to query the latest release."
-                        TextWrapping="Wrap" />
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE96A;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Encrypt Offline Cache (Windows DPAPI)" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Bind cached student &amp; enrollment snapshots to your current Windows user credentials." />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="DpapiEncryptionToggle"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    OffContent="Off"
+                                    OnContent="Encrypted"
+                                    Toggled="DpapiEncryptionToggle_Toggled" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
 
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button
-                            x:Name="CheckUpdatesButton"
-                            AutomationProperties.Name="Check for Updates"
-                            Click="CheckUpdatesButton_Click"
-                            Content="Check for Updates" />
-                        <Button
-                            x:Name="InstallUpdateButton"
-                            AutomationProperties.Name="Install Available Update"
-                            Click="InstallUpdateButton_Click"
-                            Content="Install Update"
-                            Style="{StaticResource AccentButtonStyle}"
-                            Visibility="Collapsed" />
-                        <Button
-                            x:Name="OpenReleasesButton"
-                            AutomationProperties.Name="View Release History on GitHub"
-                            Click="OpenReleasesButton_Click"
-                            Content="Release History" />
+                    <!-- Workstation Access & Account MFA -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Workstation Lock &amp; Account Protection" />
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE928;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Require Windows Hello on Launch" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Prompt for PIN, fingerprint, or face unlock before restoring a saved session." />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="WindowsHelloToggle"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    OffContent="Off"
+                                    OnContent="Required"
+                                    Toggled="WindowsHelloToggle_Toggled" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE72E;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Auto-Lock Idle Workstation" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Cover counter screens automatically after inactivity (or press Ctrl+L anytime)." />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <ComboBox
+                                        x:Name="AutoLockIdleComboBox"
+                                        Width="145"
+                                        SelectionChanged="AutoLockIdleComboBox_SelectionChanged">
+                                        <ComboBoxItem Content="Never" Tag="0" />
+                                        <ComboBoxItem Content="After 5 min" Tag="5" />
+                                        <ComboBoxItem Content="After 10 min" Tag="10" />
+                                        <ComboBoxItem Content="After 15 min" Tag="15" />
+                                        <ComboBoxItem Content="After 30 min" Tag="30" />
+                                    </ComboBox>
+                                    <Button Click="LockNowButton_Click" Content="Lock Now" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE8D7;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Account Two-Factor Authentication (MFA)" />
+                                    <TextBlock
+                                        x:Name="MfaSummaryText"
+                                        Style="{StaticResource KoCaptionMutedStyle}"
+                                        Text="Checking account MFA status..." />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Border x:Name="MfaBadgeBorder" Background="{ThemeResource KoSurfaceSubtleBrush}" Style="{StaticResource KoPillBadgeStyle}">
+                                        <TextBlock
+                                            x:Name="MfaBadgeText"
+                                            FontSize="11"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="Checking" />
+                                    </Border>
+                                    <Button Click="OpenMyProfileButton_Click" Content="Manage in Profile" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                     </StackPanel>
                 </StackPanel>
-            </Border>
-        </StackPanel>
-    </ScrollViewer>
+
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <!-- CATEGORY 5: NOTIFICATIONS & CACHE                       -->
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <StackPanel x:Name="NotificationsPanel" Spacing="16" Visibility="Collapsed">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Windows Presence &amp; Alerts" />
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE921;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Minimize to System Tray on Close" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Keep KoAkademy running quietly in the taskbar corner for instant walk-up scans." />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="MinimizeToTrayToggle"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    OffContent="Exit"
+                                    OnContent="Keep in Tray"
+                                    Toggled="MinimizeToTrayToggle_Toggled" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xEA8F;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Windows 11 Toast Notifications" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Show native Windows alerts for new pending enrollments, payments, and updates." />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Button Click="SendTestNotificationButton_Click" Content="Send Test" />
+                                    <ToggleSwitch
+                                        x:Name="DesktopNotificationsToggle"
+                                        OffContent="Muted"
+                                        OnContent="Enabled"
+                                        Toggled="DesktopNotificationsToggle_Toggled" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <TextBlock
+                            x:Name="PresenceStatusText"
+                            Style="{StaticResource KoCaptionMutedStyle}"
+                            Text="Notifications ready." />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Offline Resilience Cache" />
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE753;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Local Cached Snapshots" />
+                                    <TextBlock
+                                        x:Name="LocalCacheSummaryText"
+                                        Style="{StaticResource KoCaptionMutedStyle}"
+                                        Text="0 cached snapshots · 0 KB" />
+                                </StackPanel>
+                                <Button
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    Click="ClearOfflineCacheButton_Click"
+                                    Content="Clear Cache" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <!-- CATEGORY 6: SERVER & UPDATES                            -->
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <StackPanel x:Name="ServerPanel" Spacing="16" Visibility="Collapsed">
+
+                    <!-- Institution Server & App Branding Card -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Institution Server &amp; App Branding" />
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="14">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Width="42" Height="42">
+                                        <Border
+                                            x:Name="SettingsBrandFallbackBadge"
+                                            Background="{ThemeResource KoBrandAccentBrush}"
+                                            CornerRadius="8">
+                                            <TextBlock
+                                                x:Name="SettingsBrandFallbackGlyph"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                FontSize="18"
+                                                FontWeight="Bold"
+                                                Foreground="{ThemeResource KoPrimaryButtonFgBrush}"
+                                                Text="K" />
+                                        </Border>
+                                        <Border
+                                            x:Name="SettingsBrandLogoContainer"
+                                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                            CornerRadius="8"
+                                            Padding="4"
+                                            Visibility="Collapsed">
+                                            <Image x:Name="SettingsBrandLogoImage" Stretch="Uniform" />
+                                        </Border>
+                                    </Grid>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock
+                                            x:Name="SettingsBrandedAppNameText"
+                                            FontSize="15"
+                                            FontWeight="SemiBold"
+                                            Text="KoAkademy" />
+                                        <TextBlock
+                                            x:Name="SettingsServerUrlText"
+                                            Style="{StaticResource KoCaptionMutedStyle}"
+                                            Text="https://..." />
+                                    </StackPanel>
+                                    <Border
+                                        x:Name="ServerLockBadgeBorder"
+                                        Grid.Column="2"
+                                        Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                        Style="{StaticResource KoPillBadgeStyle}">
+                                        <TextBlock
+                                            x:Name="ServerLockBadgeText"
+                                            FontSize="11"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="Unlocked" />
+                                    </Border>
+                                </Grid>
+
+                                <ComboBox
+                                    x:Name="DefaultServerComboBox"
+                                    HorizontalAlignment="Stretch"
+                                    Header="Saved Institution Servers"
+                                    SelectionChanged="DefaultServerComboBox_SelectionChanged" />
+
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button
+                                        x:Name="ApplyServerButton"
+                                        Click="ApplyServerButton_Click"
+                                        Content="Set as Default"
+                                        Style="{StaticResource AccentButtonStyle}" />
+                                    <Button
+                                        x:Name="AddServerButton"
+                                        Click="AddServerButton_Click"
+                                        Content="Add Server" />
+                                    <Button
+                                        x:Name="RefreshBrandingButton"
+                                        Click="RefreshBrandingButton_Click"
+                                        Content="Refresh Icon &amp; Name" />
+                                    <Button
+                                        x:Name="RemoveServerButton"
+                                        Click="RemoveServerButton_Click"
+                                        Content="Remove" />
+                                </StackPanel>
+
+                                <Border
+                                    Padding="12,10"
+                                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                    CornerRadius="6">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Lock Default Server on Sign-In" />
+                                            <TextBlock
+                                                x:Name="SettingsBrandingStatusText"
+                                                Style="{StaticResource KoCaptionMutedStyle}"
+                                                Text="Branding will sync automatically when connected."
+                                                TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <ToggleSwitch
+                                            x:Name="DefaultServerLockToggle"
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            OffContent="Unlocked"
+                                            OnContent="Locked"
+                                            Toggled="DefaultServerLockToggle_Toggled" />
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Active Session Card -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Active Session" />
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE77B;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock
+                                        x:Name="SessionUserText"
+                                        FontSize="13.5"
+                                        FontWeight="SemiBold"
+                                        Text="Not signed in" />
+                                    <TextBlock
+                                        x:Name="SessionMetaText"
+                                        Style="{StaticResource KoCaptionMutedStyle}"
+                                        Text="—" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Button x:Name="SyncSessionButton" Click="SyncSessionButton_Click" Content="Sync Session" />
+                                    <Button x:Name="SignOutButton" Click="SignOutButton_Click" Content="Sign Out" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Software Updates Card -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Software Updates" />
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="12">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                        <FontIcon FontSize="15" Glyph="&#xE895;" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock
+                                            x:Name="AppVersionSummaryText"
+                                            FontSize="13.5"
+                                            FontWeight="SemiBold"
+                                            Text="KoAkademy Desktop" />
+                                        <TextBlock
+                                            x:Name="UpdateStatusText"
+                                            Style="{StaticResource KoCaptionMutedStyle}"
+                                            Text="Automatic updates check koamishin/koakademy-desktop."
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Border
+                                        x:Name="UpdateBadgeBorder"
+                                        Grid.Column="2"
+                                        Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                        Style="{StaticResource KoPillBadgeStyle}">
+                                        <TextBlock
+                                            x:Name="UpdateBadgeText"
+                                            FontSize="11"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="Up to date" />
+                                    </Border>
+                                </Grid>
+
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button
+                                            x:Name="CheckUpdatesButton"
+                                            Click="CheckUpdatesButton_Click"
+                                            Content="Check for Updates"
+                                            Style="{StaticResource AccentButtonStyle}" />
+                                        <Button
+                                            x:Name="InstallUpdateButton"
+                                            Click="InstallUpdateButton_Click"
+                                            Content="Install Update"
+                                            Visibility="Collapsed" />
+                                        <Button
+                                            Click="OpenReleasesButton_Click"
+                                            Content="GitHub Releases" />
+                                    </StackPanel>
+                                    <ToggleSwitch
+                                        x:Name="AutoCheckUpdatesToggle"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        OffContent="Manual"
+                                        OnContent="Auto-check"
+                                        Toggled="AutoCheckUpdatesToggle_Toggled" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </Page>
