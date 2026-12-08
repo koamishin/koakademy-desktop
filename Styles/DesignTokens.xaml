@@ -33,6 +33,12 @@
             <SolidColorBrush x:Key="KoInfoSoftBrush" Color="#163B82F6" />
             <SolidColorBrush x:Key="KoDangerBrush" Color="#BE123C" />
             <SolidColorBrush x:Key="KoDangerSoftBrush" Color="#16E11D48" />
+
+            <!-- Theme-aware Density Tokens (updated live by ThemeService) -->
+            <Thickness x:Key="KoPagePadding">28,20,28,24</Thickness>
+            <Thickness x:Key="KoCardPadding">18,16,18,16</Thickness>
+            <x:Double x:Key="KoSectionSpacing">16</x:Double>
+            <x:Double x:Key="KoRowHeight">56</x:Double>
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
@@ -64,6 +70,12 @@
             <SolidColorBrush x:Key="KoInfoSoftBrush" Color="#203B82F6" />
             <SolidColorBrush x:Key="KoDangerBrush" Color="#FB7185" />
             <SolidColorBrush x:Key="KoDangerSoftBrush" Color="#20E11D48" />
+
+            <!-- Theme-aware Density Tokens (updated live by ThemeService) -->
+            <Thickness x:Key="KoPagePadding">28,20,28,24</Thickness>
+            <Thickness x:Key="KoCardPadding">18,16,18,16</Thickness>
+            <x:Double x:Key="KoSectionSpacing">16</x:Double>
+            <x:Double x:Key="KoRowHeight">56</x:Double>
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -133,7 +145,25 @@
         <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource KoCardCornerRadius}" />
-        <Setter Property="Padding" Value="{StaticResource KoCardPadding}" />
+        <Setter Property="Padding" Value="{ThemeResource KoCardPadding}" />
+    </Style>
+
+    <!-- Windows 11 Settings Studio Row Card (Fluent 2 SettingsCard aesthetic) -->
+    <Style x:Key="KoSettingsCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="16,13,16,13" />
+    </Style>
+
+    <!-- Settings Row Icon Tile (34x34 rounded subtle badge) -->
+    <Style x:Key="KoSettingsIconBoxStyle" TargetType="Border">
+        <Setter Property="Width" Value="34" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <!-- Crisp Fluent 2 Status Tag Style (4px radius, never stretched oval) -->

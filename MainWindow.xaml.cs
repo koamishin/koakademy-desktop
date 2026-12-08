@@ -471,6 +471,11 @@ public sealed partial class MainWindow : Window
 
     private void RootLayout_ActualThemeChanged(FrameworkElement sender, object args)
     {
+        if (_themeService.IsRefreshingTheme)
+        {
+            return;
+        }
+
         _themeService.UpdateTitleBarCaptionColors(sender.ActualTheme);
         UpdateThemeToggleIcon();
         RefreshGlobalContextChrome();

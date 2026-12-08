@@ -49,7 +49,7 @@ public sealed partial class SecondaryWorkspaceWindow : Window
 
         AppWindow.Resize(new SizeInt32(1180, 780));
         ApplyBranding();
-        ApplyTheme();
+        _themeService.RegisterSecondaryWindow(this);
 
         _themeService.AppearanceChanged += ThemeService_AppearanceChanged;
         _brandingService.BrandingChanged += BrandingService_BrandingChanged;
@@ -154,6 +154,11 @@ public sealed partial class SecondaryWorkspaceWindow : Window
 
     private void RootGrid_ActualThemeChanged(FrameworkElement sender, object args)
     {
+        if (_themeService.IsRefreshingTheme)
+        {
+            return;
+        }
+
         UpdateCaptionColors(sender.ActualTheme);
     }
 
@@ -181,6 +186,7 @@ public sealed partial class SecondaryWorkspaceWindow : Window
 
     private void SecondaryWorkspaceWindow_Closed(object sender, WindowEventArgs args)
     {
+        _themeService.UnregisterSecondaryWindow(this);
         _themeService.AppearanceChanged -= ThemeService_AppearanceChanged;
         _brandingService.BrandingChanged -= BrandingService_BrandingChanged;
         RootGrid.ActualThemeChanged -= RootGrid_ActualThemeChanged;
