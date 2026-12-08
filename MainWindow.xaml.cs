@@ -1,0 +1,1163 @@
+using KoAkademyDesktop.Core.Context;
+using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Pages;
+using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Services.Updates;
+using KoAkademyDesktop.Views.Academics;
+using KoAkademyDesktop.Views.Administration;
+using KoAkademyDesktop.Views.Common;
+using KoAkademyDesktop.Views.Dashboards;
+using KoAkademyDesktop.Views.Enrollments;
+using KoAkademyDesktop.Views.Finance;
+using KoAkademyDesktop.Views.Students;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Text;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
+#if DEBUG
+using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using Windows.Storage;
+#endif
+
+namespace KoAkademyDesktop;
+
+public sealed partial class MainWindow : Window
+{
+    private readonly AppSessionContext _session;
+    private readonly AuthSessionService _authService;
+    private readonly AdminWorkspaceService _workspaceService;
+    private readonly EnrollmentManagementService _enrollmentService;
+    private readonly ThemeService _themeService;
+    private readonly ServerProfileService _profileService;
+    private readonly AppUpdateService _updateService;
+
+    private UpdateReleaseInfo? _pendingUpdateRelease;
+    private bool _suppressNavSelection;
+    private bool _isQuickSearchOpen;
+    private List<(string Kind, string Glyph, string Title, string Subtitle, Action Execute)> _quickSearchItems = [];
+    private CancellationTokenSource? _quickSearchCts;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        _session = App.Services.GetRequiredService<AppSessionContext>();
+        _authService = App.Services.GetRequiredService<AuthSessionService>();
+        _workspaceService = App.Services.GetRequiredService<AdminWorkspaceService>();
+        _enrollmentService = App.Services.GetRequiredService<EnrollmentManagementService>();
+        _themeService = App.Services.GetRequiredService<ThemeService>();
+        _profileService = App.Services.GetRequiredService<ServerProfileService>();
+        _updateService = App.Services.GetRequiredService<AppUpdateService>();
+
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+        AppWindow.SetIcon("Assets/AppIcon.ico");
+
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1240, 780));
+        StatusVersionText.Text = $"v{_updateService.CurrentVersionDisplay}";
+
+        EnterpriseVisualHelper.AttachSmoothOpacityTransition(QuickSearchListView, 150);
+
+        RootLayout.Loaded += RootLayout_Loaded;
+        RootLayout.ActualThemeChanged += RootLayout_ActualThemeChanged;
+        NavFrame.Navigated += NavFrame_Navigated;
+
+        _session.SessionChanged += Session_SessionChanged;
+        _session.ContextChanged += Session_ContextChanged;
+        _themeService.AppearanceChanged += ThemeService_AppearanceChanged;
+        _updateService.UpdateStateChanged += UpdateService_UpdateStateChanged;
+    }
+
+    private async void RootLayout_Loaded(object sender, RoutedEventArgs e)
+    {
+        UpdateThemeToggleIcon();
+
+#if DEBUG
+        var captureDir = Environment.GetEnvironmentVariable("KOAKADEMY_CAPTURE_DIR");
+        var triggerPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "KoAkademyDesktop",
+            "capture_dir.txt");
+        if (string.IsNullOrWhiteSpace(captureDir) && File.Exists(triggerPath))
+        {
+            captureDir = File.ReadAllText(triggerPath).Trim();
+            try { File.Delete(triggerPath); } catch { }
+        }
+        if (!string.IsNullOrWhiteSpace(captureDir))
+        {
+            await RunDebugPreviewCaptureAsync(captureDir);
+            return;
+        }
+#endif
+
+        SignInControl.Visibility = Visibility.Collapsed;
+        RestoringOverlay.Visibility = Visibility.Visible;
+
+        var restored = await _authService.TryRestoreSavedSessionAsync();
+        RestoringOverlay.Visibility = Visibility.Collapsed;
+
+        if (!restored)
+        {
+            SignInControl.Visibility = Visibility.Visible;
+        }
+
+        if (_profileService.Preferences.AutoCheckUpdates)
+        {
+            _ = CheckForUpdatesSilentlyAsync();
+        }
+    }
+
+    private async Task CheckForUpdatesSilentlyAsync()
+    {
+        try
+        {
+            await Task.Delay(2500);
+            await _updateService.CheckForUpdatesAsync(includeSkipped: false);
+        }
+        catch
+        {
+            // Startup update check is strictly best-effort and non-blocking.
+        }
+    }
+
+    private void UpdateService_UpdateStateChanged(object? sender, UpdateCheckResult result)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (result.IsSuccess && result.IsUpdateAvailable && result.LatestRelease is not null)
+            {
+                _pendingUpdateRelease = result.LatestRelease;
+                UpdateInfoBar.Title = $"Update Available · v{result.LatestRelease.VersionString}";
+                UpdateInfoBar.Message = $"A new version of KoAkademy Desktop is ready (you have v{result.CurrentVersion}).";
+                UpdateInfoBar.IsOpen = true;
+            }
+            else if (result.IsSuccess && !result.IsUpdateAvailable)
+            {
+                _pendingUpdateRelease = null;
+                UpdateInfoBar.IsOpen = false;
+            }
+        });
+    }
+
+    private async void UpdateInfoBarActionButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingUpdateRelease is null || RootLayout.XamlRoot is null)
+        {
+            return;
+        }
+
+        var dialog = new UpdateAvailableDialog(_updateService, _pendingUpdateRelease)
+        {
+            XamlRoot = RootLayout.XamlRoot,
+        };
+        await dialog.ShowAsync();
+    }
+
+#if DEBUG
+    private async Task RunDebugPreviewCaptureAsync(string outputDir)
+    {
+        try
+        {
+            Directory.CreateDirectory(outputDir);
+
+            // 1. Capture Sign-In (Dark & Light)
+            _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+            SignInControl.Visibility = Visibility.Visible;
+            await Task.Delay(500);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "01_signin_dark.png"));
+
+            _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+            await Task.Delay(350);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "02_signin_light.png"));
+
+            // 2. Enter Preview Workspace — Executive Overview (Light & Dark)
+            _authService.EnterOfflinePreview();
+            await Task.Delay(650);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "03_overview_light.png"));
+
+            _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+            await Task.Delay(450);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "04_overview_dark.png"));
+
+            // 3. Enrollments Suite (Dark Table, Light Table, TitleBar Quick Search, Kanban Board, Detail Dark/Light, Create, Batch, Waitlists, Period)
+            NavigateToTag("enrollments");
+            await Task.Delay(550);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05_enrollments_dark.png"));
+
+            _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+            await Task.Delay(350);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05i_enrollments_light.png"));
+            _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+            await Task.Delay(300);
+
+            // Capture Non-Blocking TitleBar Quick Search Dropdown
+            await OpenQuickSearchForPreviewAsync("Alicia");
+            await Task.Delay(450);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05_quicksearch_dark.png"));
+            CloseQuickSearch(clearText: true);
+            await Task.Delay(200);
+
+            if (NavFrame.Content is EnrollmentsPage enrollmentsPage)
+            {
+                await enrollmentsPage.SwitchToBoardForPreviewAsync();
+                await Task.Delay(350);
+                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05c_enrollments_board_dark.png"));
+            }
+
+            NavFrame.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs("1", ["1", "2", "3", "4", "5", "6"]));
+            await Task.Delay(650);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05b_enrollment_detail_dark.png"));
+
+            // Capture native DocumentPreviewDialog rendering real PDF via Windows.Data.Pdf + verify SaveToDownloads
+            try
+            {
+                var docSvc = App.Services.GetRequiredService<Services.Documents.DesktopDocumentService>();
+                var sampleDoc = await docSvc.FetchDocumentAsync(
+                    "api/v1/admin/enrollments/1/documents/assessment?disposition=inline",
+                    "Assessment_2024-0192.pdf",
+                    "Assessment Form · Alicia Mercado",
+                    "SY 2025 - 2026 · Sem 1",
+                    [
+                        "## OFFICIAL TUITION & STUDY LOAD ASSESSMENT",
+                        "Student: Alicia Mercado (2024-0192)",
+                        "Program: BS Computer Science (BSCS) - Year 3",
+                        "Term: SY 2025 - 2026 - Sem 1   |   Status: Pending",
+                        "## ENROLLED SUBJECTS & SCHEDULE",
+                        "CS 301 (3u) - Software Engineering [BSCS-3A] Mon/Wed 8:30 AM-10:00 AM",
+                        "CS 305 (3u) - Database Systems [BSCS-3A] Tue/Thu 10:00 AM-11:30 AM",
+                        "CS 308 (3u) - Web Systems & Technologies [BSCS-3A] Mon/Wed 1:00 PM-2:30 PM",
+                        "CS 312 (3u) - Information Assurance [BSCS-3A] Fri 9:00 AM-12:00 PM",
+                        "## TUITION SUMMARY",
+                        "Assessed Tuition: PHP 34,500.00   |   Paid: PHP 0.00   |   Balance: PHP 34,500.00",
+                    ]);
+                if (sampleDoc.IsSuccess)
+                {
+                    var savedPath = await Services.Documents.DesktopDocumentService.SaveToDownloadsAsync(sampleDoc.Bytes, sampleDoc.FileName);
+                    var fi = new FileInfo(savedPath);
+                    await File.WriteAllTextAsync(Path.Combine(outputDir, "download_verify.txt"), $"VERIFIED_DOWNLOAD|{savedPath}|{fi.Length}");
+                    try { File.Delete(savedPath); } catch { }
+
+                    var previewDlg = new Views.Common.DocumentPreviewDialog(sampleDoc) { XamlRoot = RootLayout.XamlRoot };
+                    var showTask = previewDlg.ShowAsync().AsTask();
+                    await Task.Delay(1100);
+                    await SaveElementSnapshotAsync(previewDlg, Path.Combine(outputDir, "05m_document_preview_dark.png"));
+                    previewDlg.Hide();
+                    try { await showTask; } catch { }
+                }
+            }
+            catch
+            {
+            }
+
+            _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+            await Task.Delay(350);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05h_enrollment_detail_light.png"));
+            _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+            await Task.Delay(300);
+
+            NavigateToTag("enrollments.create");
+            await Task.Delay(750);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05d_enrollment_create_dark.png"));
+
+            _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+            await Task.Delay(350);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05j_enrollment_create_light.png"));
+            _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+            await Task.Delay(300);
+
+            NavigateToTag("enrollments.batch");
+            await Task.Delay(650);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05e_enrollment_batch_dark.png"));
+
+            NavigateToTag("enrollments.waitlists");
+            await Task.Delay(650);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05f_enrollment_waitlists_dark.png"));
+
+            NavigateToTag("enrollments.period");
+            await Task.Delay(650);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05g_enrollment_period_dark.png"));
+
+            // 4. Students, Finance, Academics, Administration, Settings
+            NavigateToTag("students");
+            await Task.Delay(500);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06_students_dark.png"));
+
+            if (NavFrame.Content is StudentsPage studentsPage)
+            {
+                await studentsPage.OpenFirstStudentForPreviewAsync();
+                await Task.Delay(350);
+                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06b_students_drawer_dark.png"));
+            }
+
+            _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+            await Task.Delay(350);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06c_students_light.png"));
+            _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+            await Task.Delay(300);
+
+            NavigateToTag("finance");
+            await Task.Delay(500);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "07_finance_dark.png"));
+
+            NavigateToTag("academics");
+            await Task.Delay(500);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "08_academics_dark.png"));
+
+            NavigateToTag("administration");
+            await Task.Delay(500);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "09_administration_dark.png"));
+
+            NavigateToTag("settings");
+            await Task.Delay(500);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "10_settings_dark.png"));
+        }
+        finally
+        {
+            Application.Current.Exit();
+        }
+    }
+
+    private async Task OpenQuickSearchForPreviewAsync(string query)
+    {
+        TitleBarSearchBox.Text = query;
+        OpenQuickSearch();
+        await ExecuteQuickSearchAsync(query, immediate: true);
+    }
+
+    private async Task SaveVisualSnapshotAsync(string filePath)
+    {
+        // RenderTargetBitmap does not composite Win32 MicaBackdrop pixels; apply a matching solid canvas only during capture.
+        var previousBg = RootLayout.Background;
+        RootLayout.Background = ThemeBrushHelper.GetBrush(RootLayout, "KoWindowBgBrush");
+        await Task.Delay(60);
+
+        var rtb = new RenderTargetBitmap();
+        await rtb.RenderAsync(RootLayout);
+        RootLayout.Background = previousBg;
+
+        var pixelBuffer = await rtb.GetPixelsAsync();
+        var bytes = pixelBuffer.ToArray();
+
+        var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(filePath)!);
+        var file = await folder.CreateFileAsync(Path.GetFileName(filePath), CreationCollisionOption.ReplaceExisting);
+        using var stream = await file.OpenAsync(FileAccessMode.ReadWrite);
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetPixelData(
+            BitmapPixelFormat.Bgra8,
+            BitmapAlphaMode.Premultiplied,
+            (uint)rtb.PixelWidth,
+            (uint)rtb.PixelHeight,
+            96,
+            96,
+            bytes);
+        await encoder.FlushAsync();
+    }
+
+    private static async Task SaveElementSnapshotAsync(UIElement element, string filePath)
+    {
+        var rtb = new RenderTargetBitmap();
+        await rtb.RenderAsync(element);
+        var pixelBuffer = await rtb.GetPixelsAsync();
+        var bytes = pixelBuffer.ToArray();
+
+        var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(filePath)!);
+        var file = await folder.CreateFileAsync(Path.GetFileName(filePath), CreationCollisionOption.ReplaceExisting);
+        using var stream = await file.OpenAsync(FileAccessMode.ReadWrite);
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetPixelData(
+            BitmapPixelFormat.Bgra8,
+            BitmapAlphaMode.Premultiplied,
+            (uint)rtb.PixelWidth,
+            (uint)rtb.PixelHeight,
+            96,
+            96,
+            bytes);
+        await encoder.FlushAsync();
+    }
+#endif
+
+    private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(RootLayout, key);
+
+    private void RootLayout_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        _themeService.UpdateTitleBarCaptionColors(sender.ActualTheme);
+        UpdateThemeToggleIcon();
+        RefreshGlobalContextChrome();
+        if (_isQuickSearchOpen)
+        {
+            RenderQuickSearchItems(TitleBarSearchBox.Text.Trim());
+        }
+    }
+
+    private void ThemeService_AppearanceChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(UpdateThemeToggleIcon);
+    }
+
+    private void Session_SessionChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(ApplyAuthVisibilityState);
+    }
+
+    private void Session_ContextChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RefreshGlobalContextChrome();
+            RebuildRoleAdaptiveNavigation(preserveSelection: true);
+        });
+    }
+
+    private void ApplyAuthVisibilityState()
+    {
+        var isAuth = _session.IsAuthenticated;
+
+        UnauthenticatedHost.Visibility = isAuth ? Visibility.Collapsed : Visibility.Visible;
+        SignInControl.Visibility = isAuth ? Visibility.Collapsed : Visibility.Visible;
+        NavView.Visibility = isAuth ? Visibility.Visible : Visibility.Collapsed;
+        TitleBarRightControls.Visibility = isAuth ? Visibility.Visible : Visibility.Collapsed;
+        TitleBarSearchBox.Visibility = isAuth ? Visibility.Visible : Visibility.Collapsed;
+        EnterpriseStatusBar.Visibility = isAuth ? Visibility.Visible : Visibility.Collapsed;
+        AppTitleBar.IsPaneToggleButtonVisible = isAuth;
+        AppTitleBar.IsBackButtonVisible = isAuth && NavFrame.CanGoBack;
+
+        if (isAuth)
+        {
+            AppTitleBar.Title = _session.Branding?.AppName ?? "KoAkademy";
+            RefreshGlobalContextChrome();
+            RebuildRoleAdaptiveNavigation(preserveSelection: false);
+            NavigateToTag("overview");
+        }
+        else
+        {
+            CloseQuickSearch(clearText: true);
+            AppTitleBar.Title = "KoAkademy";
+            ShellInfoBar.IsOpen = false;
+            NavFrame.BackStack.Clear();
+            NavFrame.Content = null;
+        }
+    }
+
+    private void RefreshGlobalContextChrome()
+    {
+        if (!_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        // Staff profile footer
+        var user = _session.User;
+        SidebarUserAvatar.DisplayName = user?.Name ?? "Admin";
+        SidebarUserName.Text = user?.Name ?? "Administrator";
+        SidebarUserRole.Text = user?.RoleLabel ?? "Administrator";
+
+        // Status bar connection & sync state
+        var (dotBrushKey, connLabel) = _session.ConnectionState switch
+        {
+            ConnectionState.Connected => ("KoSuccessBrush", $"Connected · {_session.ActiveServer?.Name ?? "Live"}"),
+            ConnectionState.DemoPreview => ("KoWarningBrush", "Offline Preview"),
+            ConnectionState.Offline => ("KoDangerBrush", "Offline"),
+            _ => ("TextFillColorSecondaryBrush", "Disconnected"),
+        };
+        StatusConnectionDot.Fill = BrushOf(dotBrushKey);
+        StatusConnectionText.Text = connLabel;
+        StatusContextText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
+        var syncTime = _session.LastSyncedAt?.LocalDateTime ?? DateTime.Now;
+        StatusSyncText.Text = $"Synced {syncTime:h:mm tt}";
+
+        var ctx = _session.Context;
+        if (ctx is null)
+        {
+            return;
+        }
+
+        var schoolShort = ctx.CurrentSchool?.Code ?? ctx.CurrentSchool?.Name ?? "Campus";
+        var semShort = ctx.Semester == 1 ? "1st Sem" : "2nd Sem";
+        ContextPillText.Text = $"{schoolShort} · {semShort} {ctx.SchoolYearStart}–{ctx.SchoolYearStart + 1}";
+
+        var isHistorical = ctx.IsHistoricalTerm;
+        ContextPillIcon.Glyph = isHistorical ? "\uE81C" : "\uE787";
+        ContextPillButton.Background = BrushOf(isHistorical ? "KoWarningSoftBrush" : "ControlFillColorDefaultBrush");
+        ContextPillButton.BorderBrush = BrushOf(isHistorical ? "KoWarningBrush" : "ControlStrokeColorDefaultBrush");
+
+        ContextSchoolComboBox.Items.Clear();
+        var schoolIndex = 0;
+        for (var i = 0; i < ctx.AccessibleSchools.Count; i++)
+        {
+            ContextSchoolComboBox.Items.Add(ctx.AccessibleSchools[i].DisplayLabel);
+            if (ctx.AccessibleSchools[i].Id == ctx.CurrentSchoolId)
+            {
+                schoolIndex = i;
+            }
+        }
+        ContextSchoolComboBox.Visibility = ctx.AccessibleSchools.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (ctx.AccessibleSchools.Count > 0)
+        {
+            ContextSchoolComboBox.SelectedIndex = schoolIndex;
+        }
+
+        TermYearComboBox.Items.Clear();
+        var yearIndex = 0;
+        for (var i = 0; i < ctx.AvailableSchoolYears.Count; i++)
+        {
+            TermYearComboBox.Items.Add(ctx.AvailableSchoolYears[i].Label);
+            if (ctx.AvailableSchoolYears[i].StartYear == ctx.SchoolYearStart)
+            {
+                yearIndex = i;
+            }
+        }
+        if (ctx.AvailableSchoolYears.Count > 0)
+        {
+            TermYearComboBox.SelectedIndex = yearIndex;
+        }
+
+        TermSemesterComboBox.Items.Clear();
+        var semIndex = 0;
+        for (var i = 0; i < ctx.AvailableSemesters.Count; i++)
+        {
+            TermSemesterComboBox.Items.Add(ctx.AvailableSemesters[i].Label);
+            if (ctx.AvailableSemesters[i].Value == ctx.Semester)
+            {
+                semIndex = i;
+            }
+        }
+        if (ctx.AvailableSemesters.Count > 0)
+        {
+            TermSemesterComboBox.SelectedIndex = semIndex;
+        }
+
+        ResetActiveTermButton.Visibility = isHistorical ? Visibility.Visible : Visibility.Collapsed;
+
+        if (isHistorical)
+        {
+            ShellInfoBar.Severity = InfoBarSeverity.Warning;
+            ShellInfoBar.Message = $"Viewing past term ({semShort} {ctx.SchoolYearString}). Switch back to the current term before making live changes.";
+            ShellInfoBar.IsOpen = true;
+        }
+        else if (_session.ConnectionState == ConnectionState.Offline)
+        {
+            ShellInfoBar.Severity = InfoBarSeverity.Error;
+            ShellInfoBar.Message = _session.StatusMessage;
+            ShellInfoBar.IsOpen = true;
+        }
+        else
+        {
+            ShellInfoBar.IsOpen = false;
+        }
+    }
+
+    private void RebuildRoleAdaptiveNavigation(bool preserveSelection)
+    {
+        var previousTag = preserveSelection && NavView.SelectedItem is NavigationViewItem selected
+            ? selected.Tag?.ToString()
+            : null;
+
+        _suppressNavSelection = true;
+        NavView.MenuItems.Clear();
+
+        var pendingEnrollments = _session.SidebarCounts?.Enrollments;
+
+        // OVERVIEW
+        NavView.MenuItems.Add(CreateNavHeader("OVERVIEW"));
+        NavView.MenuItems.Add(CreateNavItem("Command Center", "overview", "\uE80F"));
+
+        // OPERATIONS
+        var canAcademics = _session.CanAccessDomain("academics");
+        var canFinance = _session.CanAccessDomain("finance");
+        if (canAcademics || canFinance)
+        {
+            NavView.MenuItems.Add(CreateNavHeader("OPERATIONS"));
+
+            if (canAcademics)
+            {
+                var enrollmentsItem = CreateNavItem("Enrollments", "enrollments", "\uE7BE", pendingEnrollments);
+                enrollmentsItem.IsExpanded = true;
+                enrollmentsItem.MenuItems.Add(CreateNavItem("New Enrollment", "enrollments.create", "\uE710"));
+                enrollmentsItem.MenuItems.Add(CreateNavItem("Batch Cohort", "enrollments.batch", "\uE716"));
+                enrollmentsItem.MenuItems.Add(CreateNavItem("Seats & Waitlists", "enrollments.waitlists", "\uE81C"));
+                enrollmentsItem.MenuItems.Add(CreateNavItem("Term Window", "enrollments.period", "\uE787"));
+                NavView.MenuItems.Add(enrollmentsItem);
+            }
+
+            if (canFinance)
+            {
+                NavView.MenuItems.Add(CreateNavItem("Finance", "finance", "\uE8C7"));
+            }
+        }
+
+        // RECORDS
+        var canCampus = _session.CanAccessDomain("campus");
+        if (canAcademics || canCampus)
+        {
+            NavView.MenuItems.Add(CreateNavHeader("RECORDS"));
+
+            if (canAcademics)
+            {
+                NavView.MenuItems.Add(CreateNavItem("Students", "students", "\uE716"));
+            }
+
+            NavView.MenuItems.Add(CreateNavItem("Academics", "academics", "\uE82D"));
+        }
+
+        // SYSTEM
+        if (_session.CanAccessDomain("system"))
+        {
+            NavView.MenuItems.Add(CreateNavHeader("SYSTEM"));
+            NavView.MenuItems.Add(CreateNavItem("Administration", "administration", "\uE72E"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(previousTag))
+        {
+            SelectNavItemByTag(previousTag);
+        }
+
+        _suppressNavSelection = false;
+    }
+
+    private static NavigationViewItemHeader CreateNavHeader(string text)
+    {
+        return new NavigationViewItemHeader
+        {
+            Content = text,
+            FontSize = 10.5,
+            CharacterSpacing = 60,
+        };
+    }
+
+    private static NavigationViewItem CreateNavItem(string label, string tag, string glyph, int? badgeCount = null)
+    {
+        var item = new NavigationViewItem
+        {
+            Content = label,
+            Tag = tag,
+            Icon = new FontIcon { Glyph = glyph },
+        };
+
+        if (badgeCount is > 0)
+        {
+            item.InfoBadge = new InfoBadge { Value = badgeCount.Value };
+        }
+
+        return item;
+    }
+
+    public void NavigateToTag(string tag)
+    {
+        CloseQuickSearch(clearText: false);
+
+        if (tag == "settings")
+        {
+            _suppressNavSelection = true;
+            NavView.SelectedItem = NavView.SettingsItem;
+            _suppressNavSelection = false;
+            NavFrame.Navigate(typeof(SettingsPage));
+            AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
+            return;
+        }
+
+        SelectNavItemByTag(tag);
+
+        var pageType = tag.ToLowerInvariant() switch
+        {
+            "overview" => typeof(AdminOverviewPage),
+            "enrollments" => typeof(EnrollmentsPage),
+            "enrollments.create" => typeof(EnrollmentCreatePage),
+            "enrollments.batch" => typeof(EnrollmentBatchPage),
+            "enrollments.waitlists" => typeof(EnrollmentWaitlistsPage),
+            "enrollments.period" => typeof(EnrollmentPeriodPage),
+            "students" => typeof(StudentsPage),
+            "finance" => typeof(FinancePage),
+            "academics" => typeof(AcademicsPage),
+            "administration" => typeof(AdministrationPage),
+            _ => typeof(AdminOverviewPage),
+        };
+
+        NavFrame.Navigate(pageType);
+        AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
+    }
+
+    private void NavFrame_Navigated(object sender, Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        AppTitleBar.IsBackButtonVisible = _session.IsAuthenticated && NavFrame.CanGoBack;
+
+        var matchedTag = e.SourcePageType switch
+        {
+            var t when t == typeof(AdminOverviewPage) => "overview",
+            var t when t == typeof(EnrollmentsPage) || t == typeof(EnrollmentDetailPage) => "enrollments",
+            var t when t == typeof(EnrollmentCreatePage) => "enrollments.create",
+            var t when t == typeof(EnrollmentBatchPage) => "enrollments.batch",
+            var t when t == typeof(EnrollmentWaitlistsPage) => "enrollments.waitlists",
+            var t when t == typeof(EnrollmentPeriodPage) => "enrollments.period",
+            var t when t == typeof(StudentsPage) => "students",
+            var t when t == typeof(FinancePage) => "finance",
+            var t when t == typeof(AcademicsPage) => "academics",
+            var t when t == typeof(AdministrationPage) => "administration",
+            _ => null,
+        };
+
+        if (matchedTag is not null)
+        {
+            SelectNavItemByTag(matchedTag);
+        }
+    }
+
+    private void SelectNavItemByTag(string tag)
+    {
+        foreach (var obj in NavView.MenuItems)
+        {
+            if (obj is not NavigationViewItem item)
+            {
+                continue;
+            }
+
+            if (string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+            {
+                _suppressNavSelection = true;
+                NavView.SelectedItem = item;
+                _suppressNavSelection = false;
+                return;
+            }
+
+            foreach (var childObj in item.MenuItems)
+            {
+                if (childObj is NavigationViewItem child
+                    && string.Equals(child.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+                {
+                    _suppressNavSelection = true;
+                    item.IsExpanded = true;
+                    NavView.SelectedItem = child;
+                    _suppressNavSelection = false;
+                    return;
+                }
+            }
+        }
+    }
+
+    private void NavView_PaneOpening(NavigationView sender, object args)
+    {
+        SidebarUserTextStack.Visibility = Visibility.Visible;
+    }
+
+    private void NavView_PaneClosing(NavigationView sender, NavigationViewPaneClosingEventArgs args)
+    {
+        SidebarUserTextStack.Visibility = Visibility.Collapsed;
+    }
+
+    private void UpdateThemeToggleIcon()
+    {
+        var isDark = RootLayout.ActualTheme == ElementTheme.Dark;
+        ThemeToggleGlyph.Glyph = isDark ? "\uE706" : "\uE708";
+    }
+
+    private void TitleBar_PaneToggleRequested(TitleBar sender, object args)
+    {
+        NavView.IsPaneOpen = !NavView.IsPaneOpen;
+    }
+
+    private void TitleBar_BackRequested(TitleBar sender, object args)
+    {
+        if (NavFrame.CanGoBack)
+        {
+            NavFrame.GoBack();
+            AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
+        }
+    }
+
+    private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (_suppressNavSelection)
+        {
+            return;
+        }
+
+        if (args.IsSettingsSelected)
+        {
+            CloseQuickSearch(clearText: false);
+            NavFrame.Navigate(typeof(SettingsPage));
+            AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
+            return;
+        }
+
+        if (args.SelectedItem is NavigationViewItem item && item.Tag is string tag)
+        {
+            NavigateToTag(tag);
+        }
+    }
+
+    private async void ApplyContextButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ctx = _session.Context;
+        if (ctx is null)
+        {
+            return;
+        }
+
+        int? selectedSchool = ContextSchoolComboBox.SelectedIndex >= 0 && ContextSchoolComboBox.SelectedIndex < ctx.AccessibleSchools.Count
+            ? ctx.AccessibleSchools[ContextSchoolComboBox.SelectedIndex].Id
+            : null;
+
+        int? selectedYear = TermYearComboBox.SelectedIndex >= 0 && TermYearComboBox.SelectedIndex < ctx.AvailableSchoolYears.Count
+            ? ctx.AvailableSchoolYears[TermYearComboBox.SelectedIndex].StartYear
+            : null;
+
+        int? selectedSem = TermSemesterComboBox.SelectedIndex >= 0 && TermSemesterComboBox.SelectedIndex < ctx.AvailableSemesters.Count
+            ? ctx.AvailableSemesters[TermSemesterComboBox.SelectedIndex].Value
+            : null;
+
+        ContextFlyout.Hide();
+        await _authService.SwitchContextAsync(selectedSchool, selectedSem, selectedYear);
+    }
+
+    private async void ResetActiveTermButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ctx = _session.Context;
+        if (ctx is null)
+        {
+            return;
+        }
+
+        ContextFlyout.Hide();
+        await _authService.SwitchContextAsync(
+            semester: ctx.InstitutionSemester,
+            schoolYearStart: ctx.InstitutionSchoolYearStart);
+    }
+
+    private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        _themeService.ToggleLightDark();
+    }
+
+    private void CommandPaletteAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        OpenQuickSearch();
+        TitleBarSearchBox.Focus(FocusState.Programmatic);
+    }
+
+    private async void RefreshAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        await _authService.RefreshBootstrapAsync();
+        StatusSyncText.Text = $"Synced {DateTime.Now:h:mm tt}";
+    }
+
+    // ── Non-Blocking TitleBar Quick Search ──────────────────────────────────
+
+    private List<(string Kind, string Glyph, string Title, string Subtitle, Action Execute)> BuildStaticCommands() =>
+    [
+        ("Page", "\uE80F", "Command Center", "Executive overview & priority queue", () => NavigateToTag("overview")),
+        ("Page", "\uE7BE", "Enrollments Pipeline", "Review, verify, and advance enrollments", () => NavigateToTag("enrollments")),
+        ("Page", "\uE710", "New Term Enrollment", "Open enterprise 3-step intake workbench", () => NavigateToTag("enrollments.create")),
+        ("Page", "\uE716", "Batch Cohort Enrollment", "Enroll eligible cohorts into block sections", () => NavigateToTag("enrollments.batch")),
+        ("Page", "\uE81C", "Seats & Waitlists", "Assign open sections and manage waitlists", () => NavigateToTag("enrollments.waitlists")),
+        ("Page", "\uE787", "Term Window & Policy", "Registration dates, late fees, and add/drop rules", () => NavigateToTag("enrollments.period")),
+        ("Page", "\uE716", "Students Directory", "Student profiles, clearances, and holds", () => NavigateToTag("students")),
+        ("Page", "\uE8C7", "Finance & Cashier", "Tuition requests and collection ledger", () => NavigateToTag("finance")),
+        ("Page", "\uE82D", "Academics", "Classes, capacity, and teaching faculty", () => NavigateToTag("academics")),
+        ("Page", "\uE72E", "Administration", "Staff accounts, 2FA, and active sessions", () => NavigateToTag("administration")),
+        ("Page", "\uE713", "Settings", "Theme, security, and server session", () => NavigateToTag("settings")),
+        ("Action", "\uE708", "Toggle Light / Dark", "Switch appearance immediately", () => _themeService.ToggleLightDark()),
+    ];
+
+    private void OpenQuickSearch()
+    {
+        if (!_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        _isQuickSearchOpen = true;
+        QuickSearchDismissLayer.Visibility = Visibility.Visible;
+        QuickSearchDropdownPanel.Visibility = Visibility.Visible;
+
+        var query = TitleBarSearchBox.Text.Trim();
+        if (query.Length < 2)
+        {
+            _quickSearchItems = FilterStaticCommands(query);
+            RenderQuickSearchItems(query);
+        }
+    }
+
+    private void CloseQuickSearch(bool clearText)
+    {
+        _quickSearchCts?.Cancel();
+        _isQuickSearchOpen = false;
+        QuickSearchProgressBar.Visibility = Visibility.Collapsed;
+        QuickSearchListView.Opacity = 1.0;
+        QuickSearchDismissLayer.Visibility = Visibility.Collapsed;
+        QuickSearchDropdownPanel.Visibility = Visibility.Collapsed;
+        if (clearText)
+        {
+            TitleBarSearchBox.Text = string.Empty;
+        }
+    }
+
+    private List<(string Kind, string Glyph, string Title, string Subtitle, Action Execute)> FilterStaticCommands(string query)
+    {
+        var all = BuildStaticCommands();
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return all;
+        }
+
+        return all.Where(c =>
+            c.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || c.Subtitle.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private void TitleBarSearchBox_GotFocus(object sender, RoutedEventArgs e)
+    {
+        OpenQuickSearch();
+    }
+
+    private async void TitleBarSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (!_session.IsAuthenticated || args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+        {
+            return;
+        }
+
+        if (!_isQuickSearchOpen)
+        {
+            OpenQuickSearch();
+        }
+
+        await ExecuteQuickSearchAsync(sender.Text.Trim(), immediate: false);
+    }
+
+    private async Task ExecuteQuickSearchAsync(string query, bool immediate)
+    {
+        _quickSearchCts?.Cancel();
+        _quickSearchCts = new CancellationTokenSource();
+        var ct = _quickSearchCts.Token;
+
+        var localMatches = FilterStaticCommands(query);
+        if (query.Length < 2)
+        {
+            QuickSearchProgressBar.Visibility = Visibility.Collapsed;
+            _quickSearchItems = localMatches;
+            RenderQuickSearchItems(query);
+            QuickSearchListView.Opacity = 1.0;
+            return;
+        }
+
+        QuickSearchProgressBar.Visibility = Visibility.Visible;
+        QuickSearchListView.Opacity = 0.62;
+
+        try
+        {
+            if (!immediate)
+            {
+                await Task.Delay(200, ct);
+            }
+
+            var enrollmentsTask = _enrollmentService.GetWorkspaceAsync(query: query, ct: ct);
+            var studentsTask = _workspaceService.GetStudentsAsync(query, ct);
+            var classesTask = _workspaceService.GetClassesAsync(query, ct);
+            await Task.WhenAll(enrollmentsTask, studentsTask, classesTask);
+
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var combined = new List<(string Kind, string Glyph, string Title, string Subtitle, Action Execute)>();
+
+            if (enrollmentsTask.Result.IsSuccess && enrollmentsTask.Result.Data?.Data is { Count: > 0 } enrRows)
+            {
+                var queueIds = enrRows.Select(e => e.Id).ToList();
+                foreach (var enr in enrRows.Take(4))
+                {
+                    var capturedId = enr.Id;
+                    combined.Add((
+                        "Enrollment",
+                        "\uE7BE",
+                        enr.StudentName,
+                        $"{enr.StudentId} · {enr.Program} Yr {enr.YearLevel} · {enr.Status}",
+                        () => NavFrame.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(capturedId, queueIds))));
+                }
+            }
+
+            if (studentsTask.Result.IsSuccess && studentsTask.Result.Data is not null)
+            {
+                foreach (var s in studentsTask.Result.Data.Take(4))
+                {
+                    combined.Add(("Student", "\uE77B", s.FullName, s.Subtitle, () => NavigateToTag("students")));
+                }
+            }
+
+            if (classesTask.Result.IsSuccess && classesTask.Result.Data is not null)
+            {
+                foreach (var c in classesTask.Result.Data.Take(3))
+                {
+                    combined.Add(("Class", "\uE82D", $"{c.SubjectCode} · {c.SubjectTitle}", c.Subtitle, () => NavigateToTag("academics")));
+                }
+            }
+
+            combined.AddRange(localMatches);
+            _quickSearchItems = combined;
+            RenderQuickSearchItems(query);
+            QuickSearchProgressBar.Visibility = Visibility.Collapsed;
+            QuickSearchListView.Opacity = 1.0;
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private void RenderQuickSearchItems(string query)
+    {
+        QuickSearchListView.Items.Clear();
+
+        QuickSearchCountText.Text = string.IsNullOrWhiteSpace(query)
+            ? $"{_quickSearchItems.Count} shortcuts"
+            : $"{_quickSearchItems.Count} {(_quickSearchItems.Count == 1 ? "result" : "results")}";
+
+        if (_quickSearchItems.Count == 0)
+        {
+            QuickSearchListView.Items.Add(new TextBlock
+            {
+                Text = $"No matches found for \"{query}\".",
+                Margin = new Thickness(10, 14, 10, 14),
+                FontSize = 12.5,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            });
+            return;
+        }
+
+        for (var i = 0; i < _quickSearchItems.Count; i++)
+        {
+            var item = _quickSearchItems[i];
+            var (softBg, fgKey) = item.Kind switch
+            {
+                "Student" => ("KoInfoSoftBrush", "KoInfoBrush"),
+                "Enrollment" => ("KoWarningSoftBrush", "KoWarningBrush"),
+                "Class" => ("KoSuccessSoftBrush", "KoSuccessBrush"),
+                _ => ("KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"),
+            };
+
+            var row = new Grid
+            {
+                ColumnSpacing = 10,
+                Padding = new Thickness(2, 5, 4, 5),
+                Tag = i,
+            };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var tile = EnterpriseVisualHelper.CreateCategoryTile(RootLayout, item.Glyph, softBg, fgKey, size: 30);
+
+            var textStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+            textStack.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(RootLayout, item.Title, query, fontSize: 13, baseWeight: FontWeights.SemiBold));
+            textStack.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(RootLayout, item.Subtitle, query, fontSize: 11.5, baseWeight: FontWeights.Normal, defaultFgKey: "TextFillColorSecondaryBrush"));
+
+            var kindBadge = new Border
+            {
+                Padding = new Thickness(7, 2, 7, 2),
+                CornerRadius = new CornerRadius(4),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = BrushOf(softBg),
+                Child = new TextBlock
+                {
+                    Text = item.Kind,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushOf(fgKey),
+                },
+            };
+
+            Grid.SetColumn(tile, 0);
+            Grid.SetColumn(textStack, 1);
+            Grid.SetColumn(kindBadge, 2);
+            row.Children.Add(tile);
+            row.Children.Add(textStack);
+            row.Children.Add(kindBadge);
+
+            QuickSearchListView.Items.Add(row);
+        }
+
+        if (_quickSearchItems.Count > 0)
+        {
+            QuickSearchListView.SelectedIndex = 0;
+        }
+    }
+
+    private void TitleBarSearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        if (!_isQuickSearchOpen || _quickSearchItems.Count == 0)
+        {
+            return;
+        }
+
+        var idx = QuickSearchListView.SelectedIndex >= 0 && QuickSearchListView.SelectedIndex < _quickSearchItems.Count
+            ? QuickSearchListView.SelectedIndex
+            : 0;
+
+        var action = _quickSearchItems[idx].Execute;
+        CloseQuickSearch(clearText: true);
+        action();
+    }
+
+    private void TitleBarSearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (!_isQuickSearchOpen)
+        {
+            return;
+        }
+
+        if (e.Key == VirtualKey.Escape)
+        {
+            CloseQuickSearch(clearText: false);
+            e.Handled = true;
+        }
+        else if (e.Key == VirtualKey.Down && _quickSearchItems.Count > 0)
+        {
+            var next = Math.Min(_quickSearchItems.Count - 1, QuickSearchListView.SelectedIndex + 1);
+            QuickSearchListView.SelectedIndex = next;
+            QuickSearchListView.ScrollIntoView(QuickSearchListView.Items[next]);
+            e.Handled = true;
+        }
+        else if (e.Key == VirtualKey.Up && _quickSearchItems.Count > 0)
+        {
+            var prev = Math.Max(0, QuickSearchListView.SelectedIndex - 1);
+            QuickSearchListView.SelectedIndex = prev;
+            QuickSearchListView.ScrollIntoView(QuickSearchListView.Items[prev]);
+            e.Handled = true;
+        }
+    }
+
+    private void QuickSearchListView_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is FrameworkElement fe && fe.Tag is int idx && idx >= 0 && idx < _quickSearchItems.Count)
+        {
+            var action = _quickSearchItems[idx].Execute;
+            CloseQuickSearch(clearText: true);
+            action();
+        }
+    }
+
+    private void QuickSearchDismissLayer_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        CloseQuickSearch(clearText: false);
+    }
+}

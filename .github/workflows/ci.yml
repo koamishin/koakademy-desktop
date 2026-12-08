@@ -1,0 +1,120 @@
+name: CI — Build & Verify
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-package:
+    name: Build & Verify MSIX (win-x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Verify toolchain
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet --version
+
+      - name: Restore dependencies
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet restore KoAkademyDesktop.csproj -r win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Release (x64)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet build KoAkademyDesktop.csproj -c Release -p:Platform=x64 --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Locate WinApp CLI
+        id: winapp
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $winapp = Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windows.sdk.buildtools.winapp\*\tools\win-x64\winapp.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+
+          if (-not $winapp) {
+            $cmd = Get-Command winapp -ErrorAction SilentlyContinue
+            if ($cmd) { $winapp = $cmd.Source }
+          }
+
+          if (-not $winapp) {
+            throw "WinApp CLI (winapp.exe) was not found in the NuGet cache or PATH."
+          }
+
+          Write-Host "Using WinApp CLI: $winapp"
+          "path=$winapp" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Verify signed MSIX packaging
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $winapp = "${{ steps.winapp.outputs.path }}"
+          $tempDir = Join-Path $env:RUNNER_TEMP "ci-msix-verify"
+          New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+
+          $pfxPath = Join-Path $tempDir "ci-ephemeral.pfx"
+          $msixPath = Join-Path $tempDir "KoAkademyDesktop-ci-win-x64.msix"
+          $certPassword = "CiVerify-$([guid]::NewGuid().ToString('N'))"
+
+          & $winapp cert generate `
+            --manifest Package.appxmanifest `
+            --output "$pfxPath" `
+            --password "$certPassword" `
+            --if-exists Overwrite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          & $winapp package .\KoAkademyDesktop.csproj `
+            -c Release `
+            --arch x64 `
+            --self-contained `
+            --cert "$pfxPath" `
+            --cert-password "$certPassword" `
+            --output "$msixPath"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if (-not (Test-Path $msixPath)) {
+            throw "Expected MSIX package was not created at $msixPath."
+          }
+
+          $sizeMb = [math]::Round((Get-Item $msixPath).Length / 1MB, 2)
+          Write-Host "Packaged MSIX size: $sizeMb MB"
+
+          $sig = Get-AuthenticodeSignature -FilePath $msixPath
+          if ($null -eq $sig.SignerCertificate -or $sig.Status -in @('NotSigned', 'HashMismatch', 'NotSupportedFileFormat')) {
+            throw "MSIX signature verification failed: Status=$($sig.Status), Message=$($sig.StatusMessage)"
+          }
+
+          Write-Host "Verified MSIX signer: $($sig.SignerCertificate.Subject) (Thumbprint: $($sig.SignerCertificate.Thumbprint))"
+
+      - name: Clean up ephemeral CI signing files
+        if: always()
+        run: |
+          $tempDir = Join-Path $env:RUNNER_TEMP "ci-msix-verify"
+          if (Test-Path $tempDir) {
+            Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+          }

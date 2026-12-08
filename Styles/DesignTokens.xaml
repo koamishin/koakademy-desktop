@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <!-- Brand Accent (KoAkademy Warm Amber + Crisp Charcoal) -->
+            <SolidColorBrush x:Key="KoBrandAccentBrush" Color="#D97706" />
+            <SolidColorBrush x:Key="KoBrandAccentHoverBrush" Color="#B45309" />
+            <SolidColorBrush x:Key="KoBrandAccentSoftBrush" Color="#18D97706" />
+            <SolidColorBrush x:Key="KoBrandAccentTextBrush" Color="#B45309" />
+            <SolidColorBrush x:Key="KoPrimaryButtonBgBrush" Color="#18181B" />
+            <SolidColorBrush x:Key="KoPrimaryButtonFgBrush" Color="#FFFFFF" />
+
+            <!-- Fallback canvas & Fluent 2 layered surfaces -->
+            <SolidColorBrush x:Key="KoWindowBgBrush" Color="#F3F3F3" />
+            <SolidColorBrush x:Key="KoHeaderSurfaceBrush" Color="#F9F9F9" />
+            <SolidColorBrush x:Key="KoToolbarSurfaceBrush" Color="#F5F5F5" />
+            <SolidColorBrush x:Key="KoWorkspaceSurfaceBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="KoStatusBarBgBrush" Color="#EAEAEA" />
+            <SolidColorBrush x:Key="KoSurfaceCardBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="KoSurfaceSubtleBrush" Color="#08000000" />
+            <SolidColorBrush x:Key="KoHairlineBorderBrush" Color="#14000000" />
+            <SolidColorBrush x:Key="KoDrawerBackgroundBrush" Color="#F9F9F9" />
+
+            <!-- Semantic Status Tokens -->
+            <SolidColorBrush x:Key="KoSuccessBrush" Color="#047857" />
+            <SolidColorBrush x:Key="KoSuccessSoftBrush" Color="#1610B981" />
+            <SolidColorBrush x:Key="KoWarningBrush" Color="#B45309" />
+            <SolidColorBrush x:Key="KoWarningSoftBrush" Color="#1EF59E0B" />
+            <SolidColorBrush x:Key="KoInfoBrush" Color="#1D4ED8" />
+            <SolidColorBrush x:Key="KoInfoSoftBrush" Color="#163B82F6" />
+            <SolidColorBrush x:Key="KoDangerBrush" Color="#BE123C" />
+            <SolidColorBrush x:Key="KoDangerSoftBrush" Color="#16E11D48" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Dark">
+            <!-- Brand Accent -->
+            <SolidColorBrush x:Key="KoBrandAccentBrush" Color="#F59E0B" />
+            <SolidColorBrush x:Key="KoBrandAccentHoverBrush" Color="#D97706" />
+            <SolidColorBrush x:Key="KoBrandAccentSoftBrush" Color="#22F59E0B" />
+            <SolidColorBrush x:Key="KoBrandAccentTextBrush" Color="#FBBF24" />
+            <SolidColorBrush x:Key="KoPrimaryButtonBgBrush" Color="#F59E0B" />
+            <SolidColorBrush x:Key="KoPrimaryButtonFgBrush" Color="#18181B" />
+
+            <!-- Fallback canvas & Fluent 2 layered surfaces -->
+            <SolidColorBrush x:Key="KoWindowBgBrush" Color="#202020" />
+            <SolidColorBrush x:Key="KoHeaderSurfaceBrush" Color="#232323" />
+            <SolidColorBrush x:Key="KoToolbarSurfaceBrush" Color="#262626" />
+            <SolidColorBrush x:Key="KoWorkspaceSurfaceBrush" Color="#202020" />
+            <SolidColorBrush x:Key="KoStatusBarBgBrush" Color="#1A1A1A" />
+            <SolidColorBrush x:Key="KoSurfaceCardBrush" Color="#2B2B2B" />
+            <SolidColorBrush x:Key="KoSurfaceSubtleBrush" Color="#0EFFFFFF" />
+            <SolidColorBrush x:Key="KoHairlineBorderBrush" Color="#16FFFFFF" />
+            <SolidColorBrush x:Key="KoDrawerBackgroundBrush" Color="#262626" />
+
+            <!-- Semantic Status Tokens -->
+            <SolidColorBrush x:Key="KoSuccessBrush" Color="#34D399" />
+            <SolidColorBrush x:Key="KoSuccessSoftBrush" Color="#2010B981" />
+            <SolidColorBrush x:Key="KoWarningBrush" Color="#FBBF24" />
+            <SolidColorBrush x:Key="KoWarningSoftBrush" Color="#22F59E0B" />
+            <SolidColorBrush x:Key="KoInfoBrush" Color="#60A5FA" />
+            <SolidColorBrush x:Key="KoInfoSoftBrush" Color="#203B82F6" />
+            <SolidColorBrush x:Key="KoDangerBrush" Color="#FB7185" />
+            <SolidColorBrush x:Key="KoDangerSoftBrush" Color="#20E11D48" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <!-- Fluent Design 2 Density & Radii -->
+    <Thickness x:Key="KoPagePadding">28,20,28,24</Thickness>
+    <Thickness x:Key="KoCardPadding">18,16,18,16</Thickness>
+    <x:Double x:Key="KoSectionSpacing">16</x:Double>
+    <x:Double x:Key="KoRowHeight">56</x:Double>
+    <CornerRadius x:Key="KoCardCornerRadius">8</CornerRadius>
+    <CornerRadius x:Key="KoPillCornerRadius">4</CornerRadius>
+
+    <!-- Typography Styles (WinUI 3 Type Ramp) -->
+    <Style x:Key="KoPageTitleStyle" BasedOn="{StaticResource TitleTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style x:Key="KoSectionHeaderStyle" BasedOn="{StaticResource SubtitleTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style x:Key="KoCaptionMutedStyle" BasedOn="{StaticResource CaptionTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+
+    <Style x:Key="KoEyebrowStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="CharacterSpacing" Value="60" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+
+    <Style x:Key="KoTableHeaderTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Clean Tabular Display Figures -->
+    <Style x:Key="KoKpiValueStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Segoe UI Variable Display" />
+        <Setter Property="FontSize" Value="28" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+    </Style>
+
+    <Style x:Key="KoMonoTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+    </Style>
+
+    <!-- Primary Branded Action Button Style (Fluent 2 Control Radius) -->
+    <Style x:Key="KoPrimaryButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource KoPrimaryButtonBgBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource KoPrimaryButtonFgBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Padding" Value="14,6,14,6" />
+    </Style>
+
+    <!-- Reusable Fluent 2 Card Container Style -->
+    <Style x:Key="KoCardBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource KoCardCornerRadius}" />
+        <Setter Property="Padding" Value="{StaticResource KoCardPadding}" />
+    </Style>
+
+    <!-- Crisp Fluent 2 Status Tag Style (4px radius, never stretched oval) -->
+    <Style x:Key="KoPillBadgeStyle" TargetType="Border">
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="8,2,8,3" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+
+    <!-- Edge-to-Edge Architectural Hairline Chrome Styles -->
+    <Style x:Key="KoCommandHeaderBarStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource KoHeaderSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource KoHairlineBorderBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="Padding" Value="24,11,24,11" />
+    </Style>
+
+    <Style x:Key="KoToolbarStripStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource KoToolbarSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource KoHairlineBorderBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="Padding" Value="24,5,24,5" />
+    </Style>
+
+    <Style x:Key="KoTableColumnHeaderBarStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource KoSurfaceSubtleBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource KoHairlineBorderBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="Padding" Value="24,8,24,8" />
+    </Style>
+</ResourceDictionary>

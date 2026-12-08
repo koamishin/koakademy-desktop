@@ -1,0 +1,440 @@
+name: Release KoAkademy Desktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to publish (e.g. v0.1.0). Defaults to the current tag or v0.1.0.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build, Sign & Publish MSIX (win-x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 11 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Resolve release version metadata
+        id: version
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $tag = $env:INPUT_RELEASE_TAG
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            if ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME.StartsWith('v')) {
+              $tag = $env:REF_NAME
+            } else {
+              $tag = 'v0.1.0'
+            }
+          }
+          $tag = $tag.Trim()
+          if (-not $tag.StartsWith('v')) {
+            $tag = "v$tag"
+          }
+
+          $semVer = $tag.TrimStart('v')
+          $corePart = $semVer.Split('-')[0].Split('+')[0]
+          $parts = $corePart.Split('.')
+          if ($parts.Length -lt 3) {
+            throw "Release tag '$tag' must follow semantic versioning (e.g. v0.1.0)."
+          }
+
+          $major = [int]$parts[0]
+          $minor = [int]$parts[1]
+          $patch = [int]$parts[2]
+          $msixVersion = "$major.$minor.$patch.0"
+          $isPrerelease = if ($semVer.Contains('-')) { 'true' } else { 'false' }
+
+          Write-Host "Release Tag   : $tag"
+          Write-Host "SemVer        : $semVer"
+          Write-Host "MSIX Version  : $msixVersion"
+          Write-Host "Prerelease    : $isPrerelease"
+
+          "release_tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "semver=$semVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "msix_version=$msixVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "is_prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Restore dependencies
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet restore KoAkademyDesktop.csproj -r win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Locate WinApp CLI
+        id: winapp
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $winapp = Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windows.sdk.buildtools.winapp\*\tools\win-x64\winapp.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+
+          if (-not $winapp) {
+            $cmd = Get-Command winapp -ErrorAction SilentlyContinue
+            if ($cmd) { $winapp = $cmd.Source }
+          }
+
+          if (-not $winapp) {
+            Write-Host "WinApp CLI not found in NuGet cache; installing via winget..."
+            winget install Microsoft.winappcli --source winget --accept-package-agreements --accept-source-agreements --silent
+            $cmd = Get-Command winapp -ErrorAction SilentlyContinue
+            if ($cmd) { $winapp = $cmd.Source }
+          }
+
+          if (-not $winapp) {
+            throw "Unable to locate winapp.exe."
+          }
+
+          Write-Host "Using WinApp CLI: $winapp"
+          "path=$winapp" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Prepare signing certificate and stamp manifests
+        id: cert
+        env:
+          WINDOWS_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_SIGNING_CERT_BASE64 }}
+          WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+          MSIX_VERSION: ${{ steps.version.outputs.msix_version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $winapp = "${{ steps.winapp.outputs.path }}"
+          $distDir = Join-Path $PWD "dist"
+          New-Item -ItemType Directory -Path $distDir -Force | Out-Null
+
+          $pfxPath = Join-Path $env:RUNNER_TEMP "koakademy-signing.pfx"
+          $passFile = Join-Path $env:RUNNER_TEMP "koakademy-signing.pass"
+          $cerPath = Join-Path $distDir "Koamishin-KoAkademyDesktop.cer"
+
+          $hasSecretCert = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_BASE64)
+          $certPassword = $env:WINDOWS_SIGNING_CERT_PASSWORD
+          $certSource = "persistent-secret"
+
+          if ($hasSecretCert) {
+            if ([string]::IsNullOrWhiteSpace($certPassword)) {
+              throw "WINDOWS_SIGNING_CERT_BASE64 is configured, but WINDOWS_SIGNING_CERT_PASSWORD is empty."
+            }
+
+            $pfxBytes = [System.Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT_BASE64.Trim())
+            [System.IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
+
+            $certObj = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2(
+              $pfxPath,
+              $certPassword,
+              [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::Exportable
+            )
+            try {
+              $publisher = $certObj.Subject
+              $thumbprint = $certObj.Thumbprint
+              $notAfter = $certObj.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd")
+              $cerBytes = $certObj.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert)
+              [System.IO.File]::WriteAllBytes($cerPath, $cerBytes)
+            } finally {
+              $certObj.Dispose()
+            }
+          } else {
+            Write-Warning "WINDOWS_SIGNING_CERT_BASE64 is not configured; generating an ephemeral self-signed certificate. Configure repository secrets for seamless MSIX auto-upgrades."
+            $certSource = "ephemeral-self-signed"
+            $certPassword = "Ephemeral-$([guid]::NewGuid().ToString('N'))"
+            Write-Host "::add-mask::$certPassword"
+            [System.IO.File]::WriteAllText($passFile, $certPassword, (New-Object System.Text.UTF8Encoding($false)))
+
+            & $winapp cert generate `
+              --manifest Package.appxmanifest `
+              --output "$pfxPath" `
+              --password "$certPassword" `
+              --valid-days 3650 `
+              --export-cer `
+              --if-exists Overwrite
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            $generatedCer = [System.IO.Path]::ChangeExtension($pfxPath, ".cer")
+            Copy-Item -Path $generatedCer -Destination $cerPath -Force
+
+            $certObj = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($cerPath)
+            try {
+              $publisher = $certObj.Subject
+              $thumbprint = $certObj.Thumbprint
+              $notAfter = $certObj.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd")
+            } finally {
+              $certObj.Dispose()
+            }
+          }
+
+          # Stamp Package.appxmanifest Version and align Publisher with signing certificate
+          [xml]$manifest = Get-Content -Path "Package.appxmanifest" -Raw -Encoding utf8
+          $manifest.Package.Identity.SetAttribute("Version", $env:MSIX_VERSION)
+          $manifest.Package.Identity.SetAttribute("Publisher", $publisher)
+          $manifest.Save((Resolve-Path "Package.appxmanifest").Path)
+
+          # Stamp Win32 app.manifest assemblyIdentity version
+          [xml]$appManifest = Get-Content -Path "app.manifest" -Raw -Encoding utf8
+          $appManifest.assembly.assemblyIdentity.SetAttribute("version", $env:MSIX_VERSION)
+          $appManifest.Save((Resolve-Path "app.manifest").Path)
+
+          Write-Host "Certificate Source : $certSource"
+          Write-Host "Publisher          : $publisher"
+          Write-Host "Thumbprint         : $thumbprint"
+          Write-Host "Valid Until (UTC)  : $notAfter"
+
+          "pfx_path=$pfxPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "cer_path=$cerPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "publisher=$publisher" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "thumbprint=$thumbprint" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "cert_source=$certSource" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Build, package, and sign self-contained MSIX (x64)
+        id: package
+        env:
+          SEMVER: ${{ steps.version.outputs.semver }}
+          MSIX_VERSION: ${{ steps.version.outputs.msix_version }}
+          PFX_PATH: ${{ steps.cert.outputs.pfx_path }}
+          CERT_SOURCE: ${{ steps.cert.outputs.cert_source }}
+          WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+          TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGNING_TIMESTAMP_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $winapp = "${{ steps.winapp.outputs.path }}"
+          $distDir = Join-Path $PWD "dist"
+          $msixFileName = "KoAkademyDesktop-$($env:SEMVER)-win-x64.msix"
+          $msixPath = Join-Path $distDir $msixFileName
+
+          if ($env:CERT_SOURCE -eq "persistent-secret") {
+            $certPassword = $env:WINDOWS_SIGNING_CERT_PASSWORD
+          } else {
+            $passFile = Join-Path $env:RUNNER_TEMP "koakademy-signing.pass"
+            $certPassword = [System.IO.File]::ReadAllText($passFile).Trim()
+          }
+
+          & $winapp package .\KoAkademyDesktop.csproj `
+            -c Release `
+            --arch x64 `
+            --self-contained `
+            -p "Version=$($env:SEMVER)" `
+            -p "AssemblyVersion=$($env:MSIX_VERSION)" `
+            -p "FileVersion=$($env:MSIX_VERSION)" `
+            -p "InformationalVersion=$($env:SEMVER)" `
+            --cert "$($env:PFX_PATH)" `
+            --cert-password "$certPassword" `
+            --output "$msixPath"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if (-not (Test-Path $msixPath)) {
+            throw "Expected MSIX file not found at $msixPath"
+          }
+
+          # Best-effort RFC 3161 timestamp signing so signatures stay valid after certificate expiration
+          $tsUrl = if ([string]::IsNullOrWhiteSpace($env:TIMESTAMP_URL)) { "http://timestamp.digicert.com" } else { $env:TIMESTAMP_URL.Trim() }
+          Write-Host "Applying RFC 3161 timestamp via $tsUrl..."
+          & $winapp sign "$msixPath" "$($env:PFX_PATH)" --password "$certPassword" --timestamp "$tsUrl"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Timestamp server ($tsUrl) returned exit code $LASTEXITCODE. Re-verifying existing Authenticode signature..."
+          }
+
+          $sig = Get-AuthenticodeSignature -FilePath $msixPath
+          if ($null -eq $sig.SignerCertificate -or $sig.Status -in @('NotSigned', 'HashMismatch', 'NotSupportedFileFormat')) {
+            throw "Authenticode signature verification failed for $msixPath (Status=$($sig.Status), Message=$($sig.StatusMessage))."
+          }
+
+          $sizeMb = [math]::Round((Get-Item $msixPath).Length / 1MB, 2)
+          Write-Host "Signed MSIX ready : $msixFileName ($sizeMb MB)"
+          Write-Host "Signer            : $($sig.SignerCertificate.Subject)"
+          Write-Host "Thumbprint        : $($sig.SignerCertificate.Thumbprint)"
+          if ($null -ne $sig.TimeStamperCertificate) {
+            Write-Host "Timestamped by    : $($sig.TimeStamperCertificate.Subject)"
+          }
+
+          "msix_filename=$msixFileName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "msix_path=$msixPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "msix_size_mb=$sizeMb" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Generate App Installer manifest and SHA-256 checksums
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          SEMVER: ${{ steps.version.outputs.semver }}
+          MSIX_VERSION: ${{ steps.version.outputs.msix_version }}
+          PUBLISHER: ${{ steps.cert.outputs.publisher }}
+          MSIX_FILENAME: ${{ steps.package.outputs.msix_filename }}
+          REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $distDir = Join-Path $PWD "dist"
+          $appInstallerPath = Join-Path $distDir "KoAkademyDesktop.appinstaller"
+
+          $escapedPublisher = [System.Security.SecurityElement]::Escape($env:PUBLISHER)
+          $appInstallerUri = "https://github.com/$($env:REPO)/releases/latest/download/KoAkademyDesktop.appinstaller"
+          $msixUri = "https://github.com/$($env:REPO)/releases/download/$($env:RELEASE_TAG)/$($env:MSIX_FILENAME)"
+
+          $xml = @"
+          <?xml version="1.0" encoding="utf-8"?>
+          <AppInstaller
+            xmlns="http://schemas.microsoft.com/appx/appinstaller/2018"
+            Version="$($env:MSIX_VERSION)"
+            Uri="$appInstallerUri">
+            <MainPackage
+              Name="Koamishin.KoAkademyDesktop"
+              Publisher="$escapedPublisher"
+              Version="$($env:MSIX_VERSION)"
+              ProcessorArchitecture="x64"
+              Uri="$msixUri" />
+            <UpdateSettings>
+              <OnLaunch HoursBetweenUpdateChecks="0" ShowPrompt="true" UpdateBlocksActivation="false" />
+              <AutomaticBackgroundTask />
+            </UpdateSettings>
+          </AppInstaller>
+          "@
+
+          [System.IO.File]::WriteAllText($appInstallerPath, $xml, (New-Object System.Text.UTF8Encoding($false)))
+
+          # Compute SHA256SUMS.txt for all release artifacts
+          $filesToHash = @(
+            $env:MSIX_FILENAME,
+            "KoAkademyDesktop.appinstaller",
+            "Koamishin-KoAkademyDesktop.cer"
+          )
+
+          $hashLines = New-Object System.Collections.Generic.List[string]
+          foreach ($fileName in $filesToHash) {
+            $fullPath = Join-Path $distDir $fileName
+            $hash = (Get-FileHash -Path $fullPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            $hashLines.Add("$hash  $fileName")
+          }
+
+          $checksumPath = Join-Path $distDir "SHA256SUMS.txt"
+          [System.IO.File]::WriteAllLines($checksumPath, $hashLines, (New-Object System.Text.UTF8Encoding($false)))
+
+          Write-Host "Generated SHA256SUMS.txt:"
+          Get-Content $checksumPath
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: koakademy-desktop-${{ steps.version.outputs.release_tag }}-win-x64
+          path: |
+            dist/*.msix
+            dist/*.appinstaller
+            dist/*.cer
+            dist/SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          SEMVER: ${{ steps.version.outputs.semver }}
+          MSIX_FILENAME: ${{ steps.package.outputs.msix_filename }}
+          MSIX_SIZE_MB: ${{ steps.package.outputs.msix_size_mb }}
+          PUBLISHER: ${{ steps.cert.outputs.publisher }}
+          THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+          IS_PRERELEASE: ${{ steps.version.outputs.is_prerelease }}
+          REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $distDir = Join-Path $PWD "dist"
+          $bt = '`'
+          $fence = '```'
+          $checksumLines = Get-Content (Join-Path $distDir "SHA256SUMS.txt")
+          $checksumTable = ($checksumLines | ForEach-Object {
+            $parts = $_ -split '\s+', 2
+            "| ${bt}$($parts[1])${bt} | ${bt}$($parts[0])${bt} |"
+          }) -join "`n"
+
+          $notesPath = Join-Path $distDir "release-notes.md"
+          $notes = @"
+          ## KoAkademy Desktop $($env:RELEASE_TAG)
+
+          Native WinUI 3 enterprise administrative desktop workspace for Windows 10/11 (x64, self-contained Windows App SDK).
+
+          ### Downloads & Installation
+
+          1. **First-time certificate trust (one-time per Windows machine):**
+             Download ${bt}Koamishin-KoAkademyDesktop.cer${bt} and trust it in an elevated PowerShell prompt:
+             ${fence}powershell
+             Import-Certificate -FilePath .\Koamishin-KoAkademyDesktop.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+             ${fence}
+          2. **Install the app (recommended for automatic updates):**
+             Double-click ${bt}KoAkademyDesktop.appinstaller${bt} (or install ${bt}$($env:MSIX_FILENAME)${bt} directly — $($env:MSIX_SIZE_MB) MB).
+
+          ### Automatic Updates
+          - **In-app Auto-Updater:** Checks GitHub Releases on launch and from **Settings → Software Updates**, verifies the installer SHA-256 checksum against ${bt}SHA256SUMS.txt${bt}, and installs updates seamlessly in place.
+          - **Windows App Installer:** Installs made via ${bt}KoAkademyDesktop.appinstaller${bt} also check for updates automatically via Windows App Installer.
+
+          ### Code Signing Details
+          - **Publisher:** ${bt}$($env:PUBLISHER)${bt}
+          - **Certificate Thumbprint (SHA-1):** ${bt}$($env:THUMBPRINT)${bt}
+
+          ### SHA-256 Checksums
+
+          | File | SHA-256 |
+          | --- | --- |
+          $checksumTable
+          "@
+
+          [System.IO.File]::WriteAllText($notesPath, $notes, (New-Object System.Text.UTF8Encoding($false)))
+
+          $assets = @(
+            (Join-Path $distDir $env:MSIX_FILENAME),
+            (Join-Path $distDir "KoAkademyDesktop.appinstaller"),
+            (Join-Path $distDir "Koamishin-KoAkademyDesktop.cer"),
+            (Join-Path $distDir "SHA256SUMS.txt")
+          )
+
+          $releaseExists = $false
+          gh release view "$($env:RELEASE_TAG)" --repo "$($env:REPO)" *> $null
+          if ($LASTEXITCODE -eq 0) { $releaseExists = $true }
+
+          if ($releaseExists) {
+            Write-Host "Updating existing GitHub Release $($env:RELEASE_TAG)..."
+            gh release upload "$($env:RELEASE_TAG)" @assets --clobber --repo "$($env:REPO)"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            gh release edit "$($env:RELEASE_TAG)" `
+              --title "KoAkademy Desktop $($env:RELEASE_TAG)" `
+              --notes-file "$notesPath" `
+              --repo "$($env:REPO)"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "Creating GitHub Release $($env:RELEASE_TAG)..."
+            $createArgs = @(
+              "release", "create", "$($env:RELEASE_TAG)"
+            ) + $assets + @(
+              "--title", "KoAkademy Desktop $($env:RELEASE_TAG)",
+              "--notes-file", "$notesPath",
+              "--repo", "$($env:REPO)"
+            )
+            if ($env:IS_PRERELEASE -eq 'true') {
+              $createArgs += "--prerelease"
+            }
+
+            gh @createArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Clean up signing certificate from runner
+        if: always()
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "koakademy-signing.pfx"
+          $cerTemp = Join-Path $env:RUNNER_TEMP "koakademy-signing.cer"
+          $passFile = Join-Path $env:RUNNER_TEMP "koakademy-signing.pass"
+          Remove-Item -Path $pfxPath, $cerTemp, $passFile -Force -ErrorAction SilentlyContinue

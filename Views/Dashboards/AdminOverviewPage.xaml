@@ -1,0 +1,371 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="KoAkademyDesktop.Views.Dashboards.AdminOverviewPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid RowSpacing="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 1. Edge-to-Edge Hairline Command Header -->
+        <Border Grid.Row="0" Style="{StaticResource KoCommandHeaderBarStyle}">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock
+                            x:Name="GreetingText"
+                            FontSize="18"
+                            FontWeight="SemiBold"
+                            Text="Good afternoon" />
+                        <Border
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="1"
+                            Style="{StaticResource KoPillBadgeStyle}">
+                            <TextBlock
+                                x:Name="RoleLabelText"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Administrator" />
+                        </Border>
+                    </StackPanel>
+                    <TextBlock
+                        x:Name="ContextSubtitleText"
+                        FontSize="12"
+                        Style="{StaticResource KoCaptionMutedStyle}"
+                        Text="School of Arts &amp; Sciences (SAS) · SY 2025–2026 · 1st Semester" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button
+                        x:Name="HeaderBatchButton"
+                        Height="32"
+                        Padding="12,0"
+                        AutomationProperties.Name="Open Batch Cohort"
+                        Click="OpenBatch_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12" Glyph="&#xE716;" />
+                            <TextBlock FontSize="12.5" Text="Batch Cohort" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="HeaderNewEnrollmentButton"
+                        Height="32"
+                        AutomationProperties.Name="New Enrollment from Overview"
+                        Click="NewEnrollment_Click"
+                        Style="{StaticResource KoPrimaryButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12" Glyph="&#xE710;" />
+                            <TextBlock FontSize="12.5" Text="New Enrollment" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="RefreshButton"
+                        Width="32"
+                        Height="32"
+                        Padding="0"
+                        AutomationProperties.Name="Refresh Overview"
+                        Click="RefreshButton_Click"
+                        ToolTipService.ToolTip="Refresh (F5)">
+                        <FontIcon FontSize="13" Glyph="&#xE72C;" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 2. Executive Operational Workspace -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Padding="24,18,24,24" Spacing="16">
+
+                <!-- 4-Column Compact Enterprise KPI Strip -->
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Padding="16,13" Style="{StaticResource KoCardBorderStyle}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="ACTIVE STUDENTS" />
+                            <TextBlock x:Name="KpiStudentsValue" FontSize="24" Style="{StaticResource KoKpiValueStyle}" Text="0" />
+                            <TextBlock x:Name="KpiStudentsMeta" Style="{StaticResource KoCaptionMutedStyle}" Text="Campus directory" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="1" Padding="16,13" Style="{StaticResource KoCardBorderStyle}">
+                        <StackPanel Spacing="3">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Ellipse Width="6" Height="6" VerticalAlignment="Center" Fill="{ThemeResource KoBrandAccentBrush}" />
+                                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="TERM ENROLLMENTS" />
+                            </StackPanel>
+                            <TextBlock x:Name="KpiEnrollmentsValue" FontSize="24" Style="{StaticResource KoKpiValueStyle}" Text="0" />
+                            <TextBlock x:Name="KpiEnrollmentsMeta" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Text="0% completed" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="2" Padding="16,13" Style="{StaticResource KoCardBorderStyle}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="OUTSTANDING TUITION" />
+                            <TextBlock x:Name="KpiUnpaidValue" FontSize="24" Style="{StaticResource KoKpiValueStyle}" Text="₱0" />
+                            <TextBlock x:Name="KpiUnpaidMeta" Style="{StaticResource KoCaptionMutedStyle}" Text="0 accounts unpaid" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="3" Padding="16,13" Style="{StaticResource KoCardBorderStyle}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="NEEDS ATTENTION" />
+                            <TextBlock x:Name="KpiAttentionValue" FontSize="24" Foreground="{ThemeResource KoWarningBrush}" Style="{StaticResource KoKpiValueStyle}" Text="0" />
+                            <TextBlock x:Name="KpiAttentionMeta" Style="{StaticResource KoCaptionMutedStyle}" Text="Pending review &amp; holds" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- 2-Column Operational Body -->
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.45*" />
+                        <ColumnDefinition Width="1*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- LEFT COLUMN: Priority Action Queue + Program Distribution Chart -->
+                    <StackPanel Grid.Column="0" Spacing="16">
+
+                        <!-- Card A: Needs Attention Today Priority Queue -->
+                        <Border Padding="0" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel>
+                                <Border
+                                    Padding="16,11,14,11"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="ACTION QUEUE" />
+                                            <TextBlock FontSize="14.5" FontWeight="SemiBold" Text="Needs Attention Today" />
+                                        </StackPanel>
+
+                                        <Button
+                                            x:Name="OpenPipelineButton"
+                                            Height="28"
+                                            Padding="10,0"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.Name="Open Pipeline"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Click="OpenEnrollments_Click"
+                                            Foreground="{ThemeResource KoBrandAccentTextBrush}">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <TextBlock FontSize="12" FontWeight="SemiBold" Text="Open Pipeline" />
+                                                <FontIcon FontSize="10" Glyph="&#xE72A;" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+                                </Border>
+
+                                <Grid MinHeight="120">
+                                    <ProgressRing
+                                        x:Name="QueueLoadingRing"
+                                        Width="24"
+                                        Height="24"
+                                        Margin="0,24"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        IsActive="False"
+                                        Visibility="Collapsed" />
+
+                                    <TextBlock
+                                        x:Name="AttentionEmptyText"
+                                        Margin="16,28"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource KoCaptionMutedStyle}"
+                                        Text="All current term enrollments are settled and cleared."
+                                        Visibility="Collapsed" />
+
+                                    <ListView
+                                        x:Name="AttentionQueueListView"
+                                        Padding="0"
+                                        AutomationProperties.Name="Needs Attention Queue"
+                                        IsItemClickEnabled="True"
+                                        ItemClick="AttentionQueueListView_ItemClick"
+                                        SelectionMode="None">
+                                        <ListView.ItemContainerStyle>
+                                            <Style TargetType="ListViewItem">
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                <Setter Property="Padding" Value="14,0,14,0" />
+                                                <Setter Property="MinHeight" Value="54" />
+                                            </Style>
+                                        </ListView.ItemContainerStyle>
+                                    </ListView>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Card B: Program Distribution Chart -->
+                        <Border Padding="16,14" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <Grid>
+                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="ENROLLMENT BY PROGRAM" VerticalAlignment="Center" />
+                                    <TextBlock
+                                        x:Name="ProgramTotalText"
+                                        HorizontalAlignment="Right"
+                                        Style="{StaticResource KoMonoTextStyle}"
+                                        FontSize="11.5"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="0 active" />
+                                </Grid>
+                                <StackPanel x:Name="ProgramDistributionPanel" Spacing="10" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- RIGHT COLUMN: Pipeline Funnel + Campus Operations + Quick Launchers -->
+                    <StackPanel Grid.Column="1" Spacing="16">
+
+                        <!-- Card C: Term Pipeline Funnel -->
+                        <Border Padding="16,14" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <Grid>
+                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="TERM PIPELINE FUNNEL" VerticalAlignment="Center" />
+                                    <TextBlock
+                                        x:Name="FunnelCompletionText"
+                                        HorizontalAlignment="Right"
+                                        Style="{StaticResource KoMonoTextStyle}"
+                                        FontSize="11.5"
+                                        FontWeight="SemiBold"
+                                        Foreground="{ThemeResource KoSuccessBrush}"
+                                        Text="0% enrolled" />
+                                </Grid>
+                                <StackPanel x:Name="PipelineFunnelPanel" Spacing="11" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Card D: Campus Operations Snapshot -->
+                        <Border Padding="16,14" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="CAMPUS OPERATIONS" />
+                                <StackPanel Spacing="0">
+                                    <Border Padding="0,7" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,0,0,1">
+                                        <Grid>
+                                            <TextBlock FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Running Classes" />
+                                            <TextBlock x:Name="ClassesStatText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontWeight="SemiBold" Text="0" />
+                                        </Grid>
+                                    </Border>
+                                    <Border Padding="0,7" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,0,0,1">
+                                        <Grid>
+                                            <TextBlock FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Teaching Faculty" />
+                                            <TextBlock x:Name="FacultyStatText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontWeight="SemiBold" Text="0" />
+                                        </Grid>
+                                    </Border>
+                                    <Border Padding="0,7" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,0,0,1">
+                                        <Grid>
+                                            <TextBlock FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Rooms &amp; Departments" />
+                                            <TextBlock x:Name="FacilitiesStatText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontWeight="SemiBold" Text="0 · 0" />
+                                        </Grid>
+                                    </Border>
+                                    <Border Padding="0,7,0,0">
+                                        <Grid>
+                                            <TextBlock FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Staff Accounts" />
+                                            <TextBlock x:Name="AccountsStatText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontWeight="SemiBold" Text="0" />
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Card E: Quick Enterprise Launchers (2x2 Compact Grid) -->
+                        <Border Padding="16,14" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="QUICK WORKFLOWS" />
+                                <Grid ColumnSpacing="8" RowSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <Button
+                                        Grid.Row="0"
+                                        Grid.Column="0"
+                                        Padding="10,9"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left"
+                                        AutomationProperties.Name="Quick New Enrollment"
+                                        Click="NewEnrollment_Click"
+                                        CornerRadius="6">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="13" Foreground="{ThemeResource KoBrandAccentBrush}" Glyph="&#xE710;" />
+                                            <TextBlock FontSize="12" FontWeight="SemiBold" Text="New Enrollment" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button
+                                        Grid.Row="0"
+                                        Grid.Column="1"
+                                        Padding="10,9"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left"
+                                        AutomationProperties.Name="Quick Batch Cohort"
+                                        Click="OpenBatch_Click"
+                                        CornerRadius="6">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="13" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE716;" />
+                                            <TextBlock FontSize="12" FontWeight="SemiBold" Text="Batch Cohort" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button
+                                        Grid.Row="1"
+                                        Grid.Column="0"
+                                        Padding="10,9"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left"
+                                        AutomationProperties.Name="Quick Seats and Waitlists"
+                                        Click="OpenWaitlists_Click"
+                                        CornerRadius="6">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="13" Foreground="{ThemeResource KoWarningBrush}" Glyph="&#xE81C;" />
+                                            <TextBlock FontSize="12" FontWeight="SemiBold" Text="Seats &amp; Waitlists" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button
+                                        Grid.Row="1"
+                                        Grid.Column="1"
+                                        Padding="10,9"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left"
+                                        AutomationProperties.Name="Quick Term Window"
+                                        Click="OpenPeriod_Click"
+                                        CornerRadius="6">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="13" Foreground="{ThemeResource KoSuccessBrush}" Glyph="&#xE787;" />
+                                            <TextBlock FontSize="12" FontWeight="SemiBold" Text="Term Window" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

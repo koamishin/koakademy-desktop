@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentDialog
+    x:Class="KoAkademyDesktop.Views.Common.UpdateAvailableDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Update Available"
+    CloseButtonText="Later"
+    DefaultButton="Primary"
+    PrimaryButtonText="Install &amp; Restart"
+    SecondaryButtonText="Skip Version">
+
+    <StackPanel Width="480" Spacing="14">
+        <!-- Version Banner -->
+        <Border
+            Padding="14,12"
+            Background="{ThemeResource KoSurfaceSubtleBrush}"
+            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock
+                        x:Name="ReleaseTitleText"
+                        FontSize="14.5"
+                        FontWeight="SemiBold"
+                        Text="KoAkademy Desktop" />
+                    <TextBlock
+                        x:Name="VersionSummaryText"
+                        Style="{StaticResource KoCaptionMutedStyle}"
+                        Text="v0.1.0 → v0.2.0" />
+                </StackPanel>
+                <Border
+                    Grid.Column="1"
+                    Padding="9,4"
+                    VerticalAlignment="Center"
+                    Background="{ThemeResource KoInfoSoftBrush}"
+                    CornerRadius="12">
+                    <TextBlock
+                        x:Name="AssetSizeBadgeText"
+                        FontSize="11.5"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource KoInfoBrush}"
+                        Text="MSIX" />
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Release Notes -->
+        <StackPanel Spacing="6">
+            <Grid>
+                <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="What's New" />
+                <HyperlinkButton
+                    x:Name="OpenGitHubLink"
+                    Padding="0"
+                    HorizontalAlignment="Right"
+                    Click="OpenGitHubLink_Click"
+                    Content="View on GitHub"
+                    FontSize="12" />
+            </Grid>
+            <Border
+                MaxHeight="190"
+                Padding="12"
+                Background="{ThemeResource KoSurfaceCardBrush}"
+                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="6">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <TextBlock
+                        x:Name="ReleaseNotesText"
+                        FontSize="12.5"
+                        IsTextSelectionEnabled="True"
+                        TextWrapping="Wrap" />
+                </ScrollViewer>
+            </Border>
+        </StackPanel>
+
+        <!-- Download & Verification Progress -->
+        <StackPanel x:Name="ProgressPanel" Spacing="6" Visibility="Collapsed">
+            <Grid>
+                <TextBlock
+                    x:Name="ProgressStageText"
+                    FontSize="12"
+                    FontWeight="SemiBold"
+                    Text="Preparing download..." />
+                <TextBlock
+                    x:Name="ProgressPercentText"
+                    HorizontalAlignment="Right"
+                    Style="{StaticResource KoMonoTextStyle}"
+                    FontSize="11.5"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="0%" />
+            </Grid>
+            <ProgressBar
+                x:Name="DownloadProgressBar"
+                Maximum="100"
+                Minimum="0"
+                Value="0" />
+        </StackPanel>
+
+        <!-- Status / Error Message -->
+        <InfoBar
+            x:Name="DialogStatusBar"
+            IsClosable="False"
+            IsOpen="False"
+            Severity="Informational" />
+    </StackPanel>
+</ContentDialog>

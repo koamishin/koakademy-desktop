@@ -1,0 +1,179 @@
+using System.Text.Json.Serialization;
+
+namespace KoAkademyDesktop.Core.Models;
+
+public sealed record ListEnvelope<T>(
+    [property: JsonPropertyName("data")] List<T>? Data,
+    [property: JsonPropertyName("meta")] PaginationMetaDto? Meta = null);
+
+public sealed record PaginationMetaDto(
+    [property: JsonPropertyName("current_page")] int CurrentPage,
+    [property: JsonPropertyName("per_page")] int PerPage,
+    [property: JsonPropertyName("total")] int Total,
+    [property: JsonPropertyName("last_page")] int LastPage,
+    [property: JsonPropertyName("has_more")] bool HasMore);
+
+public sealed record EnrollmentItemDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("student_name")] string StudentName,
+    [property: JsonPropertyName("student_id")] string StudentId,
+    [property: JsonPropertyName("program")] string Program,
+    [property: JsonPropertyName("school_year")] string SchoolYear,
+    [property: JsonPropertyName("semester")] int Semester,
+    [property: JsonPropertyName("year_level")] int YearLevel,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("created_at")] string CreatedAt)
+{
+    public string Subtitle => $"{StudentId} · {Program} · Year {YearLevel}";
+    public string TermLabel => $"SY {SchoolYear} · Sem {Semester}";
+}
+
+public sealed record StudentHoldItemDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("office")] string Office,
+    [property: JsonPropertyName("severity")] string Severity);
+
+public sealed record StudentItemDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("student_id")] string StudentId,
+    [property: JsonPropertyName("full_name")] string FullName,
+    [property: JsonPropertyName("email")] string Email,
+    [property: JsonPropertyName("phone")] string Phone,
+    [property: JsonPropertyName("year_level")] string YearLevel,
+    [property: JsonPropertyName("program")] string Program,
+    [property: JsonPropertyName("program_title")] string ProgramTitle,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("overall_tuition")] double OverallTuition,
+    [property: JsonPropertyName("balance")] double Balance,
+    [property: JsonPropertyName("is_cleared")] bool IsCleared,
+    [property: JsonPropertyName("active_holds_count")] int ActiveHoldsCount,
+    [property: JsonPropertyName("active_holds")] List<StudentHoldItemDto>? ActiveHolds = null)
+{
+    public string Subtitle => $"{StudentId} · {Program} · {YearLevel}";
+    public double PaidAmount => Math.Max(0, OverallTuition - Balance);
+    public double PaidPercent => OverallTuition > 0 ? Math.Clamp(PaidAmount / OverallTuition * 100.0, 0, 100) : 100.0;
+    public string BalanceFormatted => $"₱{Balance:N2}";
+    public string TuitionFormatted => $"₱{OverallTuition:N2}";
+    public string PaidFormatted => $"₱{PaidAmount:N2}";
+}
+
+public sealed record PaymentItemDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("student_name")] string StudentName,
+    [property: JsonPropertyName("student_id")] string StudentId,
+    [property: JsonPropertyName("receipt_number")] string ReceiptNumber,
+    [property: JsonPropertyName("payment_method")] string PaymentMethod,
+    [property: JsonPropertyName("amount")] double Amount,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("paid_at")] string PaidAt,
+    [property: JsonPropertyName("cashier_name")] string CashierName,
+    [property: JsonPropertyName("primary_category_label")] string PrimaryCategoryLabel,
+    [property: JsonPropertyName("description")] string Description)
+{
+    public string AmountFormatted => $"₱{Amount:N2}";
+    public string Subtitle => $"{ReceiptNumber} · {PaymentMethod} · {PaidAt}";
+}
+
+public sealed record TuitionRequestsEnvelope(
+    [property: JsonPropertyName("data")] TuitionRequestsPayloadDto? Data);
+
+public sealed record TuitionRequestsPayloadDto(
+    [property: JsonPropertyName("currency")] string Currency,
+    [property: JsonPropertyName("summary")] TuitionRequestsSummaryDto? Summary,
+    [property: JsonPropertyName("requests")] List<TuitionRequestItemDto>? Requests);
+
+public sealed record TuitionRequestsSummaryDto(
+    [property: JsonPropertyName("total")] int Total,
+    [property: JsonPropertyName("open")] int Open,
+    [property: JsonPropertyName("pending")] int Pending,
+    [property: JsonPropertyName("in_review")] int InReview,
+    [property: JsonPropertyName("resolved")] int Resolved,
+    [property: JsonPropertyName("rejected")] int Rejected);
+
+public sealed record TuitionRequestItemDto(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("student_name")] string StudentName,
+    [property: JsonPropertyName("student_id")] string StudentId,
+    [property: JsonPropertyName("school_year")] string SchoolYear,
+    [property: JsonPropertyName("semester")] int Semester,
+    [property: JsonPropertyName("concern_type")] string ConcernType,
+    [property: JsonPropertyName("amount")] double? Amount,
+    [property: JsonPropertyName("receipt_number")] string? ReceiptNumber,
+    [property: JsonPropertyName("details")] string Details,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("submitted_at")] string SubmittedAt,
+    [property: JsonPropertyName("balance_before")] double? BalanceBefore)
+{
+    public string AmountFormatted => Amount is not null ? $"₱{Amount.Value:N2}" : "—";
+    public string Subtitle => $"{StudentId} · {ConcernType} · {SubmittedAt}";
+}
+
+public sealed record ClassItemDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("subject_code")] string SubjectCode,
+    [property: JsonPropertyName("subject_title")] string SubjectTitle,
+    [property: JsonPropertyName("section")] string Section,
+    [property: JsonPropertyName("faculty_name")] string FacultyName,
+    [property: JsonPropertyName("room_name")] string RoomName,
+    [property: JsonPropertyName("schedule_summary")] string ScheduleSummary,
+    [property: JsonPropertyName("enrolled_count")] int EnrolledCount,
+    [property: JsonPropertyName("capacity")] int Capacity)
+{
+    public double FillPercent => Capacity > 0 ? Math.Clamp((double)EnrolledCount / Capacity * 100.0, 0, 100) : 0;
+    public string CapacityLabel => $"{EnrolledCount} / {Capacity}";
+    public string Subtitle => $"{Section} · {FacultyName} · {RoomName}";
+}
+
+public sealed record FacultyItemDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("faculty_id")] string FacultyId,
+    [property: JsonPropertyName("full_name")] string FullName,
+    [property: JsonPropertyName("email")] string Email,
+    [property: JsonPropertyName("department")] string Department,
+    [property: JsonPropertyName("position")] string Position,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("classes_count")] int ClassesCount)
+{
+    public string Subtitle => $"{Position} · {Department}";
+    public string LoadLabel => $"{ClassesCount} {(ClassesCount == 1 ? "class" : "classes")}";
+}
+
+public sealed record ManagedUserItemDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("email")] string Email,
+    [property: JsonPropertyName("role")] string Role,
+    [property: JsonPropertyName("role_label")] string RoleLabel,
+    [property: JsonPropertyName("department")] string Department,
+    [property: JsonPropertyName("is_online")] bool IsOnline,
+    [property: JsonPropertyName("is_suspended")] bool IsSuspended,
+    [property: JsonPropertyName("email_verified")] bool EmailVerified,
+    [property: JsonPropertyName("two_factor_enabled")] bool TwoFactorEnabled,
+    [property: JsonPropertyName("last_active_at")] string LastActiveAt,
+    [property: JsonPropertyName("active_tokens")] int ActiveTokens,
+    [property: JsonPropertyName("can_edit")] bool CanEdit)
+{
+    public string Subtitle => $"{RoleLabel} · {Email}";
+    public string StatusText => IsSuspended ? "Suspended" : (IsOnline ? "Online" : "Active");
+}
+
+public sealed record ApproveTuitionRequestBody(
+    [property: JsonPropertyName("note")] string? Note = null);
+
+public sealed record RejectTuitionRequestBody(
+    [property: JsonPropertyName("reason")] string Reason);
+
+[JsonSourceGenerationOptions(
+    PropertyNameCaseInsensitive = true,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(ListEnvelope<EnrollmentItemDto>))]
+[JsonSerializable(typeof(ListEnvelope<StudentItemDto>))]
+[JsonSerializable(typeof(ListEnvelope<PaymentItemDto>))]
+[JsonSerializable(typeof(ListEnvelope<ClassItemDto>))]
+[JsonSerializable(typeof(ListEnvelope<FacultyItemDto>))]
+[JsonSerializable(typeof(ListEnvelope<ManagedUserItemDto>))]
+[JsonSerializable(typeof(TuitionRequestsEnvelope))]
+[JsonSerializable(typeof(ApproveTuitionRequestBody))]
+[JsonSerializable(typeof(RejectTuitionRequestBody))]
+public sealed partial class AdminWorkspaceJsonContext : JsonSerializerContext;

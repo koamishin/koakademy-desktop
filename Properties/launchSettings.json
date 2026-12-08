@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "KoAkademyDesktop (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "KoAkademyDesktop (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

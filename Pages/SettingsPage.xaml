@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="KoAkademyDesktop.Pages.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel
+            MaxWidth="780"
+            HorizontalAlignment="Stretch"
+            Padding="36,24,36,36"
+            Spacing="22">
+
+            <TextBlock FontSize="24" FontWeight="SemiBold" Text="Settings" />
+
+            <!-- Appearance -->
+            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="18">
+                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="Appearance" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Theme" />
+                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Follow Windows or choose Light / Dark." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="ThemeComboBox"
+                            Grid.Column="1"
+                            Width="160"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="App Theme Selector"
+                            SelectionChanged="ThemeComboBox_SelectionChanged">
+                            <ComboBoxItem Content="System" />
+                            <ComboBoxItem Content="Light" />
+                            <ComboBoxItem Content="Dark" />
+                        </ComboBox>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Density" />
+                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Switch between airy spacing or compact rows." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="DensityComboBox"
+                            Grid.Column="1"
+                            Width="160"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Interface Density Selector"
+                            SelectionChanged="DensityComboBox_SelectionChanged">
+                            <ComboBoxItem Content="Comfortable" />
+                            <ComboBoxItem Content="Compact" />
+                        </ComboBox>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Security -->
+            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="18">
+                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="Security" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Two-Factor Authentication (MFA)" />
+                            <TextBlock x:Name="MfaSummaryText" Style="{StaticResource KoCaptionMutedStyle}" Text="Checking account security..." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border
+                            x:Name="MfaBadgeBorder"
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            Style="{StaticResource KoPillBadgeStyle}">
+                            <TextBlock
+                                x:Name="MfaBadgeText"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                Text="—" />
+                        </Border>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Windows Hello on Launch" />
+                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Verify PIN or biometrics when unlocking a saved session." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="WindowsHelloToggle"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Require Windows Hello on Launch"
+                            OffContent="Off"
+                            OnContent="On"
+                            Toggled="WindowsHelloToggle_Toggled" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Account & Server -->
+            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="16">
+                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="Account &amp; Server" />
+
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="SessionUserText" FontWeight="SemiBold" Text="—" />
+                        <TextBlock x:Name="SessionMetaText" Style="{StaticResource KoCaptionMutedStyle}" Text="—" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button
+                            x:Name="SyncSessionButton"
+                            AutomationProperties.Name="Sync Now"
+                            Click="SyncSessionButton_Click"
+                            Content="Sync Now" />
+                        <Button
+                            x:Name="SignOutButton"
+                            AutomationProperties.Name="Sign Out"
+                            Click="SignOutButton_Click"
+                            Content="Sign Out" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Software Updates -->
+            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="18">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3">
+                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="Software Updates" />
+                            <TextBlock
+                                x:Name="AppVersionSummaryText"
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="KoAkademy Desktop v0.1.0"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border
+                            x:Name="UpdateBadgeBorder"
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            Style="{StaticResource KoPillBadgeStyle}">
+                            <TextBlock
+                                x:Name="UpdateBadgeText"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                Text="v0.1.0" />
+                        </Border>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Automatically Check for Updates" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Check GitHub Releases quietly on startup and prompt when a signed update is ready."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="AutoCheckUpdatesToggle"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Automatically Check for Updates on Startup"
+                            OffContent="Off"
+                            OnContent="On"
+                            Toggled="AutoCheckUpdatesToggle_Toggled" />
+                    </Grid>
+
+                    <TextBlock
+                        x:Name="UpdateStatusText"
+                        Style="{StaticResource KoCaptionMutedStyle}"
+                        Text="Click Check for Updates to query the latest release."
+                        TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button
+                            x:Name="CheckUpdatesButton"
+                            AutomationProperties.Name="Check for Updates"
+                            Click="CheckUpdatesButton_Click"
+                            Content="Check for Updates" />
+                        <Button
+                            x:Name="InstallUpdateButton"
+                            AutomationProperties.Name="Install Available Update"
+                            Click="InstallUpdateButton_Click"
+                            Content="Install Update"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Visibility="Collapsed" />
+                        <Button
+                            x:Name="OpenReleasesButton"
+                            AutomationProperties.Name="View Release History on GitHub"
+                            Click="OpenReleasesButton_Click"
+                            Content="Release History" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

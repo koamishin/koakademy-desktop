@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="KoAkademyDesktop.Views.Enrollments.EnrollmentBatchPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid RowSpacing="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Edge-to-Edge Hairline Command Header -->
+        <Border Grid.Row="0" Style="{StaticResource KoCommandHeaderBarStyle}">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button
+                            Height="22"
+                            Padding="4,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="BackToEnrollments_Click"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <FontIcon FontSize="10" Glyph="&#xE72B;" />
+                                <TextBlock FontSize="11.5" Text="Enrollments" />
+                            </StackPanel>
+                        </Button>
+                        <FontIcon VerticalAlignment="Center" FontSize="9" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE76C;" />
+                        <TextBlock VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" Text="Batch &amp; Block Cohort Enrollment" />
+                    </StackPanel>
+                    <TextBlock x:Name="SubtitleText" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Enroll an entire eligible student cohort into curriculum subjects and block sections." />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Height="32" Padding="14,0" Click="BackToEnrollments_Click" Content="Back" />
+                    <Button x:Name="HeaderRunButton" Height="32" Click="RunBatchButton_Click" Style="{StaticResource KoPrimaryButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12" Glyph="&#xE768;" />
+                            <TextBlock FontSize="12.5" Text="Run Batch Enrollment" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <InfoBar x:Name="PageInfoBar" Grid.Row="1" Margin="24,8,24,0" IsClosable="True" IsOpen="False" Severity="Success" />
+
+        <!-- Enterprise 2-Column Hairline Split -->
+        <Grid Grid.Row="2" ColumnSpacing="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="336" />
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT COHORT BUILDER -->
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                <StackPanel Padding="24,16,20,24" Spacing="14">
+                    <!-- Cohort Criteria Card -->
+                    <Border Style="{StaticResource KoCardBorderStyle}">
+                        <StackPanel Spacing="12">
+                            <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Cohort Selection Criteria" />
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.8*" />
+                                    <ColumnDefinition Width="0.7*" />
+                                    <ColumnDefinition Width="0.7*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <ComboBox x:Name="CourseComboBox" Grid.Column="0" HorizontalAlignment="Stretch" Header="Program / Course *" />
+                                <NumberBox x:Name="SourceYearBox" Grid.Column="1" Header="Source Year" Maximum="5" Minimum="1" SpinButtonPlacementMode="Compact" Value="1" />
+                                <NumberBox x:Name="TargetYearBox" Grid.Column="2" Header="Target Year" Maximum="5" Minimum="1" SpinButtonPlacementMode="Compact" Value="1" />
+                                <Button
+                                    x:Name="LoadCohortButton"
+                                    Grid.Column="3"
+                                    Height="32"
+                                    VerticalAlignment="Bottom"
+                                    Click="LoadCohortButton_Click"
+                                    Content="Load Cohort" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Eligible Students Selection Table -->
+                    <Border Padding="0" Style="{StaticResource KoCardBorderStyle}">
+                        <StackPanel>
+                            <Grid Padding="16,12" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="220" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="StudentsHeaderText" Style="{StaticResource KoSectionHeaderStyle}" Text="Cohort Students" />
+                                    <TextBlock x:Name="StudentsSubText" Style="{StaticResource KoCaptionMutedStyle}" Text="Select eligible students to enroll in this run." />
+                                </StackPanel>
+
+                                <AutoSuggestBox
+                                    x:Name="StudentSearchBox"
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    PlaceholderText="Filter students..."
+                                    QueryIcon="Find"
+                                    TextChanged="StudentSearchBox_TextChanged" />
+
+                                <Button
+                                    x:Name="SelectAllEligibleButton"
+                                    Grid.Column="2"
+                                    Height="32"
+                                    Click="SelectAllEligibleButton_Click"
+                                    Content="Select Eligible"
+                                    FontSize="12" />
+                            </Grid>
+
+                            <Border
+                                Padding="16,8"
+                                Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="0,1,0,1">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="2.1*" />
+                                        <ColumnDefinition Width="1*" />
+                                        <ColumnDefinition Width="1*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource KoTableHeaderTextStyle}" Text="STUDENT" />
+                                    <TextBlock Grid.Column="1" Style="{StaticResource KoTableHeaderTextStyle}" Text="STUDENT ID" />
+                                    <TextBlock Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource KoTableHeaderTextStyle}" Text="ELIGIBILITY" />
+                                </Grid>
+                            </Border>
+
+                            <ProgressRing x:Name="CohortLoadingRing" Width="26" Height="26" Margin="0,20" HorizontalAlignment="Center" IsActive="False" Visibility="Collapsed" />
+                            <StackPanel x:Name="StudentsListPanel" Padding="12,8" Spacing="6" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Curriculum Subjects Table -->
+                    <Border Padding="0" Style="{StaticResource KoCardBorderStyle}">
+                        <StackPanel>
+                            <Grid Padding="16,12">
+                                <TextBlock x:Name="SubjectsHeaderText" Style="{StaticResource KoSectionHeaderStyle}" Text="Curriculum Subjects" />
+                                <TextBlock x:Name="SubjectsUnitsText" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="0 units" />
+                            </Grid>
+
+                            <Border
+                                Padding="16,8"
+                                Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="0,1,0,1">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="2.4*" />
+                                        <ColumnDefinition Width="0.6*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource KoTableHeaderTextStyle}" Text="SUBJECT" />
+                                    <TextBlock Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource KoTableHeaderTextStyle}" Text="UNITS" />
+                                </Grid>
+                            </Border>
+
+                            <StackPanel x:Name="SubjectsListPanel" Padding="12,8" Spacing="6" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- RIGHT STICKY HAIRLINE EXECUTION RAIL -->
+            <Border
+                Grid.Column="1"
+                Background="{ThemeResource KoHeaderSurfaceBrush}"
+                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                BorderThickness="1,0,0,0">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Padding="18,16,20,20" Spacing="12">
+                        <Border Padding="14,12" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="EXECUTION SUMMARY" />
+
+                                <Grid ColumnSpacing="8" RowSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Selected Students" />
+                                    <TextBlock x:Name="SummaryStudentsText" Grid.Row="0" Grid.Column="1" Style="{StaticResource KoMonoTextStyle}" FontWeight="SemiBold" Text="0" />
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Selected Subjects" />
+                                    <TextBlock x:Name="SummarySubjectsText" Grid.Row="1" Grid.Column="1" Style="{StaticResource KoMonoTextStyle}" FontWeight="SemiBold" Text="0" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Total Load per Student" />
+                                    <TextBlock x:Name="SummaryUnitsText" Grid.Row="2" Grid.Column="1" Style="{StaticResource KoMonoTextStyle}" FontWeight="SemiBold" Text="0 units" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Padding="14,12" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="BLOCK &amp; ASSIGNMENT OPTIONS" />
+
+                                <ComboBox x:Name="BlockSectionCombo" HorizontalAlignment="Stretch" Header="Target Block Section" />
+                                <ToggleSwitch x:Name="AutoAssignToggle" Header="Auto-assign class sections" IsOn="True" OffContent="Leave unassigned" OnContent="Auto-assign open seats" />
+                                <ToggleSwitch x:Name="PromoteYearToggle" Header="Promote student year level" IsOn="False" OffContent="Keep current year" OnContent="Update to target year" />
+
+                                <Button
+                                    x:Name="RailRunButton"
+                                    Height="36"
+                                    HorizontalAlignment="Stretch"
+                                    Click="RunBatchButton_Click"
+                                    Content="Run Batch Enrollment"
+                                    Style="{StaticResource KoPrimaryButtonStyle}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </Grid>
+</Page>

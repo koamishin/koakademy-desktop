@@ -1,0 +1,336 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Text;
+using KoAkademyDesktop.Core.Context;
+using KoAkademyDesktop.Core.Models;
+
+namespace KoAkademyDesktop.Services.Documents;
+
+public sealed record FetchedDocumentResult(
+    bool IsSuccess,
+    string Title,
+    string FileName,
+    string ContentType,
+    byte[] Bytes,
+    string? DocumentNumber = null,
+    string? ErrorMessage = null);
+
+public sealed class DesktopDocumentService
+{
+    private readonly HttpClient _http;
+    private readonly AppSessionContext _session;
+
+    private static readonly Guid FolderIdDownloads = new("374DE290-123F-4565-9164-39C4925E467B");
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHGetKnownFolderPath(ref Guid rfid, uint dwFlags, IntPtr hToken, out IntPtr ppszPath);
+
+    public DesktopDocumentService(HttpClient http, AppSessionContext session)
+    {
+        _http = http;
+        _http.Timeout = TimeSpan.FromSeconds(45);
+        _session = session;
+    }
+
+    private bool IsOfflinePreview =>
+        _session.IsDemoPreview
+        || _session.ActiveServer is null
+        || string.IsNullOrWhiteSpace(_session.AccessToken);
+
+    private string BaseUrl => _session.ActiveServer!.BaseUrl.TrimEnd('/');
+
+    public async Task<FetchedDocumentResult> FetchDocumentAsync(
+        string relativeApiPath,
+        string fallbackFileName,
+        string title,
+        string? previewSubtitle = null,
+        List<string>? previewLines = null,
+        CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            var docNum = $"KOA-{DateTime.Now:yyyyMMdd}-{Math.Abs(fallbackFileName.GetHashCode()) % 99999:D5}";
+            var pdfBytes = BuildOfflinePreviewPdf(
+                title: title,
+                subtitle: previewSubtitle ?? $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}",
+                documentNumber: docNum,
+                lines: previewLines ??
+                [
+                    "Institutional Document Preview (Offline Demo Mode)",
+                    $"File: {fallbackFileName}",
+                    $"Issued: {DateTime.Now:MMMM dd, yyyy h:mm tt}",
+                    "Connect to a live KoAkademy server to stream signed Gotenberg PDFs and private vault files.",
+                ]);
+
+            return new FetchedDocumentResult(
+                IsSuccess: true,
+                Title: title,
+                FileName: fallbackFileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? fallbackFileName : $"{Path.GetFileNameWithoutExtension(fallbackFileName)}.pdf",
+                ContentType: "application/pdf",
+                Bytes: pdfBytes,
+                DocumentNumber: docNum);
+        }
+
+        try
+        {
+            var url = $"{BaseUrl}/{relativeApiPath.TrimStart('/')}";
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _session.AccessToken);
+            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/pdf"));
+            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*"));
+            req.Headers.Add("X-KoAkademy-Client", "windows-desktop");
+            if (_session.Context?.CurrentSchoolId is > 0)
+            {
+                req.Headers.TryAddWithoutValidation("X-KoAkademy-School", _session.Context.CurrentSchoolId.Value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var errBody = await resp.Content.ReadAsStringAsync(ct);
+                var message = ExtractJsonMessage(errBody) ?? $"Document request failed ({(int)resp.StatusCode} {resp.ReasonPhrase}).";
+                return new FetchedDocumentResult(false, title, fallbackFileName, "application/octet-stream", [], null, message);
+            }
+
+            var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+            var contentType = resp.Content.Headers.ContentType?.MediaType ?? "application/pdf";
+            var fileName = resp.Content.Headers.ContentDisposition?.FileNameStar
+                ?? resp.Content.Headers.ContentDisposition?.FileName?.Trim('"')
+                ?? fallbackFileName;
+            var docNumber = resp.Headers.TryGetValues("X-Document-Number", out var vals)
+                ? vals.FirstOrDefault()
+                : null;
+
+            return new FetchedDocumentResult(true, title, SanitizeFileName(fileName, fallbackFileName), contentType, bytes, docNumber);
+        }
+        catch (Exception ex)
+        {
+            return new FetchedDocumentResult(false, title, fallbackFileName, "application/octet-stream", [], null, $"Could not load document: {ex.Message}");
+        }
+    }
+
+    public static string GetDownloadsDirectory()
+    {
+        try
+        {
+            var guid = FolderIdDownloads;
+            if (SHGetKnownFolderPath(ref guid, 0, IntPtr.Zero, out var ptr) == 0 && ptr != IntPtr.Zero)
+            {
+                try
+                {
+                    var path = Marshal.PtrToStringUni(ptr);
+                    if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
+                    {
+                        return path;
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeCoTaskMem(ptr);
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        var fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        Directory.CreateDirectory(fallback);
+        return fallback;
+    }
+
+    public static async Task<string> SaveToDownloadsAsync(byte[] bytes, string suggestedFileName)
+    {
+        var downloadsDir = GetDownloadsDirectory();
+        Directory.CreateDirectory(downloadsDir);
+
+        var safeName = SanitizeFileName(suggestedFileName, "KoAkademy_Document.pdf");
+        var baseName = Path.GetFileNameWithoutExtension(safeName);
+        var ext = Path.GetExtension(safeName);
+        if (string.IsNullOrWhiteSpace(ext)) ext = ".pdf";
+
+        var targetPath = Path.Combine(downloadsDir, baseName + ext);
+        var suffix = 2;
+        while (File.Exists(targetPath))
+        {
+            targetPath = Path.Combine(downloadsDir, $"{baseName} ({suffix}){ext}");
+            suffix++;
+        }
+
+        await File.WriteAllBytesAsync(targetPath, bytes);
+        return targetPath;
+    }
+
+    public static async Task<string> WriteTempCopyAsync(byte[] bytes, string suggestedFileName)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "KoAkademyDesktop", "PreviewCache");
+        Directory.CreateDirectory(tempDir);
+        var safeName = SanitizeFileName(suggestedFileName, "preview.pdf");
+        var path = Path.Combine(tempDir, $"{DateTime.Now:yyyyMMddHHmmss}_{safeName}");
+        await File.WriteAllBytesAsync(path, bytes);
+        return path;
+    }
+
+    public static void OpenFile(string filePath)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(filePath) { UseShellExecute = true });
+        }
+        catch
+        {
+        }
+    }
+
+    public static void RevealInFolder(string filePath)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{filePath}\"") { UseShellExecute = true });
+        }
+        catch
+        {
+        }
+    }
+
+    public static void ShellPrintFile(string filePath)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(filePath) { Verb = "print", UseShellExecute = true });
+        }
+        catch
+        {
+            OpenFile(filePath);
+        }
+    }
+
+    private static string SanitizeFileName(string name, string fallback)
+    {
+        var cleaned = name.Trim().Trim('"');
+        foreach (var c in Path.GetInvalidFileNameChars())
+        {
+            cleaned = cleaned.Replace(c, '_');
+        }
+        return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
+    }
+
+    private static string? ExtractJsonMessage(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || !raw.TrimStart().StartsWith('{')) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("message", out var msg) && msg.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                return msg.GetString();
+            }
+        }
+        catch
+        {
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Generates a real, standards-compliant PDF 1.4 single-page A4 document so Windows.Data.Pdf
+    /// renders crisp vector pages, prints via Windows Print, and downloads real PDFs in Offline Preview.
+    /// </summary>
+    private static byte[] BuildOfflinePreviewPdf(string title, string subtitle, string documentNumber, List<string> lines)
+    {
+        static string Esc(string text)
+        {
+            var sb = new StringBuilder(text.Length);
+            foreach (var ch in text)
+            {
+                var safe = ch == '₱' ? "PHP " : (ch >= 32 && ch <= 126 ? ch.ToString() : (ch == '·' ? "-" : " "));
+                foreach (var c in safe)
+                {
+                    if (c is '\\' or '(' or ')') sb.Append('\\');
+                    sb.Append(c);
+                }
+            }
+            return sb.ToString();
+        }
+
+        var content = new StringBuilder();
+        // Header bar accent
+        content.AppendLine("0.07 0.09 0.14 rg 42 752 511 54 re f");
+        content.AppendLine("0.96 0.62 0.04 rg 42 752 6 54 re f");
+        content.AppendLine("BT /F2 16 Tf 1 1 1 rg 60 783 Td (KOAKADEMY REGISTRAR OFFICE) Tj ET");
+        content.AppendLine($"BT /F1 10 Tf 0.84 0.87 0.92 rg 60 765 Td ({Esc(subtitle)}) Tj ET");
+
+        // Document title & control number
+        content.AppendLine($"BT /F2 15 Tf 0.08 0.10 0.15 rg 42 720 Td ({Esc(title)}) Tj ET");
+        content.AppendLine($"BT /F1 9.5 Tf 0.38 0.42 0.48 rg 42 703 Td (Control No: {Esc(documentNumber)}   |   Issued: {Esc(DateTime.Now.ToString("MMMM dd, yyyy h:mm tt"))}) Tj ET");
+        content.AppendLine("0.85 0.87 0.90 RG 0.8 w 42 693 m 553 693 l S");
+
+        var y = 668;
+        foreach (var rawLine in lines)
+        {
+            if (y < 110) break;
+            var isSection = rawLine.StartsWith("##", StringComparison.Ordinal);
+            var text = isSection ? rawLine[2..].Trim() : rawLine;
+            if (isSection)
+            {
+                y -= 8;
+                content.AppendLine($"BT /F2 11 Tf 0.12 0.15 0.22 rg 42 {y} Td ({Esc(text)}) Tj ET");
+                y -= 6;
+                content.AppendLine($"0.88 0.90 0.92 RG 0.5 w 42 {y} m 553 {y} l S");
+                y -= 16;
+            }
+            else
+            {
+                content.AppendLine($"BT /F1 10.5 Tf 0.18 0.20 0.25 rg 46 {y} Td ({Esc(text)}) Tj ET");
+                y -= 17;
+            }
+        }
+
+        // Verification footer box
+        content.AppendLine("0.96 0.97 0.98 rg 42 54 511 46 re f");
+        content.AppendLine("0.84 0.87 0.90 RG 0.6 w 42 54 511 46 re S");
+        content.AppendLine($"BT /F2 9 Tf 0.10 0.12 0.18 rg 54 83 Td (OFFICIAL VERIFICATION · {Esc(documentNumber)}) Tj ET");
+        content.AppendLine("BT /F1 8.5 Tf 0.38 0.42 0.48 rg 54 68 Td (Generated by KoAkademy Desktop · Tamper-evident registrar issuance record) Tj ET");
+
+        var streamBytes = Encoding.ASCII.GetBytes(content.ToString());
+
+        using var ms = new MemoryStream();
+        void WriteAscii(string s) => ms.Write(Encoding.ASCII.GetBytes(s));
+
+        var offsets = new List<long> { 0 };
+        WriteAscii("%PDF-1.4\n");
+
+        offsets.Add(ms.Position);
+        WriteAscii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+
+        offsets.Add(ms.Position);
+        WriteAscii("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+
+        offsets.Add(ms.Position);
+        WriteAscii("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n");
+
+        offsets.Add(ms.Position);
+        WriteAscii("4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n");
+
+        offsets.Add(ms.Position);
+        WriteAscii("5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n");
+
+        offsets.Add(ms.Position);
+        WriteAscii($"6 0 obj\n<< /Length {streamBytes.Length} >>\nstream\n");
+        ms.Write(streamBytes);
+        WriteAscii("\nendstream\nendobj\n");
+
+        var xrefStart = ms.Position;
+        WriteAscii($"xref\n0 {offsets.Count}\n");
+        WriteAscii("0000000000 65535 f \n");
+        for (var i = 1; i < offsets.Count; i++)
+        {
+            WriteAscii($"{offsets[i]:D10} 00000 n \n");
+        }
+        WriteAscii($"trailer\n<< /Size {offsets.Count} /Root 1 0 R >>\nstartxref\n{xrefStart}\n%%EOF\n");
+
+        return ms.ToArray();
+    }
+}

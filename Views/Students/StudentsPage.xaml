@@ -1,0 +1,648 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="KoAkademyDesktop.Views.Students.StudentsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <SplitView
+        x:Name="InspectorSplitView"
+        DisplayMode="Overlay"
+        IsPaneOpen="False"
+        LightDismissOverlayMode="On"
+        OpenPaneLength="460"
+        PaneBackground="{ThemeResource KoDrawerBackgroundBrush}"
+        PaneOpened="InspectorSplitView_PaneOpened"
+        PanePlacement="Right">
+
+        <!-- Main Edge-to-Edge Directory Workspace -->
+        <Grid RowSpacing="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- 1. Edge-to-Edge Hairline Command Header -->
+            <Border Grid.Row="0" Style="{StaticResource KoCommandHeaderBarStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Student Directory" VerticalAlignment="Center" />
+                            <Border
+                                Padding="7,2,7,2"
+                                Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                VerticalAlignment="Center">
+                                <TextBlock
+                                    x:Name="HeaderStatsText"
+                                    Style="{StaticResource KoMonoTextStyle}"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="0 Enrolled · 0 Not Cleared" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="SubtitleText" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Manage student profiles, clearances, holds, and records" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button
+                            x:Name="NewStudentButton"
+                            Height="32"
+                            AutomationProperties.Name="Create New Student"
+                            Click="NewStudentButton_Click"
+                            Style="{StaticResource KoPrimaryButtonStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon FontSize="12" Glyph="&#xE710;" />
+                                <TextBlock FontSize="12.5" Text="New Student" />
+                            </StackPanel>
+                        </Button>
+                        <Button
+                            Width="32"
+                            Height="32"
+                            Padding="0"
+                            AutomationProperties.Name="Refresh Students"
+                            Click="RefreshButton_Click"
+                            ToolTipService.ToolTip="Refresh (F5)">
+                            <FontIcon FontSize="13" Glyph="&#xE72C;" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Inline Page Feedback InfoBar -->
+            <InfoBar x:Name="PageActionInfoBar" Grid.Row="1" Margin="24,8,24,0" IsClosable="True" IsOpen="False" Severity="Success" />
+
+            <!-- 2. Edge-to-Edge Two-Column Triage Workbench (Hairline Triage Rail | Full-Bleed Table) -->
+            <Grid Grid.Row="2" ColumnSpacing="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="196" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Architectural Triage Queues Rail -->
+                <Border
+                    Grid.Column="0"
+                    Padding="8,12,8,12"
+                    Background="{ThemeResource KoToolbarSurfaceBrush}"
+                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                    BorderThickness="0,0,1,0">
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            Margin="10,0,0,2"
+                            Style="{StaticResource KoEyebrowStyle}"
+                            Text="TRIAGE QUEUES" />
+                        <ListView
+                            x:Name="TriageListView"
+                            AutomationProperties.Name="Student Triage Queues"
+                            SelectionChanged="TriageListView_SelectionChanged"
+                            SelectionMode="Single" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Right Main Full-Bleed Directory Surface -->
+                <Grid Grid.Column="1" RowSpacing="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Unified Search & Filter Toolbar Strip -->
+                    <Border Grid.Row="0" Padding="20,6,24,6" Style="{StaticResource KoToolbarStripStyle}">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <AutoSuggestBox
+                                x:Name="SearchBox"
+                                Grid.Column="0"
+                                MaxWidth="360"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="Search Students"
+                                PlaceholderText="Search name, Student ID, program..."
+                                QueryIcon="Find"
+                                TextChanged="SearchBox_TextChanged" />
+
+                            <ComboBox
+                                x:Name="ProgramFilterComboBox"
+                                Grid.Column="1"
+                                MinWidth="136"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="Filter by Program"
+                                SelectionChanged="ProgramFilterComboBox_SelectionChanged" />
+
+                            <ToggleButton
+                                x:Name="SelectModeToggle"
+                                Grid.Column="2"
+                                Height="30"
+                                Padding="9,0"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="Toggle Multi-Select Bulk Actions"
+                                Checked="SelectModeToggle_Changed"
+                                Unchecked="SelectModeToggle_Changed">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <FontIcon FontSize="11.5" Glyph="&#xE762;" />
+                                    <TextBlock FontSize="12" Text="Select" />
+                                </StackPanel>
+                            </ToggleButton>
+
+                            <TextBlock
+                                x:Name="CountSummaryText"
+                                Grid.Column="3"
+                                Margin="4,0,0,0"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource KoMonoTextStyle}"
+                                FontSize="11.5"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="0 students" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Conditional Edge-to-Edge Bulk Action Strip -->
+                    <Border
+                        x:Name="BulkActionBar"
+                        Grid.Row="1"
+                        Padding="20,7,24,7"
+                        Background="{ThemeResource KoBrandAccentSoftBrush}"
+                        BorderBrush="{ThemeResource KoBrandAccentBrush}"
+                        BorderThickness="0,0,0,1"
+                        Visibility="Collapsed">
+                        <Grid>
+                            <TextBlock
+                                x:Name="BulkSelectionCountText"
+                                VerticalAlignment="Center"
+                                FontSize="12.5"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource KoBrandAccentTextBrush}"
+                                Text="0 selected" />
+
+                            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="BulkClearButton" Padding="10,4" Click="BulkClearButton_Click" Content="Mark Cleared" FontSize="12" />
+                                <Button x:Name="BulkPromoteButton" Padding="10,4" Click="BulkPromoteButton_Click" Content="Promote Year" FontSize="12" />
+                                <Button x:Name="BulkArchiveButton" Padding="10,4" Click="BulkArchiveButton_Click" Content="Archive" FontSize="12" />
+                                <Button x:Name="BulkRestoreButton" Padding="10,4" Click="BulkRestoreButton_Click" Content="Restore" FontSize="12" Visibility="Collapsed" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Full-Bleed Structured Data Table -->
+                    <Grid Grid.Row="2" Background="{ThemeResource KoWorkspaceSurfaceBrush}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Column Header Strip -->
+                        <Border Grid.Row="0" Padding="20,8,24,8" Style="{StaticResource KoTableColumnHeaderBarStyle}">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2.3*" />
+                                    <ColumnDefinition Width="1.05*" />
+                                    <ColumnDefinition Width="1.5*" />
+                                    <ColumnDefinition Width="0.95*" />
+                                    <ColumnDefinition Width="1.05*" />
+                                    <ColumnDefinition Width="1.05*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Style="{StaticResource KoTableHeaderTextStyle}" Text="STUDENT" />
+                                <TextBlock Grid.Column="1" Style="{StaticResource KoTableHeaderTextStyle}" Text="STUDENT ID" />
+                                <TextBlock Grid.Column="2" Style="{StaticResource KoTableHeaderTextStyle}" Text="PROGRAM &amp; YEAR" />
+                                <TextBlock Grid.Column="3" Style="{StaticResource KoTableHeaderTextStyle}" Text="STATUS" />
+                                <TextBlock Grid.Column="4" HorizontalAlignment="Right" Style="{StaticResource KoTableHeaderTextStyle}" Text="BALANCE" />
+                                <TextBlock Grid.Column="5" HorizontalAlignment="Right" Style="{StaticResource KoTableHeaderTextStyle}" Text="CLEARANCE" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Table Body -->
+                        <Grid Grid.Row="1">
+                            <ProgressBar
+                                x:Name="SearchProgressBar"
+                                Height="2.5"
+                                VerticalAlignment="Top"
+                                Canvas.ZIndex="10"
+                                Foreground="{ThemeResource KoBrandAccentBrush}"
+                                IsIndeterminate="True"
+                                Visibility="Collapsed" />
+
+                            <ProgressRing
+                                x:Name="LoadingRing"
+                                Width="28"
+                                Height="28"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                IsActive="False"
+                                Visibility="Collapsed" />
+
+                            <StackPanel
+                                x:Name="EmptyStatePanel"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Spacing="6"
+                                Visibility="Collapsed">
+                                <FontIcon FontSize="24" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE716;" />
+                                <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="No students match your current filter." />
+                            </StackPanel>
+
+                            <ListView
+                                x:Name="StudentsListView"
+                                Padding="0"
+                                AutomationProperties.Name="Students Table"
+                                IsItemClickEnabled="True"
+                                ItemClick="StudentsListView_ItemClick"
+                                SelectionChanged="StudentsListView_SelectionChanged"
+                                SelectionMode="Single">
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="20,0,24,0" />
+                                        <Setter Property="MinHeight" Value="56" />
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                            </ListView>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- Slide-Over Right Student 360° Inspector Drawer (Matches StudentInspectorDrawer on Web) -->
+        <SplitView.Pane>
+            <Border
+                Padding="22,18,22,20"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1,0,0,0">
+                <Grid x:Name="InspectorRootGrid" RowSpacing="14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Drawer Top Utility Bar (Step Prev/Next + Close) -->
+                    <Grid Grid.Row="0">
+                        <TextBlock VerticalAlignment="Center" Style="{StaticResource KoEyebrowStyle}" Text="STUDENT INSPECTOR" />
+                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="4">
+                            <Button
+                                x:Name="PrevStudentButton"
+                                Width="28"
+                                Height="28"
+                                Padding="0"
+                                AutomationProperties.Name="Previous Student"
+                                Click="PrevStudentButton_Click"
+                                ToolTipService.ToolTip="Previous student">
+                                <FontIcon FontSize="11" Glyph="&#xE70E;" />
+                            </Button>
+                            <Button
+                                x:Name="NextStudentButton"
+                                Width="28"
+                                Height="28"
+                                Padding="0"
+                                AutomationProperties.Name="Next Student"
+                                Click="NextStudentButton_Click"
+                                ToolTipService.ToolTip="Next student">
+                                <FontIcon FontSize="11" Glyph="&#xE70D;" />
+                            </Button>
+                            <Button
+                                x:Name="CloseDrawerButton"
+                                Width="28"
+                                Height="28"
+                                Padding="0"
+                                AutomationProperties.Name="Close Inspector Drawer"
+                                Click="CloseDrawerButton_Click"
+                                ToolTipService.ToolTip="Close (Esc)">
+                                <FontIcon FontSize="11" Glyph="&#xE711;" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Feedback InfoBar inside Drawer -->
+                    <InfoBar x:Name="ActionInfoBar" Grid.Row="1" IsClosable="True" IsOpen="False" Severity="Success" />
+
+                    <!-- Student Identity Header + Actions -->
+                    <Grid Grid.Row="2" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <PersonPicture
+                            x:Name="DetailAvatar"
+                            Grid.Column="0"
+                            Width="40"
+                            Height="40"
+                            VerticalAlignment="Top"
+                            DisplayName="Student" />
+
+                        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                            <TextBlock
+                                x:Name="DetailNameText"
+                                FontSize="17"
+                                FontWeight="SemiBold"
+                                Text="—"
+                                TextTrimming="CharacterEllipsis" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Border x:Name="DetailClearanceBadge" Style="{StaticResource KoPillBadgeStyle}">
+                                    <TextBlock x:Name="DetailClearanceText" FontSize="11" FontWeight="SemiBold" Text="Cleared" />
+                                </Border>
+                                <TextBlock
+                                    x:Name="DetailProgramText"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource KoCaptionMutedStyle}"
+                                    Text="—"
+                                    TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                            <Button
+                                x:Name="EditStudentButton"
+                                Height="30"
+                                Padding="11,0"
+                                AutomationProperties.Name="Edit Student Profile"
+                                Click="EditStudentButton_Click"
+                                Content="Edit"
+                                FontSize="12" />
+                            <Button
+                                x:Name="MoreActionsButton"
+                                Width="30"
+                                Height="30"
+                                Padding="0"
+                                AutomationProperties.Name="More Student Actions"
+                                ToolTipService.ToolTip="More Actions">
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="MoreActionsFlyout">
+                                        <MenuFlyoutItem x:Name="MenuChangeStatusItem" Click="MenuChangeStatus_Click" Text="Change Status..." />
+                                        <MenuFlyoutItem x:Name="MenuPlaceHoldItem" Click="MenuPlaceHold_Click" Text="Place Hold..." />
+                                        <MenuFlyoutItem x:Name="MenuPortalAccountItem" Click="MenuPortalAccount_Click" Text="Create / Link Portal Account" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem x:Name="MenuArchiveItem" Click="MenuArchive_Click" Text="Archive Student" />
+                                        <MenuFlyoutItem x:Name="MenuRestoreItem" Click="MenuRestore_Click" Text="Restore Student" Visibility="Collapsed" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                                <FontIcon FontSize="13" Glyph="&#xE712;" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Native WinUI 3 SelectorBar (4 Tabs) -->
+                    <Border
+                        Grid.Row="3"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="0,0,0,1">
+                        <SelectorBar
+                            x:Name="InspectorSelectorBar"
+                            MinWidth="400"
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.Name="Student Inspector Sections"
+                            SelectionChanged="InspectorSelectorBar_SelectionChanged">
+                            <SelectorBarItem x:Name="TabItemOverview" IsSelected="True" Tag="overview" Text="Overview" />
+                            <SelectorBarItem x:Name="TabItemProfile" Tag="profile" Text="Profile" />
+                            <SelectorBarItem x:Name="TabItemAcademics" Tag="academics" Text="Academics" />
+                            <SelectorBarItem x:Name="TabItemRecords" Tag="records" Text="Records" />
+                        </SelectorBar>
+                    </Border>
+
+                    <!-- Tab Content Area -->
+                    <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto">
+                        <Grid Padding="0,4,6,8">
+                            <!-- TAB 1: Overview -->
+                            <StackPanel x:Name="TabOverviewPanel" Spacing="16">
+                                <!-- Visual Tuition Settlement -->
+                                <Border Padding="14,12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                                    <StackPanel Spacing="8">
+                                        <Grid>
+                                            <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Tuition Settlement" />
+                                            <TextBlock x:Name="DetailBalanceText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00 due" />
+                                        </Grid>
+                                        <ProgressBar
+                                            x:Name="DetailTuitionBar"
+                                            Height="6"
+                                            CornerRadius="3"
+                                            Foreground="{ThemeResource KoSuccessBrush}"
+                                            Maximum="100"
+                                            Value="100" />
+                                        <Grid>
+                                            <TextBlock x:Name="DetailPaidText" Style="{StaticResource KoCaptionMutedStyle}" Text="Paid ₱0.00" />
+                                            <TextBlock x:Name="DetailTotalTuitionText" HorizontalAlignment="Right" Style="{StaticResource KoCaptionMutedStyle}" Text="Total ₱0.00" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Quick Clearance Control -->
+                                <Border Padding="14,12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Term Clearance" />
+                                            <TextBlock x:Name="ClearanceHintText" Style="{StaticResource KoCaptionMutedStyle}" Text="Cleared for enrollment &amp; grades" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button
+                                            x:Name="ToggleClearanceButton"
+                                            Grid.Column="1"
+                                            Height="30"
+                                            Padding="12,0"
+                                            AutomationProperties.Name="Toggle Student Clearance"
+                                            Click="ToggleClearanceButton_Click"
+                                            Content="Mark Not Cleared"
+                                            FontSize="12" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- Student Portal Account Control -->
+                                <Border Padding="14,12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Student Portal Account" />
+                                            <TextBlock x:Name="PortalAccountStatusText" Style="{StaticResource KoCaptionMutedStyle}" Text="Not provisioned" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <Button
+                                            x:Name="ProvisionPortalButton"
+                                            Grid.Column="1"
+                                            Height="30"
+                                            Padding="12,0"
+                                            AutomationProperties.Name="Provision Student Portal Account"
+                                            Click="MenuPortalAccount_Click"
+                                            Content="Create Account"
+                                            FontSize="12" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- Core Quick Facts -->
+                                <Border Padding="14,12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                                    <Grid RowSpacing="9" ColumnSpacing="14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Student ID" />
+                                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="DetailIdText" Style="{StaticResource KoMonoTextStyle}" Text="—" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Status" />
+                                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="DetailStatusText" FontWeight="SemiBold" Text="—" />
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Scholarship" />
+                                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DetailScholarshipText" Text="—" TextWrapping="Wrap" />
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Remarks" />
+                                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="DetailRemarksText" Text="—" TextWrapping="Wrap" />
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- TAB 2: Profile (Personal, Contact, Emergency, Family, Education) -->
+                            <StackPanel x:Name="TabProfilePanel" Spacing="14" Visibility="Collapsed">
+                                <TextBlock FontSize="13" FontWeight="SemiBold" Text="Contact &amp; Personal" />
+                                <Border Padding="14,12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                                    <Grid RowSpacing="8" ColumnSpacing="14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Email" />
+                                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="ProfileEmailText" Text="—" TextWrapping="Wrap" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Phone" />
+                                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ProfilePhoneText" Style="{StaticResource KoMonoTextStyle}" Text="—" />
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Birth Date" />
+                                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="ProfileBirthText" Text="—" />
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Gender / Civil" />
+                                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="ProfileGenderText" Text="—" />
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Address" />
+                                        <TextBlock Grid.Row="4" Grid.Column="1" x:Name="ProfileAddressText" Text="—" TextWrapping="Wrap" />
+                                    </Grid>
+                                </Border>
+
+                                <TextBlock FontSize="13" FontWeight="SemiBold" Text="Emergency &amp; Family" />
+                                <Border Padding="14,12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                                    <Grid RowSpacing="8" ColumnSpacing="14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Emergency" />
+                                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="ProfileEmergencyText" Text="—" TextWrapping="Wrap" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Father" />
+                                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ProfileFatherText" Text="—" TextWrapping="Wrap" />
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Mother" />
+                                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="ProfileMotherText" Text="—" TextWrapping="Wrap" />
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Education" />
+                                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="ProfileEducationText" Text="—" TextWrapping="Wrap" />
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- TAB 3: Academics (Classes & Schedule) -->
+                            <StackPanel x:Name="TabAcademicsPanel" Spacing="14" Visibility="Collapsed">
+                                <Border Padding="14,12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                                    <Grid RowSpacing="8" ColumnSpacing="14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="Student Type" />
+                                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="AcadTypeText" Text="—" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource KoCaptionMutedStyle}" Text="LRN" />
+                                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="AcadLrnText" Style="{StaticResource KoMonoTextStyle}" Text="—" />
+                                    </Grid>
+                                </Border>
+
+                                <TextBlock FontSize="13" FontWeight="SemiBold" Text="Enrolled Classes" />
+                                <StackPanel x:Name="EnrolledClassesListPanel" Spacing="8" />
+                            </StackPanel>
+
+                            <!-- TAB 4: Records (Holds, Documents & Payments) -->
+                            <StackPanel x:Name="TabRecordsPanel" Spacing="16" Visibility="Collapsed">
+                                <!-- Active Holds -->
+                                <StackPanel Spacing="8">
+                                    <Grid>
+                                        <TextBlock FontSize="13" FontWeight="SemiBold" Text="Active Holds" VerticalAlignment="Center" />
+                                        <Button
+                                            HorizontalAlignment="Right"
+                                            Padding="10,4"
+                                            Click="MenuPlaceHold_Click"
+                                            Content="+ Place Hold"
+                                            FontSize="11.5" />
+                                    </Grid>
+                                    <StackPanel x:Name="HoldsListPanel" Spacing="8" />
+                                </StackPanel>
+
+                                <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
+
+                                <!-- Submitted Documents -->
+                                <StackPanel Spacing="8">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Submitted Documents" />
+                                    <StackPanel x:Name="DocumentsListPanel" Spacing="8" />
+                                </StackPanel>
+
+                                <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
+
+                                <!-- Recent Payments -->
+                                <StackPanel Spacing="8">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Recent Payments" />
+                                    <StackPanel x:Name="PaymentsListPanel" Spacing="6" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </SplitView.Pane>
+    </SplitView>
+</Page>

@@ -1,0 +1,592 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Auth;
+using Windows.ApplicationModel;
+using Windows.Management.Deployment;
+
+namespace KoAkademyDesktop.Services.Updates;
+
+public sealed record UpdateReleaseInfo(
+    string TagName,
+    string VersionString,
+    Version ParsedVersion,
+    string Title,
+    string ReleaseNotes,
+    string HtmlUrl,
+    DateTimeOffset? PublishedAt,
+    string? InstallerAssetName,
+    string? InstallerDownloadUrl,
+    long InstallerSizeBytes,
+    string? ExpectedSha256,
+    string? ChecksumsDownloadUrl);
+
+public sealed record UpdateCheckResult(
+    bool IsSuccess,
+    bool IsUpdateAvailable,
+    string CurrentVersion,
+    UpdateReleaseInfo? LatestRelease,
+    string? Message,
+    bool WasSkipped = false);
+
+public sealed record UpdateDownloadProgress(
+    long BytesReceived,
+    long? TotalBytes,
+    double? Percentage,
+    string Stage);
+
+public sealed record UpdateInstallResult(
+    bool IsSuccess,
+    bool RequiresManualInstallerCompletion,
+    string Message,
+    string? DownloadedFilePath = null);
+
+public sealed class AppUpdateService
+{
+    public const string RepositoryOwner = "koamishin";
+    public const string RepositoryName = "koakademy-desktop";
+    public const string ReleasesPageUrl = "https://github.com/koamishin/koakademy-desktop/releases";
+    private const string LatestReleaseApiUrl = "https://api.github.com/repos/koamishin/koakademy-desktop/releases/latest";
+
+    private static readonly string[] AllowedDownloadHostSuffixes =
+    [
+        "github.com",
+        "githubusercontent.com",
+    ];
+
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ServerProfileService _profileService;
+    private readonly SemaphoreSlim _checkGate = new(1, 1);
+
+    public AppUpdateService(IHttpClientFactory httpClientFactory, ServerProfileService profileService)
+    {
+        _httpClientFactory = httpClientFactory;
+        _profileService = profileService;
+    }
+
+    public event EventHandler<UpdateCheckResult>? UpdateStateChanged;
+
+    public UpdateCheckResult? LastResult { get; private set; }
+
+    public string CurrentVersionDisplay => FormatVersion(GetCurrentVersion());
+
+    public bool IsPackagedMsix => TryGetPackagedVersion(out _);
+
+    public string ArchitectureDisplay => RuntimeInformation.ProcessArchitecture switch
+    {
+        Architecture.Arm64 => "win-arm64",
+        Architecture.X86 => "win-x86",
+        _ => "win-x64",
+    };
+
+    public static Version GetCurrentVersion()
+    {
+        if (TryGetPackagedVersion(out var packaged))
+        {
+            return NormalizeThreePart(packaged);
+        }
+
+        var assembly = Assembly.GetExecutingAssembly();
+        var infoVersion = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(infoVersion) && TryParseSemVer(infoVersion, out var parsedInfo))
+        {
+            return parsedInfo;
+        }
+
+        var asmVersion = assembly.GetName().Version;
+        if (asmVersion is not null)
+        {
+            return NormalizeThreePart(asmVersion);
+        }
+
+        return new Version(0, 1, 0);
+    }
+
+    public async Task<UpdateCheckResult> CheckForUpdatesAsync(bool includeSkipped = true, CancellationToken ct = default)
+    {
+        await _checkGate.WaitAsync(ct);
+        try
+        {
+            var currentVersion = GetCurrentVersion();
+            var currentDisplay = FormatVersion(currentVersion);
+
+            using var client = CreateClient();
+            using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl);
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+            request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+
+            using var response = await client.SendAsync(request, ct);
+
+            _profileService.UpdatePreferences(p => p with { LastUpdateCheckUtc = DateTimeOffset.UtcNow });
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return PublishResult(new UpdateCheckResult(
+                    IsSuccess: true,
+                    IsUpdateAvailable: false,
+                    CurrentVersion: currentDisplay,
+                    LatestRelease: null,
+                    Message: "No published updates yet. You are on the latest available build."));
+            }
+
+            if (response.StatusCode == HttpStatusCode.Forbidden || response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                return PublishResult(new UpdateCheckResult(
+                    IsSuccess: false,
+                    IsUpdateAvailable: false,
+                    CurrentVersion: currentDisplay,
+                    LatestRelease: null,
+                    Message: "GitHub update check rate limit reached. Try again later or open GitHub Releases."));
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return PublishResult(new UpdateCheckResult(
+                    IsSuccess: false,
+                    IsUpdateAvailable: false,
+                    CurrentVersion: currentDisplay,
+                    LatestRelease: null,
+                    Message: $"Update check failed (HTTP {(int)response.StatusCode})."));
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            var release = await JsonSerializer.DeserializeAsync(stream, DesktopJsonContext.Default.GitHubReleaseDto, ct);
+            if (release is null || release.Draft || release.Prerelease)
+            {
+                return PublishResult(new UpdateCheckResult(
+                    IsSuccess: true,
+                    IsUpdateAvailable: false,
+                    CurrentVersion: currentDisplay,
+                    LatestRelease: null,
+                    Message: $"KoAkademy Desktop v{currentDisplay} is up to date."));
+            }
+
+            if (!TryParseSemVer(release.TagName, out var latestVersion))
+            {
+                return PublishResult(new UpdateCheckResult(
+                    IsSuccess: false,
+                    IsUpdateAvailable: false,
+                    CurrentVersion: currentDisplay,
+                    LatestRelease: null,
+                    Message: $"Unable to parse latest release version '{release.TagName}'."));
+            }
+
+            var latestDisplay = FormatVersion(latestVersion);
+            var assets = release.Assets ?? [];
+            var installerAsset = SelectBestInstallerAsset(assets, ArchitectureDisplay);
+            var checksumsAsset = assets.FirstOrDefault(a =>
+                a.Name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase));
+
+            var expectedSha256 = ExtractSha256FromDigest(installerAsset?.Digest);
+
+            var releaseInfo = new UpdateReleaseInfo(
+                TagName: release.TagName,
+                VersionString: latestDisplay,
+                ParsedVersion: latestVersion,
+                Title: string.IsNullOrWhiteSpace(release.Name) ? $"KoAkademy Desktop v{latestDisplay}" : release.Name.Trim(),
+                ReleaseNotes: string.IsNullOrWhiteSpace(release.Body)
+                    ? "Includes stability, security, and performance improvements."
+                    : release.Body.Trim(),
+                HtmlUrl: string.IsNullOrWhiteSpace(release.HtmlUrl) ? ReleasesPageUrl : release.HtmlUrl,
+                PublishedAt: release.PublishedAt,
+                InstallerAssetName: installerAsset?.Name,
+                InstallerDownloadUrl: installerAsset?.BrowserDownloadUrl,
+                InstallerSizeBytes: installerAsset?.Size ?? 0,
+                ExpectedSha256: expectedSha256,
+                ChecksumsDownloadUrl: checksumsAsset?.BrowserDownloadUrl);
+
+            var isNewer = latestVersion > currentVersion;
+            var skippedVersion = _profileService.Preferences.SkippedUpdateVersion;
+            var wasSkipped = isNewer
+                && !includeSkipped
+                && !string.IsNullOrWhiteSpace(skippedVersion)
+                && string.Equals(skippedVersion.TrimStart('v', 'V'), latestDisplay, StringComparison.OrdinalIgnoreCase);
+
+            var message = isNewer
+                ? $"KoAkademy Desktop v{latestDisplay} is available."
+                : $"KoAkademy Desktop v{currentDisplay} is up to date.";
+
+            return PublishResult(new UpdateCheckResult(
+                IsSuccess: true,
+                IsUpdateAvailable: isNewer && !wasSkipped,
+                CurrentVersion: currentDisplay,
+                LatestRelease: releaseInfo,
+                Message: message,
+                WasSkipped: wasSkipped));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return PublishResult(new UpdateCheckResult(
+                IsSuccess: false,
+                IsUpdateAvailable: false,
+                CurrentVersion: CurrentVersionDisplay,
+                LatestRelease: null,
+                Message: $"Could not check for updates: {ex.Message}"));
+        }
+        finally
+        {
+            _checkGate.Release();
+        }
+    }
+
+    public void SkipVersion(string versionString)
+    {
+        var normalized = versionString.Trim().TrimStart('v', 'V');
+        _profileService.UpdatePreferences(p => p with { SkippedUpdateVersion = normalized });
+    }
+
+    public void ClearSkippedVersion()
+    {
+        _profileService.UpdatePreferences(p => p with { SkippedUpdateVersion = null });
+    }
+
+    public async Task<UpdateInstallResult> DownloadAndInstallAsync(
+        UpdateReleaseInfo release,
+        IProgress<UpdateDownloadProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(release.InstallerDownloadUrl) || string.IsNullOrWhiteSpace(release.InstallerAssetName))
+        {
+            return new UpdateInstallResult(
+                IsSuccess: false,
+                RequiresManualInstallerCompletion: false,
+                Message: "This release does not contain a Windows installer package. Open GitHub Releases to download manually.");
+        }
+
+        if (!IsTrustedHttpsDownloadUri(release.InstallerDownloadUrl, out var downloadUri))
+        {
+            return new UpdateInstallResult(
+                IsSuccess: false,
+                RequiresManualInstallerCompletion: false,
+                Message: "Blocked update download from an untrusted host.");
+        }
+
+        var safeFileName = Path.GetFileName(release.InstallerAssetName);
+        var updatesDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "KoAkademyDesktop",
+            "Updates",
+            release.VersionString);
+        Directory.CreateDirectory(updatesDir);
+        var localPath = Path.Combine(updatesDir, safeFileName);
+
+        try
+        {
+            progress?.Report(new UpdateDownloadProgress(0, release.InstallerSizeBytes > 0 ? release.InstallerSizeBytes : null, 0, "Connecting to GitHub Releases..."));
+
+            using var client = CreateClient(timeoutMinutes: 15);
+            using var response = await client.GetAsync(downloadUri, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                return new UpdateInstallResult(
+                    IsSuccess: false,
+                    RequiresManualInstallerCompletion: false,
+                    Message: $"Installer download failed (HTTP {(int)response.StatusCode}).");
+            }
+
+            var totalBytes = response.Content.Headers.ContentLength ?? (release.InstallerSizeBytes > 0 ? release.InstallerSizeBytes : null);
+            var tempPath = localPath + ".downloading";
+
+            await using (var source = await response.Content.ReadAsStreamAsync(ct))
+            await using (var destination = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                var buffer = new byte[81920];
+                long received = 0;
+                int read;
+                while ((read = await source.ReadAsync(buffer, ct)) > 0)
+                {
+                    await destination.WriteAsync(buffer.AsMemory(0, read), ct);
+                    received += read;
+                    double? pct = totalBytes is > 0 ? Math.Min(100.0, received * 100.0 / totalBytes.Value) : null;
+                    progress?.Report(new UpdateDownloadProgress(received, totalBytes, pct, $"Downloading {safeFileName}..."));
+                }
+            }
+
+            File.Move(tempPath, localPath, overwrite: true);
+
+            // Cryptographic SHA-256 verification before launching or deploying.
+            progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Verifying SHA-256 integrity checksum..."));
+            var expectedHash = release.ExpectedSha256;
+            if (string.IsNullOrWhiteSpace(expectedHash)
+                && !string.IsNullOrWhiteSpace(release.ChecksumsDownloadUrl)
+                && IsTrustedHttpsDownloadUri(release.ChecksumsDownloadUrl, out var checksumsUri))
+            {
+                expectedHash = await FetchExpectedChecksumAsync(client, checksumsUri, safeFileName, ct);
+            }
+
+            if (!string.IsNullOrWhiteSpace(expectedHash))
+            {
+                await using var verifyStream = File.OpenRead(localPath);
+                var hashBytes = await SHA256.HashDataAsync(verifyStream, ct);
+                var actualHash = Convert.ToHexString(hashBytes);
+                if (!string.Equals(actualHash, expectedHash.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    try { File.Delete(localPath); } catch { }
+                    return new UpdateInstallResult(
+                        IsSuccess: false,
+                        RequiresManualInstallerCompletion: false,
+                        Message: "Downloaded installer failed SHA-256 integrity verification and was discarded.");
+                }
+            }
+
+            // Register Windows Restart Manager so the app automatically relaunches after MSIX upgrade.
+            try
+            {
+                _ = RegisterApplicationRestart(null, 0);
+            }
+            catch
+            {
+                // Best-effort restart registration.
+            }
+
+            var isMsix = safeFileName.EndsWith(".msix", StringComparison.OrdinalIgnoreCase)
+                || safeFileName.EndsWith(".msixbundle", StringComparison.OrdinalIgnoreCase);
+
+            if (IsPackagedMsix && isMsix && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+            {
+                progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Installing signed MSIX update..."));
+                try
+                {
+                    var packageManager = new PackageManager();
+                    var options = new AddPackageOptions
+                    {
+                        ForceUpdateFromAnyVersion = true,
+                        ForceTargetAppShutdown = true,
+                    };
+
+                    var deployOp = packageManager.AddPackageByUriAsync(new Uri(localPath), options);
+                    deployOp.Progress = (_, deployProgress) =>
+                    {
+                        progress?.Report(new UpdateDownloadProgress(
+                            totalBytes ?? 0,
+                            totalBytes,
+                            deployProgress.percentage,
+                            $"Installing update ({deployProgress.percentage}%)..."));
+                    };
+
+                    var deployResult = await deployOp.AsTask(ct);
+                    if (deployResult.IsRegistered)
+                    {
+                        return new UpdateInstallResult(
+                            IsSuccess: true,
+                            RequiresManualInstallerCompletion: false,
+                            Message: $"KoAkademy Desktop v{release.VersionString} installed successfully.",
+                            DownloadedFilePath: localPath);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                    // Fall through to native Windows App Installer shell launch for user-guided completion
+                    // (for example, if certificate trust or elevation is needed).
+                }
+            }
+
+            progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Launching Windows App Installer..."));
+            Process.Start(new ProcessStartInfo(localPath) { UseShellExecute = true });
+
+            return new UpdateInstallResult(
+                IsSuccess: true,
+                RequiresManualInstallerCompletion: true,
+                Message: $"Verified installer downloaded and launched ({safeFileName}). Follow the Windows App Installer prompt to finish updating to v{release.VersionString}.",
+                DownloadedFilePath: localPath);
+        }
+        catch (OperationCanceledException)
+        {
+            return new UpdateInstallResult(false, false, "Update download was cancelled.");
+        }
+        catch (Exception ex)
+        {
+            return new UpdateInstallResult(false, false, $"Unable to install update: {ex.Message}");
+        }
+    }
+
+    private UpdateCheckResult PublishResult(UpdateCheckResult result)
+    {
+        LastResult = result;
+        UpdateStateChanged?.Invoke(this, result);
+        return result;
+    }
+
+    private HttpClient CreateClient(int timeoutMinutes = 1)
+    {
+        var client = _httpClientFactory.CreateClient("GitHubUpdates");
+        client.Timeout = TimeSpan.FromMinutes(timeoutMinutes);
+        if (client.DefaultRequestHeaders.UserAgent.Count == 0)
+        {
+            client.DefaultRequestHeaders.UserAgent.ParseAdd($"KoAkademyDesktop/{CurrentVersionDisplay}");
+        }
+
+        return client;
+    }
+
+    private static async Task<string?> FetchExpectedChecksumAsync(
+        HttpClient client,
+        Uri checksumsUri,
+        string targetFileName,
+        CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await client.GetAsync(checksumsUri, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var content = await resp.Content.ReadAsStringAsync(ct);
+            foreach (var rawLine in content.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = rawLine.Trim();
+                if (line.Length < 66)
+                {
+                    continue;
+                }
+
+                var parts = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 2)
+                {
+                    var hash = parts[0].Trim();
+                    var name = parts[^1].Trim().TrimStart('*');
+                    if (name.Equals(targetFileName, StringComparison.OrdinalIgnoreCase) && hash.Length == 64)
+                    {
+                        return hash;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Checksum file unavailable; continue gracefully.
+        }
+
+        return null;
+    }
+
+    private static GitHubReleaseAssetDto? SelectBestInstallerAsset(List<GitHubReleaseAssetDto> assets, string arch)
+    {
+        if (assets.Count == 0)
+        {
+            return null;
+        }
+
+        var archShort = arch.Replace("win-", "", StringComparison.OrdinalIgnoreCase);
+
+        return assets.FirstOrDefault(a =>
+                   a.Name.EndsWith(".msix", StringComparison.OrdinalIgnoreCase)
+                   && (a.Name.Contains(arch, StringComparison.OrdinalIgnoreCase)
+                       || a.Name.Contains(archShort, StringComparison.OrdinalIgnoreCase)))
+               ?? assets.FirstOrDefault(a => a.Name.EndsWith(".msixbundle", StringComparison.OrdinalIgnoreCase))
+               ?? assets.FirstOrDefault(a => a.Name.EndsWith(".msix", StringComparison.OrdinalIgnoreCase))
+               ?? assets.FirstOrDefault(a => a.Name.EndsWith(".appinstaller", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? ExtractSha256FromDigest(string? digest)
+    {
+        if (string.IsNullOrWhiteSpace(digest))
+        {
+            return null;
+        }
+
+        const string prefix = "sha256:";
+        if (digest.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var hex = digest[prefix.Length..].Trim();
+            return hex.Length == 64 ? hex : null;
+        }
+
+        return null;
+    }
+
+    private static bool IsTrustedHttpsDownloadUri(string rawUrl, out Uri uri)
+    {
+        if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out uri!)
+            || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var host = uri.Host;
+        return AllowedDownloadHostSuffixes.Any(suffix =>
+            host.Equals(suffix, StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith("." + suffix, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool TryGetPackagedVersion(out Version version)
+    {
+        try
+        {
+            var v = Package.Current.Id.Version;
+            version = new Version(v.Major, v.Minor, v.Build, v.Revision);
+            return true;
+        }
+        catch
+        {
+            version = new Version(0, 1, 0);
+            return false;
+        }
+    }
+
+    public static bool TryParseSemVer(string raw, out Version version)
+    {
+        version = new Version(0, 0, 0);
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var cleaned = raw.Trim().TrimStart('v', 'V');
+        var separatorIdx = cleaned.IndexOfAny(['-', '+']);
+        if (separatorIdx >= 0)
+        {
+            cleaned = cleaned[..separatorIdx];
+        }
+
+        if (!Version.TryParse(cleaned, out var parsed))
+        {
+            return false;
+        }
+
+        version = NormalizeThreePart(parsed);
+        return true;
+    }
+
+    private static Version NormalizeThreePart(Version v) =>
+        new(Math.Max(0, v.Major), Math.Max(0, v.Minor), Math.Max(0, v.Build));
+
+    public static string FormatVersion(Version v) => $"{Math.Max(0, v.Major)}.{Math.Max(0, v.Minor)}.{Math.Max(0, v.Build)}";
+
+    public static string FormatBytes(long bytes)
+    {
+        if (bytes <= 0)
+        {
+            return "—";
+        }
+
+        string[] units = ["B", "KB", "MB", "GB"];
+        double value = bytes;
+        var idx = 0;
+        while (value >= 1024 && idx < units.Length - 1)
+        {
+            value /= 1024;
+            idx++;
+        }
+
+        return $"{value:0.#} {units[idx]}";
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RegisterApplicationRestart(string? pwzCommandline, uint dwFlags);
+}

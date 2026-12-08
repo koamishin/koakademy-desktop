@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="KoAkademyDesktop.Views.Common.WorkspaceModulePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <StackPanel
+        MaxWidth="640"
+        HorizontalAlignment="Left"
+        Padding="40,28,40,36"
+        Spacing="24">
+
+        <StackPanel Spacing="4">
+            <TextBlock x:Name="ModuleTitleText" FontSize="26" FontWeight="SemiBold" Text="Workspace" />
+            <TextBlock x:Name="ContextSummaryText" Style="{StaticResource KoCaptionMutedStyle}" FontSize="13" />
+        </StackPanel>
+
+        <Border Padding="24,22" Style="{StaticResource KoCardBorderStyle}">
+            <StackPanel Spacing="16">
+                <Border
+                    Width="40"
+                    Height="40"
+                    HorizontalAlignment="Left"
+                    Background="{ThemeResource KoBrandAccentSoftBrush}"
+                    CornerRadius="10">
+                    <FontIcon
+                        x:Name="ModuleGlyph"
+                        FontSize="18"
+                        Foreground="{ThemeResource KoBrandAccentBrush}"
+                        Glyph="&#xE80F;" />
+                </Border>
+
+                <TextBlock
+                    x:Name="ModuleDescriptionText"
+                    FontSize="14"
+                    LineHeight="22"
+                    TextWrapping="Wrap" />
+
+                <Button
+                    Click="ReturnOverviewButton_Click"
+                    Content="Back to Overview" />
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</Page>

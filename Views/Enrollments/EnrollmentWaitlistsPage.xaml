@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="KoAkademyDesktop.Views.Enrollments.EnrollmentWaitlistsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid RowSpacing="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 1. Edge-to-Edge Hairline Command Header -->
+        <Border Grid.Row="0" Style="{StaticResource KoCommandHeaderBarStyle}">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button
+                            Height="22"
+                            Padding="4,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="BackToEnrollments_Click"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <FontIcon FontSize="10" Glyph="&#xE72B;" />
+                                <TextBlock FontSize="11.5" Text="Enrollments" />
+                            </StackPanel>
+                        </Button>
+                        <FontIcon VerticalAlignment="Center" FontSize="9" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE76C;" />
+                        <TextBlock VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" Text="Unassigned Seats &amp; Class Waitlists" />
+                    </StackPanel>
+                    <TextBlock x:Name="SubtitleText" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Assign open class sections to enrolled subjects and manage full-section queues." />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button x:Name="AutoAssignAllButton" Height="32" Click="AutoAssignAllButton_Click" Style="{StaticResource KoPrimaryButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12" Glyph="&#xE735;" />
+                            <TextBlock FontSize="12.5" Text="Auto-Assign Open Seats" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="RefreshButton" Width="32" Height="32" Padding="0" Click="RefreshButton_Click" ToolTipService.ToolTip="Refresh">
+                        <FontIcon FontSize="13" Glyph="&#xE72C;" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <InfoBar x:Name="PageInfoBar" Grid.Row="1" Margin="24,8,24,0" IsClosable="True" IsOpen="False" Severity="Success" />
+
+        <!-- 2. Compact 4-Tile KPI Band -->
+        <Grid Grid.Row="2" Padding="24,14,24,12" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Padding="14,11" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="2">
+                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="UNASSIGNED SEATS" />
+                    <TextBlock x:Name="KpiUnassignedText" FontSize="22" Style="{StaticResource KoKpiValueStyle}" Foreground="{ThemeResource KoWarningBrush}" Text="0" />
+                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Awaiting class section" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="1" Padding="14,11" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="2">
+                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="AUTO-ASSIGNABLE" />
+                    <TextBlock x:Name="KpiAutoAssignableText" FontSize="22" Style="{StaticResource KoKpiValueStyle}" Foreground="{ThemeResource KoSuccessBrush}" Text="0" />
+                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Open seats available" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Padding="14,11" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="2">
+                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="ALL SECTIONS FULL" />
+                    <TextBlock x:Name="KpiAllFullText" FontSize="22" Style="{StaticResource KoKpiValueStyle}" Foreground="{ThemeResource KoDangerBrush}" Text="0" />
+                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Needs new section or overload" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="3" Padding="14,11" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="2">
+                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="WAITING / PROMOTED" />
+                    <TextBlock x:Name="KpiWaitingText" FontSize="22" Style="{StaticResource KoKpiValueStyle}" Foreground="{ThemeResource KoInfoBrush}" Text="0 / 0" />
+                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Waitlist queue vs promoted" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 3. Edge-to-Edge Tabs & Search Toolbar Strip -->
+        <Border Grid.Row="3" Padding="24,4,24,4" BorderThickness="0,1,0,1" Style="{StaticResource KoToolbarStripStyle}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <SelectorBar
+                    x:Name="WaitlistModeSelectorBar"
+                    Grid.Column="0"
+                    Margin="-10,0,0,0"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="Waitlist Workspace Views"
+                    SelectionChanged="WaitlistModeSelectorBar_SelectionChanged">
+                    <SelectorBarItem x:Name="TabUnassignedItem" IsSelected="True" Tag="unassigned" Text="Unassigned Seats" />
+                    <SelectorBarItem x:Name="TabQueueItem" Tag="queue" Text="Waitlist Queue" />
+                </SelectorBar>
+
+                <AutoSuggestBox
+                    x:Name="SearchBox"
+                    Grid.Column="1"
+                    Width="300"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center"
+                    PlaceholderText="Filter student, ID, program, or subject..."
+                    QueryIcon="Find"
+                    TextChanged="SearchBox_TextChanged" />
+
+                <TextBlock
+                    x:Name="RowCountText"
+                    Grid.Column="2"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource KoMonoTextStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="0 items" />
+            </Grid>
+        </Border>
+
+        <!-- 4. Full-Bleed Unassigned Seats / Waitlist Queue Table -->
+        <Grid Grid.Row="4" Background="{ThemeResource KoWorkspaceSurfaceBrush}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Style="{StaticResource KoTableColumnHeaderBarStyle}">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.6*" />
+                        <ColumnDefinition Width="0.7*" />
+                        <ColumnDefinition Width="1.5*" />
+                        <ColumnDefinition Width="1.45*" />
+                        <ColumnDefinition Width="1.05*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Style="{StaticResource KoTableHeaderTextStyle}" Text="STUDENT" />
+                    <TextBlock Grid.Column="1" Style="{StaticResource KoTableHeaderTextStyle}" Text="PROGRAM" />
+                    <TextBlock Grid.Column="2" Style="{StaticResource KoTableHeaderTextStyle}" Text="SUBJECT" />
+                    <TextBlock x:Name="SectionColHeaderText" Grid.Column="3" Style="{StaticResource KoTableHeaderTextStyle}" Text="CLASS SECTION" />
+                    <TextBlock Grid.Column="4" HorizontalAlignment="Right" Style="{StaticResource KoTableHeaderTextStyle}" Text="ACTION" />
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="1">
+                <ProgressRing x:Name="LoadingRing" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" IsActive="False" Visibility="Collapsed" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="RowsContainer" Padding="24,8,24,16" Spacing="6" />
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+    </Grid>
+</Page>

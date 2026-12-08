@@ -1,0 +1,59 @@
+﻿using KoAkademyDesktop.Core.Context;
+using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Services.Updates;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Xaml;
+
+namespace KoAkademyDesktop;
+
+public partial class App : Application
+{
+    private Window? _window;
+
+    public static IServiceProvider Services { get; private set; } = null!;
+
+    public static MainWindow? MainWindowInstance { get; private set; }
+
+    public App()
+    {
+        InitializeComponent();
+        Services = ConfigureServices();
+    }
+
+    private static ServiceProvider ConfigureServices()
+    {
+        var services = new ServiceCollection();
+
+        services.AddSingleton<AppSessionContext>();
+        services.AddSingleton<CredentialVaultService>();
+        services.AddSingleton<ServerProfileService>();
+        services.AddSingleton<DesktopSocialOAuthService>();
+        services.AddSingleton<ThemeService>();
+
+        services.AddHttpClient<KoAkademyApiClient>();
+        services.AddHttpClient<AdminWorkspaceService>();
+        services.AddHttpClient<StudentManagementService>();
+        services.AddHttpClient<EnrollmentManagementService>();
+        services.AddHttpClient<DesktopDocumentService>();
+        services.AddHttpClient("GitHubUpdates");
+        services.AddSingleton<AppUpdateService>();
+        services.AddSingleton<AuthSessionService>();
+
+        return services.BuildServiceProvider();
+    }
+
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        var mainWindow = new MainWindow();
+        MainWindowInstance = mainWindow;
+        _window = mainWindow;
+
+        var themeService = Services.GetRequiredService<ThemeService>();
+        themeService.AttachWindow(mainWindow);
+
+        mainWindow.Activate();
+    }
+}
