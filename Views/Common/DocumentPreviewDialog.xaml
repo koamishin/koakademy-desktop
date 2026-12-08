@@ -65,20 +65,38 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Print + Save to Downloads -->
+                <!-- Print (1-Click Silent Print or Windows Print Dialog) + Save to Downloads -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button
+                    <SplitButton
                         x:Name="PrintButton"
                         Height="32"
-                        Padding="12,0"
                         AutomationProperties.Name="Print Document"
                         Click="PrintButton_Click"
                         IsEnabled="False">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon FontSize="12" Glyph="&#xE749;" />
-                            <TextBlock FontSize="12" Text="Print" />
+                            <TextBlock x:Name="PrintButtonLabel" FontSize="12" Text="Print" />
                         </StackPanel>
-                    </Button>
+                        <SplitButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem
+                                    x:Name="SilentPrintMenuItem"
+                                    Click="SilentPrintMenuItem_Click"
+                                    Text="Silent Direct Print">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE749;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem
+                                    Click="PrintWithDialogMenuItem_Click"
+                                    Text="Print with Windows Dialog...">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE713;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyout>
+                        </SplitButton.Flyout>
+                    </SplitButton>
 
                     <Button
                         x:Name="DownloadButton"

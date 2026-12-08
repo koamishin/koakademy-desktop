@@ -217,6 +217,9 @@ public sealed class DesktopDocumentService
         return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
     }
 
+    public static byte[] CreateLocalPdf(string title, string subtitle, string documentNumber, List<string> lines) =>
+        BuildOfflinePreviewPdf(title, subtitle, documentNumber, lines);
+
     private static string? ExtractJsonMessage(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw) || !raw.TrimStart().StartsWith('{')) return null;

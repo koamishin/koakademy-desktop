@@ -2,6 +2,7 @@
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +42,7 @@ public partial class App : Application
         services.AddHttpClient("GitHubUpdates");
         services.AddHttpClient("ServerBranding");
         services.AddSingleton<AppBrandingService>();
+        services.AddSingleton<DirectPrintService>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<AuthSessionService>();
 

@@ -272,6 +272,187 @@
                 </StackPanel>
             </Border>
 
+            <!-- Printers & Counter Hardware -->
+            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="18">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3">
+                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="Printers &amp; Counter Hardware" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Configure 1-click silent printing for thermal Official Receipts and laser registrar documents."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border
+                            x:Name="PrintersCountBadgeBorder"
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            Style="{StaticResource KoPillBadgeStyle}">
+                            <TextBlock
+                                x:Name="PrintersCountBadgeText"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                Text="0 printers" />
+                        </Border>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Thermal Receipt Printer (ESC/POS)" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Used for silent Official Receipt (OR) and shift X-reading slips in Cashier POS."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="ReceiptPrinterComboBox"
+                            Grid.Column="1"
+                            Width="250"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Default Thermal Receipt Printer"
+                            SelectionChanged="ReceiptPrinterComboBox_SelectionChanged" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Receipt Paper Width" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Match your thermal roll size for crisp column alignment."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="ReceiptPaperWidthComboBox"
+                            Grid.Column="1"
+                            Width="250"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Receipt Paper Width"
+                            SelectionChanged="ReceiptPaperWidthComboBox_SelectionChanged">
+                            <ComboBoxItem Content="80 mm (48 columns)" />
+                            <ComboBoxItem Content="58 mm (32 columns)" />
+                        </ComboBox>
+                    </Grid>
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Auto-Print OR &amp; Kick Cash Drawer" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Automatically print thermal receipts when posting payment, and pulse the cash drawer on Cash tender."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                            <CheckBox
+                                x:Name="AutoPrintReceiptCheckBox"
+                                AutomationProperties.Name="Auto-Print Receipt on Payment"
+                                Checked="ReceiptOptionsCheckBox_Changed"
+                                Content="Auto-print OR"
+                                Unchecked="ReceiptOptionsCheckBox_Changed" />
+                            <CheckBox
+                                x:Name="CashDrawerKickCheckBox"
+                                AutomationProperties.Name="Open Cash Drawer on Cash Payment"
+                                Checked="ReceiptOptionsCheckBox_Changed"
+                                Content="Kick drawer"
+                                Unchecked="ReceiptOptionsCheckBox_Changed" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Document Laser Printer (COR / Assessments)" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Print PDF enrollment documents in 1 click without opening the Windows print dialog."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="DocumentPrinterComboBox"
+                            Grid.Column="1"
+                            Width="250"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Default Document Printer"
+                            SelectionChanged="DocumentPrinterComboBox_SelectionChanged" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="1-Click Silent PDF Printing" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Send PDFs directly to the selected document printer when clicking Quick Print."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="SilentPrintDocumentsToggle"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Enable Silent Direct PDF Printing"
+                            OffContent="Off"
+                            OnContent="On"
+                            Toggled="SilentPrintDocumentsToggle_Toggled" />
+                    </Grid>
+
+                    <TextBlock
+                        x:Name="HardwareStatusText"
+                        Style="{StaticResource KoCaptionMutedStyle}"
+                        Text="Select your counter printers to enable zero-dialog printing."
+                        TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button
+                            x:Name="RefreshPrintersButton"
+                            AutomationProperties.Name="Refresh Installed Printers"
+                            Click="RefreshPrintersButton_Click"
+                            Content="Refresh Printers" />
+                        <Button
+                            x:Name="TestReceiptPrintButton"
+                            AutomationProperties.Name="Print Test Thermal Receipt"
+                            Click="TestReceiptPrintButton_Click"
+                            Content="Test Thermal Receipt" />
+                        <Button
+                            x:Name="TestCashDrawerButton"
+                            AutomationProperties.Name="Test Cash Drawer Pulse"
+                            Click="TestCashDrawerButton_Click"
+                            Content="Kick Drawer" />
+                        <Button
+                            x:Name="TestDocumentPrintButton"
+                            AutomationProperties.Name="Print Test Document Page"
+                            Click="TestDocumentPrintButton_Click"
+                            Content="Test Document Print" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Account Session -->
             <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
                 <StackPanel Spacing="16">

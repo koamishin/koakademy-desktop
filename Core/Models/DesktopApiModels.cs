@@ -74,6 +74,12 @@ public sealed record AppPreferences
     public bool MinimizeToTray { get; init; }
     public string? DefaultReceiptPrinter { get; init; }
     public string? DefaultDocumentPrinter { get; init; }
+    public int ReceiptPaperWidthMm { get; init; } = 80;
+    public bool OpenCashDrawerOnCashPayment { get; init; }
+    public bool SilentPrintDocuments { get; init; } = true;
+    public bool AutoPrintReceiptOnPayment { get; init; } = true;
+    public bool EnableGlobalBarcodeScanner { get; init; } = true;
+    public bool EnableDesktopNotifications { get; init; } = true;
     public bool AutoCheckUpdates { get; init; } = true;
     public string? SkippedUpdateVersion { get; init; }
     public DateTimeOffset? LastUpdateCheckUtc { get; init; }

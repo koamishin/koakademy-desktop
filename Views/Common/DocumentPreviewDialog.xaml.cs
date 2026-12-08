@@ -1,6 +1,9 @@
 using System.Runtime.InteropServices.WindowsRuntime;
+using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -16,6 +19,8 @@ namespace KoAkademyDesktop.Views.Common;
 public sealed partial class DocumentPreviewDialog : ContentDialog
 {
     private readonly FetchedDocumentResult _document;
+    private readonly DirectPrintService _directPrintService;
+    private readonly ServerProfileService _profileService;
     private readonly List<BitmapImage> _pageImages = [];
     private readonly List<Border> _pageFrames = [];
     private double _zoom = 1.0;
@@ -31,12 +36,27 @@ public sealed partial class DocumentPreviewDialog : ContentDialog
     {
         InitializeComponent();
         _document = document;
+        _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
+        _profileService = App.Services.GetRequiredService<ServerProfileService>();
         Loaded += DocumentPreviewDialog_Loaded;
         Unloaded += DocumentPreviewDialog_Unloaded;
     }
 
     private async void DocumentPreviewDialog_Loaded(object sender, RoutedEventArgs e)
     {
+        var prefs = _profileService.Preferences;
+        var hasSilentPrinter = prefs.SilentPrintDocuments && !string.IsNullOrWhiteSpace(prefs.DefaultDocumentPrinter);
+        PrintButtonLabel.Text = hasSilentPrinter ? "Quick Print" : "Print";
+        SilentPrintMenuItem.Text = !string.IsNullOrWhiteSpace(prefs.DefaultDocumentPrinter)
+            ? $"Silent Direct Print ({prefs.DefaultDocumentPrinter})"
+            : "Silent Direct Print (configure in Settings)";
+        SilentPrintMenuItem.IsEnabled = !string.IsNullOrWhiteSpace(prefs.DefaultDocumentPrinter);
+        ToolTipService.SetToolTip(
+            PrintButton,
+            hasSilentPrinter
+                ? $"1-click silent print to {prefs.DefaultDocumentPrinter}"
+                : "Print document via Windows Print Dialog");
+
         DocTitleText.Text = _document.Title;
         var sizeKb = Math.Max(1, _document.Bytes.Length / 1024);
         var docPart = string.IsNullOrWhiteSpace(_document.DocumentNumber) ? _document.FileName : $"{_document.DocumentNumber} · {_document.FileName}";
@@ -197,7 +217,47 @@ public sealed partial class DocumentPreviewDialog : ContentDialog
         }
     }
 
-    private async void PrintButton_Click(object sender, RoutedEventArgs e)
+    private async void PrintButton_Click(SplitButton sender, SplitButtonClickEventArgs args)
+    {
+        var prefs = _profileService.Preferences;
+        if (prefs.SilentPrintDocuments && !string.IsNullOrWhiteSpace(prefs.DefaultDocumentPrinter))
+        {
+            await ExecuteSilentPrintAsync();
+        }
+        else
+        {
+            await ExecuteInteractivePrintAsync();
+        }
+    }
+
+    private async void SilentPrintMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        await ExecuteSilentPrintAsync();
+    }
+
+    private async void PrintWithDialogMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        await ExecuteInteractivePrintAsync();
+    }
+
+    private async Task ExecuteSilentPrintAsync()
+    {
+        PrintButton.IsEnabled = false;
+        var prevLabel = PrintButtonLabel.Text;
+        PrintButtonLabel.Text = "Printing...";
+        try
+        {
+            var result = await _directPrintService.PrintPdfSilentlyAsync(_document.Bytes, _document.Title);
+            ShowFeedback(result.Message, isError: !result.IsSuccess, showSavedActions: _savedDownloadsPath is not null);
+        }
+        finally
+        {
+            PrintButtonLabel.Text = prevLabel;
+            PrintButton.IsEnabled = true;
+        }
+    }
+
+    private async Task ExecuteInteractivePrintAsync()
     {
         PrintButton.IsEnabled = false;
         try

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
 using KoAkademyDesktop.Views.Common;
@@ -18,10 +20,12 @@ public sealed partial class SettingsPage : Page
     private readonly ThemeService _themeService;
     private readonly AppBrandingService _brandingService;
     private readonly ServerProfileService _profileService;
+    private readonly DirectPrintService _directPrintService;
     private readonly AppSessionContext _session;
     private readonly AuthSessionService _authService;
     private readonly AppUpdateService _updateService;
     private List<ServerProfile> _serverList = [];
+    private List<InstalledPrinterInfo> _installedPrinters = [];
     private UpdateReleaseInfo? _availableRelease;
     private bool _isInitializing = true;
 
@@ -32,6 +36,7 @@ public sealed partial class SettingsPage : Page
         _themeService = App.Services.GetRequiredService<ThemeService>();
         _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
+        _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _authService = App.Services.GetRequiredService<AuthSessionService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
@@ -81,6 +86,7 @@ public sealed partial class SettingsPage : Page
         ApplyUpdateStatus(_updateService.LastResult);
 
         RefreshServerBrandingCard();
+        RefreshPrintersUi();
 
         SessionUserText.Text = _session.User is not null
             ? $"{_session.User.Name} · {_session.User.RoleLabel}"
@@ -468,6 +474,222 @@ public sealed partial class SettingsPage : Page
         }
 
         _profileService.UpdatePreferences(p => p with { RequireWindowsHelloOnLaunch = WindowsHelloToggle.IsOn });
+    }
+
+    private void RefreshPrintersUi()
+    {
+        var previousInit = _isInitializing;
+        _isInitializing = true;
+
+        var prefs = _profileService.Preferences;
+        _installedPrinters = [.. _directPrintService.GetInstalledPrinters()];
+        PrintersCountBadgeText.Text = _installedPrinters.Count == 1
+            ? "1 printer"
+            : $"{_installedPrinters.Count} printers";
+
+        ReceiptPrinterComboBox.Items.Clear();
+        ReceiptPrinterComboBox.Items.Add("(Preview Only / None)");
+        DocumentPrinterComboBox.Items.Clear();
+        DocumentPrinterComboBox.Items.Add("(Use Windows Print Dialog)");
+
+        var receiptIdx = 0;
+        var docIdx = 0;
+
+        for (var i = 0; i < _installedPrinters.Count; i++)
+        {
+            var printer = _installedPrinters[i];
+            ReceiptPrinterComboBox.Items.Add(printer.DisplayLabel);
+            DocumentPrinterComboBox.Items.Add(printer.DisplayLabel);
+
+            if (!string.IsNullOrWhiteSpace(prefs.DefaultReceiptPrinter)
+                && string.Equals(printer.Name, prefs.DefaultReceiptPrinter, StringComparison.OrdinalIgnoreCase))
+            {
+                receiptIdx = i + 1;
+            }
+
+            if (!string.IsNullOrWhiteSpace(prefs.DefaultDocumentPrinter)
+                && string.Equals(printer.Name, prefs.DefaultDocumentPrinter, StringComparison.OrdinalIgnoreCase))
+            {
+                docIdx = i + 1;
+            }
+        }
+
+        ReceiptPrinterComboBox.SelectedIndex = receiptIdx;
+        DocumentPrinterComboBox.SelectedIndex = docIdx;
+        ReceiptPaperWidthComboBox.SelectedIndex = prefs.ReceiptPaperWidthMm <= 60 ? 1 : 0;
+        AutoPrintReceiptCheckBox.IsChecked = prefs.AutoPrintReceiptOnPayment;
+        CashDrawerKickCheckBox.IsChecked = prefs.OpenCashDrawerOnCashPayment;
+        SilentPrintDocumentsToggle.IsOn = prefs.SilentPrintDocuments;
+
+        var receiptSummary = string.IsNullOrWhiteSpace(prefs.DefaultReceiptPrinter)
+            ? "Receipt: Preview only"
+            : $"Receipt: {prefs.DefaultReceiptPrinter} ({prefs.ReceiptPaperWidthMm}mm)";
+        var docSummary = string.IsNullOrWhiteSpace(prefs.DefaultDocumentPrinter)
+            ? "Documents: Windows Print Dialog"
+            : $"Documents: {prefs.DefaultDocumentPrinter} ({(prefs.SilentPrintDocuments ? "Silent 1-click" : "Dialog")})";
+        HardwareStatusText.Text = $"{receiptSummary} · {docSummary}";
+
+        _isInitializing = previousInit;
+    }
+
+    private void ReceiptPrinterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        var idx = ReceiptPrinterComboBox.SelectedIndex;
+        var selectedName = idx > 0 && idx <= _installedPrinters.Count ? _installedPrinters[idx - 1].Name : null;
+        _profileService.UpdatePreferences(p => p with { DefaultReceiptPrinter = selectedName });
+        RefreshPrintersUi();
+    }
+
+    private void ReceiptPaperWidthComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        var widthMm = ReceiptPaperWidthComboBox.SelectedIndex == 1 ? 58 : 80;
+        _profileService.UpdatePreferences(p => p with { ReceiptPaperWidthMm = widthMm });
+        RefreshPrintersUi();
+    }
+
+    private void ReceiptOptionsCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        _profileService.UpdatePreferences(p => p with
+        {
+            AutoPrintReceiptOnPayment = AutoPrintReceiptCheckBox.IsChecked == true,
+            OpenCashDrawerOnCashPayment = CashDrawerKickCheckBox.IsChecked == true,
+        });
+    }
+
+    private void DocumentPrinterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        var idx = DocumentPrinterComboBox.SelectedIndex;
+        var selectedName = idx > 0 && idx <= _installedPrinters.Count ? _installedPrinters[idx - 1].Name : null;
+        _profileService.UpdatePreferences(p => p with { DefaultDocumentPrinter = selectedName });
+        RefreshPrintersUi();
+    }
+
+    private void SilentPrintDocumentsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        _profileService.UpdatePreferences(p => p with { SilentPrintDocuments = SilentPrintDocumentsToggle.IsOn });
+        RefreshPrintersUi();
+    }
+
+    private void RefreshPrintersButton_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshPrintersUi();
+        HardwareStatusText.Text = $"Refreshed Windows printer list ({_installedPrinters.Count} detected).";
+    }
+
+    private async void TestReceiptPrintButton_Click(object sender, RoutedEventArgs e)
+    {
+        var sample = new ReceiptPrintPayload(
+            InstitutionName: _brandingService.CurrentAppName,
+            CampusName: _session.ActiveSchoolDisplay,
+            TermLabel: _session.ActiveTermDisplay,
+            ReceiptNumber: $"TEST-{DateTime.Now:HHmmss}",
+            PaidAt: DateTimeOffset.Now,
+            CashierName: _session.User?.Name ?? "Counter Operator",
+            StudentName: "Sample Student",
+            StudentId: "2025-0001",
+            Program: "BSCS · 1st Year",
+            PaymentMethod: "Cash",
+            ReferenceNumber: null,
+            AmountPaid: 5000.00,
+            CashTendered: 5000.00,
+            ChangeDue: 0.00,
+            BalanceAfter: 12500.00,
+            Remarks: "Printer alignment test");
+
+        if (!_directPrintService.HasDefaultReceiptPrinter)
+        {
+            if (XamlRoot is null)
+            {
+                return;
+            }
+
+            var preview = _directPrintService.BuildReceiptTextPreview(sample);
+            var dlg = new ContentDialog
+            {
+                Title = $"Thermal Receipt Preview ({_profileService.Preferences.ReceiptPaperWidthMm} mm)",
+                Content = new ScrollViewer
+                {
+                    MaxHeight = 420,
+                    Content = new TextBlock
+                    {
+                        Text = preview,
+                        FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                        FontSize = 12,
+                        IsTextSelectionEnabled = true,
+                    },
+                },
+                CloseButtonText = "Close",
+                XamlRoot = XamlRoot,
+            };
+            await dlg.ShowAsync();
+            return;
+        }
+
+        var res = _directPrintService.PrintThermalReceipt(sample, kickCashDrawer: false);
+        HardwareStatusText.Text = res.Message;
+    }
+
+    private void TestCashDrawerButton_Click(object sender, RoutedEventArgs e)
+    {
+        var res = _directPrintService.KickCashDrawer();
+        HardwareStatusText.Text = res.Message;
+    }
+
+    private async void TestDocumentPrintButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_directPrintService.HasDefaultDocumentPrinter)
+        {
+            HardwareStatusText.Text = "Select a Document Laser Printer first to test silent PDF printing.";
+            return;
+        }
+
+        TestDocumentPrintButton.IsEnabled = false;
+        HardwareStatusText.Text = $"Sending test PDF page to {_profileService.Preferences.DefaultDocumentPrinter}...";
+
+        var docTitle = $"{_brandingService.CurrentAppName} · Printer Test Page";
+        var pdfBytes = DesktopDocumentService.CreateLocalPdf(
+            docTitle,
+            $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}",
+            $"PRN-{DateTime.Now:yyyyMMdd-HHmmss}",
+            [
+                "## DIRECT SILENT PRINT VERIFICATION",
+                $"Workstation: {Environment.MachineName}",
+                $"Target Printer: {_profileService.Preferences.DefaultDocumentPrinter}",
+                $"Operator: {_session.User?.Name ?? "Administrator"}",
+                $"Timestamp: {DateTime.Now:MMMM dd, yyyy h:mm:ss tt}",
+                "## STATUS",
+                "If this page printed without a Windows print dialog, 1-click silent printing is active.",
+            ]);
+
+        var res = await _directPrintService.PrintPdfSilentlyAsync(pdfBytes, docTitle);
+        HardwareStatusText.Text = res.Message;
+
+        TestDocumentPrintButton.IsEnabled = true;
     }
 
     private async void SyncSessionButton_Click(object sender, RoutedEventArgs e)
