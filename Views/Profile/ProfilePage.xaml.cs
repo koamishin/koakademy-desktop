@@ -21,6 +21,7 @@ public sealed partial class ProfilePage : Page
 {
     private readonly ProfileAccountService _profileApi;
     private readonly ServerProfileService _serverProfiles;
+    private readonly AppBrandingService _brandingService;
     private readonly AppSessionContext _session;
 
     private ProfilePayloadDto? _profile;
@@ -33,6 +34,7 @@ public sealed partial class ProfilePage : Page
 
         _profileApi = App.Services.GetRequiredService<ProfileAccountService>();
         _serverProfiles = App.Services.GetRequiredService<ServerProfileService>();
+        _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
 
         Loaded += ProfilePage_Loaded;
@@ -43,6 +45,8 @@ public sealed partial class ProfilePage : Page
     private async void ProfilePage_Loaded(object sender, RoutedEventArgs e)
     {
         LoadLocalCounterIdentity();
+        UpdateWorkstationSnapshot();
+        UpdateReceiptPreview();
         await LoadProfileAndDevicesAsync();
     }
 
@@ -51,6 +55,45 @@ public sealed partial class ProfilePage : Page
         var prefs = _serverProfiles.Preferences;
         CounterWindowLabelBox.Text = prefs.CounterWindowLabel ?? string.Empty;
         ReceiptCashierNameBox.Text = prefs.ReceiptCashierDisplayName ?? string.Empty;
+        HeroCounterStatusText.Text = !string.IsNullOrWhiteSpace(prefs.CounterWindowLabel)
+            ? prefs.CounterWindowLabel
+            : "Default Counter";
+    }
+
+    private void UpdateWorkstationSnapshot()
+    {
+        SnapshotMachineText.Text = Environment.MachineName;
+        SnapshotServerText.Text = _session.ActiveServer?.BaseUrl ?? _serverProfiles.GetActiveProfile().BaseUrl;
+        SnapshotTermText.Text = !string.IsNullOrWhiteSpace(_session.ActiveTermDisplay)
+            ? $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}"
+            : _session.ActiveSchoolDisplay;
+
+        if (_session.ActiveServer is not null)
+        {
+            HeroServerContextText.Text = $"Connected to {_brandingService.CurrentAppName} ({_session.ActiveServer.BaseUrl}) · Drop a photo anywhere on this card to update avatar.";
+        }
+    }
+
+    private void UpdateReceiptPreview()
+    {
+        var orgName = (_brandingService.CurrentAppName ?? "KOAKADEMY").ToUpperInvariant();
+        var campus = !string.IsNullOrWhiteSpace(_session.ActiveSchoolDisplay) ? _session.ActiveSchoolDisplay : "Main Campus";
+        var counter = !string.IsNullOrWhiteSpace(CounterWindowLabelBox.Text)
+            ? CounterWindowLabelBox.Text.Trim()
+            : "Window 1 (Default)";
+        var cashier = !string.IsNullOrWhiteSpace(ReceiptCashierNameBox.Text)
+            ? ReceiptCashierNameBox.Text.Trim()
+            : (!string.IsNullOrWhiteSpace(FullNameBox.Text) ? FullNameBox.Text.Trim() : (_session.User?.Name ?? "Administrator"));
+
+        ReceiptPreviewOrgText.Text = orgName;
+        ReceiptPreviewCampusText.Text = campus;
+        ReceiptPreviewWindowText.Text = $"COUNTER : {counter}";
+        ReceiptPreviewCashierText.Text = $"CASHIER : {cashier}";
+    }
+
+    private void CounterPreviewInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateReceiptPreview();
     }
 
     private async Task LoadProfileAndDevicesAsync()
@@ -97,6 +140,7 @@ public sealed partial class ProfilePage : Page
             CountryBox.Text = user.Country ?? string.Empty;
             PostalCodeBox.Text = user.PostalCode ?? string.Empty;
             BioBox.Text = user.Bio ?? string.Empty;
+            UpdateReceiptPreview();
         }
 
         ApplyMfaSummary(payload.Mfa);
@@ -137,6 +181,7 @@ public sealed partial class ProfilePage : Page
     {
         if (mfa is null)
         {
+            HeroMfaStatusText.Text = "Unavailable";
             return;
         }
 
@@ -157,6 +202,9 @@ public sealed partial class ProfilePage : Page
         MfaStatePill.Background = BrushOf(protectedNow ? "KoSuccessSoftBrush" : "KoWarningSoftBrush");
         MfaStatePillText.Foreground = BrushOf(protectedNow ? "KoSuccessBrush" : "KoWarningBrush");
 
+        HeroMfaStatusText.Text = protectedNow ? "Protected" : "Action Needed";
+        HeroMfaStatusText.Foreground = BrushOf(protectedNow ? "KoSuccessBrush" : "KoWarningBrush");
+
         if (!string.IsNullOrWhiteSpace(mfa.EmailAuthentication?.Email))
         {
             MfaEmailSubtitleText.Text = $"Send 6-digit verification codes to {mfa.EmailAuthentication.Email}.";
@@ -173,12 +221,17 @@ public sealed partial class ProfilePage : Page
 
     private void RenderActiveDevices(List<ActiveTokenDto> tokens)
     {
+        CurrentDevicePanel.Children.Clear();
         DevicesListPanel.Children.Clear();
+
         DevicesCountText.Text = $"{tokens.Count} active {(tokens.Count == 1 ? "device session" : "device sessions")} signed in to this account.";
+        HeroDevicesStatusText.Text = tokens.Count == 1 ? "1 active session" : $"{tokens.Count} active sessions";
         SignOutAllDevicesButton.IsEnabled = tokens.Count > 0;
 
         if (tokens.Count == 0)
         {
+            CurrentDeviceSection.Visibility = Visibility.Collapsed;
+            OtherDevicesHeaderText.Text = "SIGNED-IN SESSIONS";
             DevicesListPanel.Children.Add(new TextBlock
             {
                 Text = "No active API device tokens found.",
@@ -188,104 +241,165 @@ public sealed partial class ProfilePage : Page
             return;
         }
 
+        var currentTokens = new List<ActiveTokenDto>();
+        var otherTokens = new List<ActiveTokenDto>();
+
         foreach (var token in tokens)
         {
-            var captured = token;
-            var isCurrentMachine = !string.IsNullOrWhiteSpace(captured.Name)
-                && captured.Name.Contains(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
-
-            var card = new Border
-            {
-                Padding = new Thickness(14, 12, 14, 12),
-                Background = BrushOf("KoSurfaceSubtleBrush"),
-                BorderBrush = BrushOf(isCurrentMachine ? "KoBrandAccentBrush" : "KoHairlineBorderBrush"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-            };
-
-            var row = new Grid { ColumnSpacing = 12 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var isMobile = captured.Name.Contains("Mobile", StringComparison.OrdinalIgnoreCase)
-                || captured.Name.Contains("iPhone", StringComparison.OrdinalIgnoreCase)
-                || captured.Name.Contains("Android", StringComparison.OrdinalIgnoreCase);
-
-            var tile = EnterpriseVisualHelper.CreateCategoryTile(
-                this,
-                isMobile ? "\uE8EA" : "\uE7F8",
-                isCurrentMachine ? "KoBrandAccentSoftBrush" : "KoInfoSoftBrush",
-                isCurrentMachine ? "KoBrandAccentBrush" : "KoInfoBrush",
-                size: 34);
-
-            var stack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            titleRow.Children.Add(new TextBlock
-            {
-                Text = captured.Name,
-                FontSize = 13,
-                FontWeight = FontWeights.SemiBold,
-            });
+            var isCurrentMachine = !string.IsNullOrWhiteSpace(token.Name)
+                && token.Name.Contains(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
             if (isCurrentMachine)
             {
-                titleRow.Children.Add(new Border
-                {
-                    Padding = new Thickness(6, 1, 6, 1),
-                    CornerRadius = new CornerRadius(4),
-                    Background = BrushOf("KoSuccessSoftBrush"),
-                    Child = new TextBlock
-                    {
-                        Text = "This PC",
-                        FontSize = 10,
-                        FontWeight = FontWeights.SemiBold,
-                        Foreground = BrushOf("KoSuccessBrush"),
-                    },
-                });
+                currentTokens.Add(token);
             }
-            stack.Children.Add(titleRow);
-
-            var lastUsed = FormatRelativeIso(captured.LastUsedAt) ?? "Never used";
-            var created = FormatRelativeIso(captured.CreatedAt) ?? "Unknown";
-            stack.Children.Add(new TextBlock
+            else
             {
-                Text = $"Last active {lastUsed} · Signed in {created}",
-                FontSize = 11.5,
-                Foreground = BrushOf("TextFillColorSecondaryBrush"),
-            });
-
-            var revokeBtn = new Button
-            {
-                Content = "Revoke",
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            revokeBtn.Click += async (_, _) =>
-            {
-                revokeBtn.IsEnabled = false;
-                var res = await _profileApi.RevokeTokenAsync(captured.Id);
-                if (res.IsSuccess)
-                {
-                    ShowFeedback(InfoBarSeverity.Success, $"Revoked device '{captured.Name}'.");
-                    var fresh = await _profileApi.GetActiveTokensAsync();
-                    if (fresh.IsSuccess && fresh.Data is not null) RenderActiveDevices(fresh.Data);
-                }
-                else
-                {
-                    revokeBtn.IsEnabled = true;
-                    ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not revoke session.");
-                }
-            };
-
-            Grid.SetColumn(tile, 0);
-            Grid.SetColumn(stack, 1);
-            Grid.SetColumn(revokeBtn, 2);
-            row.Children.Add(tile);
-            row.Children.Add(stack);
-            row.Children.Add(revokeBtn);
-
-            card.Child = row;
-            DevicesListPanel.Children.Add(card);
+                otherTokens.Add(token);
+            }
         }
+
+        CurrentDeviceSection.Visibility = currentTokens.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var token in currentTokens)
+        {
+            CurrentDevicePanel.Children.Add(BuildDeviceCard(token, isCurrentMachine: true));
+        }
+
+        OtherDevicesHeaderText.Text = currentTokens.Count > 0 ? "OTHER SIGNED-IN DEVICES" : "SIGNED-IN SESSIONS";
+        if (otherTokens.Count == 0 && currentTokens.Count > 0)
+        {
+            DevicesListPanel.Children.Add(new TextBlock
+            {
+                Text = "No other workstations or mobile devices are signed in.",
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                FontSize = 12.5,
+            });
+            return;
+        }
+
+        foreach (var token in otherTokens)
+        {
+            DevicesListPanel.Children.Add(BuildDeviceCard(token, isCurrentMachine: false));
+        }
+    }
+
+    private Border BuildDeviceCard(ActiveTokenDto captured, bool isCurrentMachine)
+    {
+        var card = new Border
+        {
+            Padding = new Thickness(14, 12, 14, 12),
+            Background = BrushOf("KoSurfaceSubtleBrush"),
+            BorderBrush = BrushOf(isCurrentMachine ? "AccentFillColorDefaultBrush" : "KoHairlineBorderBrush"),
+            BorderThickness = new Thickness(isCurrentMachine ? 1.5 : 1),
+            CornerRadius = new CornerRadius(8),
+        };
+
+        var row = new Grid { ColumnSpacing = 12 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var isMobile = captured.Name.Contains("Mobile", StringComparison.OrdinalIgnoreCase)
+            || captured.Name.Contains("iPhone", StringComparison.OrdinalIgnoreCase)
+            || captured.Name.Contains("Android", StringComparison.OrdinalIgnoreCase);
+
+        var tile = EnterpriseVisualHelper.CreateCategoryTile(
+            this,
+            isMobile ? "\uE8EA" : "\uE7F8",
+            isCurrentMachine ? "KoBrandAccentSoftBrush" : "KoInfoSoftBrush",
+            isCurrentMachine ? "KoBrandAccentTextBrush" : "KoInfoBrush",
+            size: 34);
+
+        var stack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        titleRow.Children.Add(new TextBlock
+        {
+            Text = captured.Name,
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+        });
+        if (isCurrentMachine)
+        {
+            titleRow.Children.Add(new Border
+            {
+                Padding = new Thickness(6, 1, 6, 1),
+                CornerRadius = new CornerRadius(4),
+                Background = BrushOf("KoSuccessSoftBrush"),
+                Child = new TextBlock
+                {
+                    Text = "This PC",
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushOf("KoSuccessBrush"),
+                },
+            });
+        }
+        stack.Children.Add(titleRow);
+
+        var lastUsed = FormatRelativeIso(captured.LastUsedAt) ?? "Never used";
+        var created = FormatRelativeIso(captured.CreatedAt) ?? "Unknown";
+        stack.Children.Add(new TextBlock
+        {
+            Text = $"Last active {lastUsed} · Signed in {created}",
+            FontSize = 11.5,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+        });
+
+        var revokeBtn = new Button
+        {
+            Content = "Revoke",
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        revokeBtn.Click += async (_, _) =>
+        {
+            revokeBtn.IsEnabled = false;
+            var res = await _profileApi.RevokeTokenAsync(captured.Id);
+            if (res.IsSuccess)
+            {
+                ShowFeedback(InfoBarSeverity.Success, $"Revoked device '{captured.Name}'.");
+                var fresh = await _profileApi.GetActiveTokensAsync();
+                if (fresh.IsSuccess && fresh.Data is not null) RenderActiveDevices(fresh.Data);
+            }
+            else
+            {
+                revokeBtn.IsEnabled = true;
+                ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not revoke session.");
+            }
+        };
+
+        Grid.SetColumn(tile, 0);
+        Grid.SetColumn(stack, 1);
+        Grid.SetColumn(revokeBtn, 2);
+        row.Children.Add(tile);
+        row.Children.Add(stack);
+        row.Children.Add(revokeBtn);
+
+        card.Child = row;
+        return card;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Hero Pill Shortcuts & Tab Switching
+    // ─────────────────────────────────────────────────────────────────────
+
+    private void HeroMfaPill_Click(object sender, RoutedEventArgs e)
+    {
+        ProfileSectionBar.SelectedItem = TabPasswordMfa;
+    }
+
+    private void HeroDevicesPill_Click(object sender, RoutedEventArgs e)
+    {
+        ProfileSectionBar.SelectedItem = TabActiveDevices;
+    }
+
+    private void HeroCounterPill_Click(object sender, RoutedEventArgs e)
+    {
+        ProfileSectionBar.SelectedItem = TabProfileIdentity;
+        CounterWindowLabelBox.Focus(FocusState.Programmatic);
+    }
+
+    private void OpenSettingsFromProfile_Click(object sender, RoutedEventArgs e)
+    {
+        App.MainWindowInstance?.NavigateToTag("settings");
     }
 
     private void ProfileSectionBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
@@ -303,6 +417,70 @@ public sealed partial class ProfilePage : Page
         RefreshProfileButton.IsEnabled = true;
         ShowFeedback(InfoBarSeverity.Informational, "Profile and security status refreshed.");
     }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Live Password Strength & Match Feedback
+    // ─────────────────────────────────────────────────────────────────────
+
+    private void PasswordInputs_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        var pw = NewPasswordBox.Password;
+        var confirm = ConfirmPasswordBox.Password;
+
+        if (string.IsNullOrEmpty(pw))
+        {
+            PasswordStrengthBar.Value = 0;
+            PasswordStrengthLabelText.Text = string.Empty;
+            PasswordStrengthHintText.Text = "Use 8+ chars with upper, number, and symbol.";
+        }
+        else
+        {
+            var score = 0;
+            if (pw.Length >= 8) score += 25;
+            if (pw.Length >= 12) score += 15;
+            if (pw.Any(char.IsUpper)) score += 20;
+            if (pw.Any(char.IsDigit)) score += 20;
+            if (pw.Any(c => !char.IsLetterOrDigit(c))) score += 20;
+
+            PasswordStrengthBar.Value = score;
+            var (label, brushKey) = score switch
+            {
+                >= 85 => ("Very Strong", "KoSuccessBrush"),
+                >= 65 => ("Strong", "KoSuccessBrush"),
+                >= 45 => ("Fair", "KoWarningBrush"),
+                _ => ("Weak", "KoDangerBrush"),
+            };
+
+            PasswordStrengthLabelText.Text = label;
+            PasswordStrengthLabelText.Foreground = BrushOf(brushKey);
+
+            var missing = new List<string>();
+            if (pw.Length < 8) missing.Add("8+ chars");
+            if (!pw.Any(char.IsUpper)) missing.Add("uppercase");
+            if (!pw.Any(char.IsDigit)) missing.Add("number");
+            if (!pw.Any(c => !char.IsLetterOrDigit(c))) missing.Add("symbol");
+
+            PasswordStrengthHintText.Text = missing.Count == 0
+                ? "Great password — meets all security guidelines."
+                : $"Add: {string.Join(", ", missing)}";
+        }
+
+        if (!string.IsNullOrEmpty(confirm))
+        {
+            var matches = string.Equals(pw, confirm, StringComparison.Ordinal);
+            PasswordMatchHintText.Visibility = Visibility.Visible;
+            PasswordMatchHintText.Text = matches ? "Passwords match." : "Confirmation does not match new password.";
+            PasswordMatchHintText.Foreground = BrushOf(matches ? "KoSuccessBrush" : "KoDangerBrush");
+        }
+        else
+        {
+            PasswordMatchHintText.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Avatar Upload / Drop / Remove
+    // ─────────────────────────────────────────────────────────────────────
 
     private void AvatarDropCard_DragOver(object sender, DragEventArgs e)
     {
@@ -396,6 +574,10 @@ public sealed partial class ProfilePage : Page
         }
     }
 
+    // ─────────────────────────────────────────────────────────────────────
+    // Profile Details, Counter Identity & Password Updates
+    // ─────────────────────────────────────────────────────────────────────
+
     private async void SaveProfileButton_Click(object sender, RoutedEventArgs e)
     {
         var name = FullNameBox.Text.Trim();
@@ -435,11 +617,14 @@ public sealed partial class ProfilePage : Page
 
     private void SaveCounterIdentityButton_Click(object sender, RoutedEventArgs e)
     {
+        var windowLabel = NullIfEmpty(CounterWindowLabelBox.Text);
         _serverProfiles.UpdatePreferences(p => p with
         {
-            CounterWindowLabel = NullIfEmpty(CounterWindowLabelBox.Text),
+            CounterWindowLabel = windowLabel,
             ReceiptCashierDisplayName = NullIfEmpty(ReceiptCashierNameBox.Text),
         });
+        HeroCounterStatusText.Text = windowLabel ?? "Default Counter";
+        UpdateReceiptPreview();
         ShowFeedback(InfoBarSeverity.Success, "Counter workstation identity saved for printed thermal receipts and Shift X-Readings.");
     }
 
@@ -470,6 +655,7 @@ public sealed partial class ProfilePage : Page
             CurrentPasswordBox.Password = string.Empty;
             NewPasswordBox.Password = string.Empty;
             ConfirmPasswordBox.Password = string.Empty;
+            PasswordInputs_PasswordChanged(this, new RoutedEventArgs());
             ShowFeedback(InfoBarSeverity.Success, res.Data ?? "Password updated successfully.");
         }
         else
@@ -477,6 +663,10 @@ public sealed partial class ProfilePage : Page
             ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Password update failed.");
         }
     }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Two-Factor Authentication (MFA & TOTP QR Setup)
+    // ─────────────────────────────────────────────────────────────────────
 
     private async void MfaProtectionToggle_Toggled(object sender, RoutedEventArgs e)
     {

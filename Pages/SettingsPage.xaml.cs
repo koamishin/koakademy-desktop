@@ -335,7 +335,9 @@ public sealed partial class SettingsPage : Page
         }
 
         // 2. Highlight Accent Color Card
-        var selectedAccentKey = prefs.MatchInstitutionAccentColor ? "Institution" : prefs.AccentPreset;
+        var liveMatchSchool = _themeService.MatchInstitutionAccentColor;
+        var liveAccentPreset = _themeService.CurrentAccentPreset;
+        var selectedAccentKey = liveMatchSchool ? "Institution" : liveAccentPreset;
         var accentCards = new (string Key, Button Btn, FontIcon Check)[]
         {
             ("System", AccentSystemCardBtn, CheckAccentSystem),
@@ -372,9 +374,9 @@ public sealed partial class SettingsPage : Page
 
         // 4. Update Live Preview Banner Badge & Summary
         var activeThemeLabel = ActualTheme == ElementTheme.Dark ? "Dark" : "Light";
-        var accentDisplay = prefs.MatchInstitutionAccentColor
+        var accentDisplay = liveMatchSchool
             ? "School Brand"
-            : (string.Equals(prefs.AccentPreset, "System", StringComparison.OrdinalIgnoreCase) ? "Windows Accent" : prefs.AccentPreset);
+            : (string.Equals(liveAccentPreset, "System", StringComparison.OrdinalIgnoreCase) ? "Windows Accent" : liveAccentPreset);
 
         LiveAccentBadgeText.Text = $"{accentDisplay} · {activeThemeLabel}";
         LivePreviewSummaryText.Text = $"Material: {prefs.BackdropMaterial} · Density: {prefs.Density} · Text Scale: {prefs.TextScalePercent}%";

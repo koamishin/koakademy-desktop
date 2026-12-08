@@ -17,6 +17,8 @@ public sealed class ThemeService
     private readonly ServerProfileService _profileService;
     private readonly List<Window> _secondaryWindows = [];
     private Window? _attachedWindow;
+    private string? _liveAccentPreset;
+    private bool? _liveMatchInstitution;
 
     public ThemeService(ServerProfileService profileService)
     {
@@ -27,9 +29,9 @@ public sealed class ThemeService
 
     public AppDensityPreference CurrentDensity => _profileService.Preferences.Density;
 
-    public string CurrentAccentPreset => _profileService.Preferences.AccentPreset;
+    public string CurrentAccentPreset => _liveAccentPreset ?? _profileService.Preferences.AccentPreset;
 
-    public bool MatchInstitutionAccentColor => _profileService.Preferences.MatchInstitutionAccentColor;
+    public bool MatchInstitutionAccentColor => _liveMatchInstitution ?? _profileService.Preferences.MatchInstitutionAccentColor;
 
     public string CurrentBackdropMaterial => _profileService.Preferences.BackdropMaterial;
 
@@ -74,6 +76,8 @@ public sealed class ThemeService
         ApplyThemeCore(prefs.Theme);
         ApplyDensityResources(prefs.Density);
         ApplyTextScaleResources(prefs.TextScalePercent);
+        _liveAccentPreset = prefs.AccentPreset;
+        _liveMatchInstitution = prefs.MatchInstitutionAccentColor;
         ApplyAccentResources(
             prefs.AccentPreset,
             institutionThemeColor ?? _profileService.GetActiveProfile().BrandingThemeColor,
@@ -136,6 +140,8 @@ public sealed class ThemeService
             });
         }
 
+        _liveAccentPreset = preset;
+        _liveMatchInstitution = matchInstitution;
         ApplyAccentResources(preset, institutionHex, matchInstitution);
         ForceLiveThemeRefresh();
         AppearanceChanged?.Invoke(this, EventArgs.Empty);

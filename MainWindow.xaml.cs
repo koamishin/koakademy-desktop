@@ -398,6 +398,13 @@ public sealed partial class MainWindow : Window
             await Task.Delay(500);
             await SaveVisualSnapshotAsync(Path.Combine(outputDir, "10_settings_dark.png"));
 
+            // Visually prove live WinUI 3 Fluent accent switching in-place (Amber -> Indigo -> Amber)
+            _themeService.ApplyAccentColor("Indigo", null, matchInstitution: false, persist: false);
+            await Task.Delay(350);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "10b_settings_indigo_dark.png"));
+            _themeService.ApplyAccentColor("Amber", null, matchInstitution: false, persist: false);
+            await Task.Delay(250);
+
             NavigateToTag("profile");
             await Task.Delay(500);
             await SaveVisualSnapshotAsync(Path.Combine(outputDir, "11_profile_dark.png"));
