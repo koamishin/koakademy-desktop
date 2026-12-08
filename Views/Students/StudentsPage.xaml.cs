@@ -1,12 +1,15 @@
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.System;
 
 namespace KoAkademyDesktop.Views.Students;
 
@@ -49,6 +52,41 @@ public sealed partial class StudentsPage : Page
         Loaded += StudentsPage_Loaded;
         Unloaded += StudentsPage_Unloaded;
         ActualThemeChanged += StudentsPage_ActualThemeChanged;
+        PreviewKeyDown += StudentsPage_PreviewKeyDown;
+    }
+
+    private async void StudentsPage_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape && InspectorSplitView.IsPaneOpen)
+        {
+            InspectorSplitView.IsPaneOpen = false;
+            e.Handled = true;
+            return;
+        }
+
+        if (_isMultiSelectMode || _students.Count == 0 || KeyboardTriageHelper.ShouldIgnoreTriageKey(XamlRoot))
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case VirtualKey.J:
+                KeyboardTriageHelper.MoveListSelection(StudentsListView, _students.Count, +1);
+                e.Handled = true;
+                break;
+            case VirtualKey.K:
+                KeyboardTriageHelper.MoveListSelection(StudentsListView, _students.Count, -1);
+                e.Handled = true;
+                break;
+            case VirtualKey.Enter:
+                if (StudentsListView.SelectedIndex >= 0 && StudentsListView.SelectedIndex < _students.Count)
+                {
+                    e.Handled = true;
+                    await OpenStudentDrawerAsync(_students[StudentsListView.SelectedIndex]);
+                }
+                break;
+        }
     }
 
     private void StudentsPage_ActualThemeChanged(FrameworkElement sender, object args)

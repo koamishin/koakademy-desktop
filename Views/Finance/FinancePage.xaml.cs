@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.System;
 
 namespace KoAkademyDesktop.Views.Finance;
 
@@ -53,6 +54,60 @@ public sealed partial class FinancePage : Page
         Loaded += FinancePage_Loaded;
         Unloaded += FinancePage_Unloaded;
         ActualThemeChanged += FinancePage_ActualThemeChanged;
+        PreviewKeyDown += FinancePage_PreviewKeyDown;
+    }
+
+    private void FinancePage_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (_activeMode == "pos")
+        {
+            return;
+        }
+
+        if (e.Key == VirtualKey.Escape && FinanceSplitView.IsPaneOpen)
+        {
+            FinanceSplitView.IsPaneOpen = false;
+            e.Handled = true;
+            return;
+        }
+
+        if (KeyboardTriageHelper.ShouldIgnoreTriageKey(XamlRoot))
+        {
+            return;
+        }
+
+        var count = _activeMode == "requests" ? _requests.Count : _payments.Count;
+        if (count == 0)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case VirtualKey.J:
+                KeyboardTriageHelper.MoveListSelection(FinanceListView, count, +1);
+                e.Handled = true;
+                break;
+            case VirtualKey.K:
+                KeyboardTriageHelper.MoveListSelection(FinanceListView, count, -1);
+                e.Handled = true;
+                break;
+            case VirtualKey.Enter:
+                var idx = FinanceListView.SelectedIndex;
+                if (idx >= 0 && idx < count)
+                {
+                    if (_activeMode == "requests")
+                    {
+                        ShowRequestInspector(_requests[idx]);
+                    }
+                    else
+                    {
+                        ShowPaymentInspector(_payments[idx]);
+                    }
+                    e.Handled = true;
+                }
+                break;
+        }
     }
 
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);

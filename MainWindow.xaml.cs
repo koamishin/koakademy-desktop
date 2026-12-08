@@ -63,7 +63,7 @@ public sealed partial class MainWindow : Window
     private WalkUpScanDialog? _activeScanDialog;
     private bool _suppressNavSelection;
     private bool _isQuickSearchOpen;
-    private List<(string Kind, string Glyph, string Title, string Subtitle, Action Execute)> _quickSearchItems = [];
+    private List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> _quickSearchItems = [];
     private CancellationTokenSource? _quickSearchCts;
 
     private WorkspaceTabState? ActiveTab =>
@@ -1388,6 +1388,34 @@ public sealed partial class MainWindow : Window
             forceNewTab: openInFreshTab);
     }
 
+    private void NewEnrollmentAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        NavigateToTag("enrollments.create");
+    }
+
+    private void CashierPosAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        NavigateToCashierPos();
+    }
+
+    private void ToggleThemeAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        _themeService.ToggleLightDark();
+    }
+
     private void CommandPaletteAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         if (!_session.IsAuthenticated)
@@ -1412,23 +1440,102 @@ public sealed partial class MainWindow : Window
         StatusSyncText.Text = $"Synced {DateTime.Now:h:mm tt}";
     }
 
-    // ── Non-Blocking TitleBar Quick Search ──────────────────────────────────
+    // ── Non-Blocking TitleBar Action Command Palette & Search ──────────────
 
-    private List<(string Kind, string Glyph, string Title, string Subtitle, Action Execute)> BuildStaticCommands() =>
-    [
-        ("Page", "\uE80F", "Command Center", "Executive overview & priority queue", () => NavigateToTag("overview")),
-        ("Page", "\uE7BE", "Enrollments Pipeline", "Review, verify, and advance enrollments", () => NavigateToTag("enrollments")),
-        ("Page", "\uE710", "New Term Enrollment", "Open enterprise 3-step intake workbench", () => NavigateToTag("enrollments.create")),
-        ("Page", "\uE716", "Batch Cohort Enrollment", "Enroll eligible cohorts into block sections", () => NavigateToTag("enrollments.batch")),
-        ("Page", "\uE81C", "Seats & Waitlists", "Assign open sections and manage waitlists", () => NavigateToTag("enrollments.waitlists")),
-        ("Page", "\uE787", "Term Window & Policy", "Registration dates, late fees, and add/drop rules", () => NavigateToTag("enrollments.period")),
-        ("Page", "\uE716", "Students Directory", "Student profiles, clearances, and holds", () => NavigateToTag("students")),
-        ("Page", "\uE8C7", "Finance & Cashier", "Tuition requests and collection ledger", () => NavigateToTag("finance")),
-        ("Page", "\uE82D", "Academics", "Classes, capacity, and teaching faculty", () => NavigateToTag("academics")),
-        ("Page", "\uE72E", "Administration", "Staff accounts, 2FA, and active sessions", () => NavigateToTag("administration")),
-        ("Page", "\uE713", "Settings", "Theme, security, and server session", () => NavigateToTag("settings")),
-        ("Action", "\uE708", "Toggle Light / Dark", "Switch appearance immediately", () => _themeService.ToggleLightDark()),
-    ];
+    private List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> BuildStaticCommands()
+    {
+        var list = new List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)>
+        {
+            ("Action", "\uE710", "New Term Enrollment", "Open 3-step student enrollment workbench", "Ctrl+Shift+N", () => NavigateToTag("enrollments.create")),
+            ("Action", "\uE8C7", "Open Cashier POS", "Collect walk-up payments & print thermal OR", "Ctrl+Shift+P", () => NavigateToCashierPos()),
+            ("Action", "\uED14", "Walk-Up ID / QR Lookup", "Verify student clearance or simulate barcode scan", "Ctrl+Shift+S", () => _ = OpenWalkUpScanDialogAsync(null)),
+            ("Action", "\uE710", "New Workspace Tab", "Open a new multi-tab workspace view", "Ctrl+T", () => CreateWorkspaceTab("overview", typeof(AdminOverviewPage), select: true)),
+            ("Action", "\uE8A7", "Pop Out Active Tab (2nd Monitor)", "Move the current tab to a separate window", "Ctrl+Shift+O", TearOutActiveTab),
+            ("Action", "\uE72C", "Refresh Workspace", "Sync live server context & sidebar counts", "F5", () => _ = RefreshWorkspaceNowAsync()),
+            ("Action", "\uE708", "Toggle Light / Dark Theme", "Switch appearance immediately", "Ctrl+Shift+T", () => _themeService.ToggleLightDark()),
+            ("Action", "\uE8B3", "Toggle Comfortable / Compact Density", "Switch table and card row density", null, () =>
+            {
+                var next = _themeService.CurrentDensity == AppDensityPreference.Compact
+                    ? AppDensityPreference.Comfortable
+                    : AppDensityPreference.Compact;
+                _themeService.ApplyDensity(next);
+            }),
+            ("Action", "\uE749", "Printers & Counter Hardware", "Configure thermal receipt printer, PDF printer & cash drawer", null, () => NavigateToTag("settings")),
+            ("Action", "\uE8EF", "Shift X-Reading & Cashier Totals", "Open Cashier POS shift summary & drawer tools", null, () => NavigateToCashierPos()),
+            ("Action", "\uE896", "Check for App Updates", "Check GitHub Releases for newer KoAkademy Desktop builds", null, () => _ = TriggerManualUpdateCheckAsync()),
+            ("Page", "\uE80F", "Command Center", "Executive overview & priority queue", null, () => NavigateToTag("overview")),
+            ("Page", "\uE7BE", "Enrollments Pipeline", "Review, verify, and advance enrollments", null, () => NavigateToTag("enrollments")),
+            ("Page", "\uE716", "Batch Cohort Enrollment", "Enroll eligible cohorts into block sections", null, () => NavigateToTag("enrollments.batch")),
+            ("Page", "\uE81C", "Seats & Waitlists", "Assign open sections and manage waitlists", null, () => NavigateToTag("enrollments.waitlists")),
+            ("Page", "\uE787", "Term Window & Policy", "Registration dates, late fees, and add/drop rules", null, () => NavigateToTag("enrollments.period")),
+            ("Page", "\uE716", "Students Directory", "Student profiles, clearances, and holds", null, () => NavigateToTag("students")),
+            ("Page", "\uE8C7", "Finance & Cashier", "POS counter, tuition requests, and collection ledger", null, () => NavigateToTag("finance")),
+            ("Page", "\uE82D", "Academics", "Classes, capacity, and teaching faculty", null, () => NavigateToTag("academics")),
+            ("Page", "\uE72E", "Administration", "Staff accounts, 2FA, and active sessions", null, () => NavigateToTag("administration")),
+            ("Page", "\uE713", "Settings", "Appearance, hardware, notifications, and server session", null, () => NavigateToTag("settings")),
+        };
+
+        var ctx = _session.Context;
+        if (ctx is not null)
+        {
+            foreach (var school in ctx.AccessibleSchools)
+            {
+                if (school.Id == ctx.CurrentSchoolId)
+                {
+                    continue;
+                }
+
+                var capturedId = school.Id;
+                list.Add((
+                    "Context",
+                    "\uE80F",
+                    $"Switch Campus: {school.DisplayLabel}",
+                    "Switch active workspace campus context",
+                    null,
+                    () => _ = _authService.SwitchContextAsync(schoolId: capturedId)));
+            }
+
+            if (ctx.IsHistoricalTerm)
+            {
+                var instSem = ctx.InstitutionSemester;
+                var instYear = ctx.InstitutionSchoolYearStart;
+                list.Add((
+                    "Context",
+                    "\uE787",
+                    $"Return to Active Term (SY {instYear}–{instYear + 1})",
+                    "Exit historical term mode and resume live operations",
+                    null,
+                    () => _ = _authService.SwitchContextAsync(semester: instSem, schoolYearStart: instYear)));
+            }
+        }
+
+        return list;
+    }
+
+    private async Task RefreshWorkspaceNowAsync()
+    {
+        await _authService.RefreshBootstrapAsync();
+        StatusSyncText.Text = $"Synced {DateTime.Now:h:mm tt}";
+    }
+
+    private async Task TriggerManualUpdateCheckAsync()
+    {
+        var result = await _updateService.CheckForUpdatesAsync(includeSkipped: true);
+        if (result.IsSuccess && result.IsUpdateAvailable && result.LatestRelease is not null && RootLayout.XamlRoot is not null)
+        {
+            var dlg = new UpdateAvailableDialog(_updateService, result.LatestRelease)
+            {
+                XamlRoot = RootLayout.XamlRoot,
+            };
+            await dlg.ShowAsync();
+        }
+        else if (result.IsSuccess)
+        {
+            ShellInfoBar.Severity = InfoBarSeverity.Success;
+            ShellInfoBar.Message = $"KoAkademy Desktop v{result.CurrentVersion} is up to date.";
+            ShellInfoBar.IsOpen = true;
+        }
+    }
 
     private void OpenQuickSearch()
     {
@@ -1442,10 +1549,12 @@ public sealed partial class MainWindow : Window
         QuickSearchDropdownPanel.Visibility = Visibility.Visible;
 
         var query = TitleBarSearchBox.Text.Trim();
-        if (query.Length < 2)
+        var isCommandMode = query.StartsWith('>');
+        if (isCommandMode || query.Length < 2)
         {
-            _quickSearchItems = FilterStaticCommands(query);
-            RenderQuickSearchItems(query);
+            var effectiveQuery = isCommandMode ? query[1..].Trim() : query;
+            _quickSearchItems = FilterStaticCommands(effectiveQuery, actionsOnly: isCommandMode);
+            RenderQuickSearchItems(effectiveQuery, isCommandMode);
         }
     }
 
@@ -1463,9 +1572,16 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private List<(string Kind, string Glyph, string Title, string Subtitle, Action Execute)> FilterStaticCommands(string query)
+    private List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> FilterStaticCommands(
+        string query,
+        bool actionsOnly = false)
     {
         var all = BuildStaticCommands();
+        if (actionsOnly)
+        {
+            all = all.Where(c => c.Kind is "Action" or "Context").ToList();
+        }
+
         if (string.IsNullOrWhiteSpace(query))
         {
             return all;
@@ -1473,7 +1589,8 @@ public sealed partial class MainWindow : Window
 
         return all.Where(c =>
             c.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || c.Subtitle.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+            || c.Subtitle.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(c.Shortcut) && c.Shortcut.Contains(query, StringComparison.OrdinalIgnoreCase))).ToList();
     }
 
     private void TitleBarSearchBox_GotFocus(object sender, RoutedEventArgs e)
@@ -1502,12 +1619,15 @@ public sealed partial class MainWindow : Window
         _quickSearchCts = new CancellationTokenSource();
         var ct = _quickSearchCts.Token;
 
-        var localMatches = FilterStaticCommands(query);
-        if (query.Length < 2)
+        var isCommandMode = query.StartsWith('>');
+        var effectiveQuery = isCommandMode ? query[1..].Trim() : query;
+        var localMatches = FilterStaticCommands(effectiveQuery, actionsOnly: isCommandMode);
+
+        if (isCommandMode || effectiveQuery.Length < 2)
         {
             QuickSearchProgressBar.Visibility = Visibility.Collapsed;
             _quickSearchItems = localMatches;
-            RenderQuickSearchItems(query);
+            RenderQuickSearchItems(effectiveQuery, isCommandMode);
             QuickSearchListView.Opacity = 1.0;
             return;
         }
@@ -1522,9 +1642,9 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(200, ct);
             }
 
-            var enrollmentsTask = _enrollmentService.GetWorkspaceAsync(query: query, ct: ct);
-            var studentsTask = _workspaceService.GetStudentsAsync(query, ct);
-            var classesTask = _workspaceService.GetClassesAsync(query, ct);
+            var enrollmentsTask = _enrollmentService.GetWorkspaceAsync(query: effectiveQuery, ct: ct);
+            var studentsTask = _workspaceService.GetStudentsAsync(effectiveQuery, ct);
+            var classesTask = _workspaceService.GetClassesAsync(effectiveQuery, ct);
             await Task.WhenAll(enrollmentsTask, studentsTask, classesTask);
 
             if (ct.IsCancellationRequested)
@@ -1532,7 +1652,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            var combined = new List<(string Kind, string Glyph, string Title, string Subtitle, Action Execute)>();
+            var combined = new List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)>();
 
             if (enrollmentsTask.Result.IsSuccess && enrollmentsTask.Result.Data?.Data is { Count: > 0 } enrRows)
             {
@@ -1540,12 +1660,14 @@ public sealed partial class MainWindow : Window
                 foreach (var enr in enrRows.Take(4))
                 {
                     var capturedId = enr.Id;
+                    var capturedName = enr.StudentName;
                     combined.Add((
                         "Enrollment",
                         "\uE7BE",
                         enr.StudentName,
                         $"{enr.StudentId} · {enr.Program} Yr {enr.YearLevel} · {enr.Status}",
-                        () => OpenPageInTab("enrollments", typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(capturedId, queueIds), enr.StudentName, "\uE7BE")));
+                        null,
+                        () => OpenPageInTab("enrollments", typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(capturedId, queueIds), capturedName, "\uE7BE")));
                 }
             }
 
@@ -1553,7 +1675,7 @@ public sealed partial class MainWindow : Window
             {
                 foreach (var s in studentsTask.Result.Data.Take(4))
                 {
-                    combined.Add(("Student", "\uE77B", s.FullName, s.Subtitle, () => NavigateToTag("students")));
+                    combined.Add(("Student", "\uE77B", s.FullName, s.Subtitle, null, () => NavigateToTag("students")));
                 }
             }
 
@@ -1561,13 +1683,13 @@ public sealed partial class MainWindow : Window
             {
                 foreach (var c in classesTask.Result.Data.Take(3))
                 {
-                    combined.Add(("Class", "\uE82D", $"{c.SubjectCode} · {c.SubjectTitle}", c.Subtitle, () => NavigateToTag("academics")));
+                    combined.Add(("Class", "\uE82D", $"{c.SubjectCode} · {c.SubjectTitle}", c.Subtitle, null, () => NavigateToTag("academics")));
                 }
             }
 
             combined.AddRange(localMatches);
             _quickSearchItems = combined;
-            RenderQuickSearchItems(query);
+            RenderQuickSearchItems(effectiveQuery, isCommandMode: false);
             QuickSearchProgressBar.Visibility = Visibility.Collapsed;
             QuickSearchListView.Opacity = 1.0;
         }
@@ -1576,12 +1698,16 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void RenderQuickSearchItems(string query)
+    private void RenderQuickSearchItems(string query, bool isCommandMode = false)
     {
         QuickSearchListView.Items.Clear();
 
+        QuickSearchHeaderText.Text = isCommandMode
+            ? "Command Mode ('>') · Execute actions & switch campus/term · Enter to run"
+            : "Quick jump, live search & actions (type '>' for commands) · Enter to open";
+
         QuickSearchCountText.Text = string.IsNullOrWhiteSpace(query)
-            ? $"{_quickSearchItems.Count} shortcuts"
+            ? $"{_quickSearchItems.Count} commands"
             : $"{_quickSearchItems.Count} {(_quickSearchItems.Count == 1 ? "result" : "results")}";
 
         if (_quickSearchItems.Count == 0)
@@ -1604,6 +1730,8 @@ public sealed partial class MainWindow : Window
                 "Student" => ("KoInfoSoftBrush", "KoInfoBrush"),
                 "Enrollment" => ("KoWarningSoftBrush", "KoWarningBrush"),
                 "Class" => ("KoSuccessSoftBrush", "KoSuccessBrush"),
+                "Action" => ("KoBrandAccentSoftBrush", "KoBrandAccentBrush"),
+                "Context" => ("KoInfoSoftBrush", "KoInfoBrush"),
                 _ => ("KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"),
             };
 
@@ -1623,7 +1751,34 @@ public sealed partial class MainWindow : Window
             textStack.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(RootLayout, item.Title, query, fontSize: 13, baseWeight: FontWeights.SemiBold));
             textStack.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(RootLayout, item.Subtitle, query, fontSize: 11.5, baseWeight: FontWeights.Normal, defaultFgKey: "TextFillColorSecondaryBrush"));
 
-            var kindBadge = new Border
+            var rightBadges = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+
+            if (!string.IsNullOrWhiteSpace(item.Shortcut))
+            {
+                rightBadges.Children.Add(new Border
+                {
+                    Padding = new Thickness(6, 2, 6, 2),
+                    CornerRadius = new CornerRadius(4),
+                    Background = BrushOf("KoSurfaceSubtleBrush"),
+                    BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                    BorderThickness = new Thickness(1),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock
+                    {
+                        Text = item.Shortcut,
+                        FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
+                        FontSize = 10,
+                        Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                    },
+                });
+            }
+
+            rightBadges.Children.Add(new Border
             {
                 Padding = new Thickness(7, 2, 7, 2),
                 CornerRadius = new CornerRadius(4),
@@ -1636,14 +1791,14 @@ public sealed partial class MainWindow : Window
                     FontWeight = FontWeights.SemiBold,
                     Foreground = BrushOf(fgKey),
                 },
-            };
+            });
 
             Grid.SetColumn(tile, 0);
             Grid.SetColumn(textStack, 1);
-            Grid.SetColumn(kindBadge, 2);
+            Grid.SetColumn(rightBadges, 2);
             row.Children.Add(tile);
             row.Children.Add(textStack);
-            row.Children.Add(kindBadge);
+            row.Children.Add(rightBadges);
 
             QuickSearchListView.Items.Add(row);
         }

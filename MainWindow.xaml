@@ -16,6 +16,9 @@
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="CommandPaletteAccelerator_Invoked" />
             <KeyboardAccelerator Key="S" Modifiers="Control,Shift" Invoked="WalkUpScanAccelerator_Invoked" />
+            <KeyboardAccelerator Key="N" Modifiers="Control,Shift" Invoked="NewEnrollmentAccelerator_Invoked" />
+            <KeyboardAccelerator Key="P" Modifiers="Control,Shift" Invoked="CashierPosAccelerator_Invoked" />
+            <KeyboardAccelerator Key="T" Modifiers="Control,Shift" Invoked="ToggleThemeAccelerator_Invoked" />
             <KeyboardAccelerator Key="T" Modifiers="Control" Invoked="NewTabAccelerator_Invoked" />
             <KeyboardAccelerator Key="W" Modifiers="Control" Invoked="CloseTabAccelerator_Invoked" />
             <KeyboardAccelerator Key="O" Modifiers="Control,Shift" Invoked="TearOutTabAccelerator_Invoked" />
@@ -92,7 +95,7 @@
                     AutomationProperties.Name="Quick Search"
                     GotFocus="TitleBarSearchBox_GotFocus"
                     KeyDown="TitleBarSearchBox_KeyDown"
-                    PlaceholderText="Search enrollments, students, classes...  Ctrl+K"
+                    PlaceholderText="Search or type '&gt;' for actions...  Ctrl+K"
                     QueryIcon="Find"
                     QuerySubmitted="TitleBarSearchBox_QuerySubmitted"
                     TextChanged="TitleBarSearchBox_TextChanged"

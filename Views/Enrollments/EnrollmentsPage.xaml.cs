@@ -2,13 +2,16 @@ using System.Text;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.System;
 
 namespace KoAkademyDesktop.Views.Enrollments;
 
@@ -45,6 +48,34 @@ public sealed partial class EnrollmentsPage : Page
         Loaded += EnrollmentsPage_Loaded;
         Unloaded += EnrollmentsPage_Unloaded;
         ActualThemeChanged += EnrollmentsPage_ActualThemeChanged;
+        PreviewKeyDown += EnrollmentsPage_PreviewKeyDown;
+    }
+
+    private void EnrollmentsPage_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (_isBoardView || _isMultiSelectMode || _items.Count == 0 || KeyboardTriageHelper.ShouldIgnoreTriageKey(XamlRoot))
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case VirtualKey.J:
+                KeyboardTriageHelper.MoveListSelection(EnrollmentsListView, _items.Count, +1);
+                e.Handled = true;
+                break;
+            case VirtualKey.K:
+                KeyboardTriageHelper.MoveListSelection(EnrollmentsListView, _items.Count, -1);
+                e.Handled = true;
+                break;
+            case VirtualKey.Enter:
+                if (EnrollmentsListView.SelectedIndex >= 0 && EnrollmentsListView.SelectedIndex < _items.Count)
+                {
+                    OpenEnrollmentPage(_items[EnrollmentsListView.SelectedIndex]);
+                    e.Handled = true;
+                }
+                break;
+        }
     }
 
 #if DEBUG
