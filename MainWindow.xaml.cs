@@ -3,6 +3,7 @@ using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Pages;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Shell;
@@ -24,12 +25,13 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
 using Windows.System;
 using Windows.UI.Core;
 #if DEBUG
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Graphics.Imaging;
-using Windows.Storage;
 #endif
 
 namespace KoAkademyDesktop;
@@ -1573,7 +1575,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    public void NavigateToCashierPos(string? studentQuery = null)
+    public void NavigateToCashierPos(
+        string? studentQuery = null,
+        double? prefillAmount = null,
+        string? prefillReference = null,
+        string? prefillPaymentMethod = null)
     {
         var openInFreshTab = !string.IsNullOrWhiteSpace(studentQuery)
             && ActiveTab is not null
@@ -1582,10 +1588,76 @@ public sealed partial class MainWindow : Window
         OpenPageInTab(
             "finance",
             typeof(FinancePage),
-            new CashierPosNavArgs(studentQuery, OpenPosTab: true),
+            new CashierPosNavArgs(studentQuery, OpenPosTab: true, prefillAmount, prefillReference, prefillPaymentMethod),
             customTitle: "Cashier POS",
             customGlyph: "\uE8C7",
             forceNewTab: openInFreshTab);
+    }
+
+    private void RootLayout_DragOver(object sender, DragEventArgs e)
+    {
+        if (!_session.IsAuthenticated || !e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            return;
+        }
+
+        e.AcceptedOperation = DataPackageOperation.Copy;
+        e.DragUIOverride.Caption = "Scan Receipt / Document with Windows OCR";
+        e.DragUIOverride.IsCaptionVisible = true;
+    }
+
+    private async void RootLayout_Drop(object sender, DragEventArgs e)
+    {
+        if (!_session.IsAuthenticated || !e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            return;
+        }
+
+        var items = await e.DataView.GetStorageItemsAsync();
+        var file = items.OfType<StorageFile>().FirstOrDefault(f => DocumentOcrService.IsSupportedFile(f.Name));
+        if (file is not null)
+        {
+            await OpenDocumentOcrDialogAsync(file);
+        }
+    }
+
+    private async void DocumentOcrAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        await OpenDocumentOcrDialogAsync(initialFile: null);
+    }
+
+    public async Task OpenDocumentOcrDialogAsync(StorageFile? initialFile = null)
+    {
+        if (!_session.IsAuthenticated || RootLayout.XamlRoot is null)
+        {
+            return;
+        }
+
+        var dialog = new DocumentOcrDialog(initialFile)
+        {
+            XamlRoot = RootLayout.XamlRoot,
+        };
+        await dialog.ShowAsync();
+
+        var ocr = dialog.LatestResult;
+        if (dialog.RequestedAction == "pos" && ocr is not null)
+        {
+            NavigateToCashierPos(
+                studentQuery: ocr.DetectedStudentId ?? ocr.DetectedEmail,
+                prefillAmount: ocr.DetectedAmount,
+                prefillReference: ocr.DetectedReferenceNumber,
+                prefillPaymentMethod: ocr.DetectedPaymentMethod);
+        }
+        else if (dialog.RequestedAction == "verify" && !string.IsNullOrWhiteSpace(dialog.RequestedStudentToken))
+        {
+            await OpenWalkUpScanDialogAsync(dialog.RequestedStudentToken);
+        }
     }
 
     private void NewEnrollmentAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -1649,6 +1721,7 @@ public sealed partial class MainWindow : Window
             ("Action", "\uE710", "New Term Enrollment", "Open 3-step student enrollment workbench", "Ctrl+Shift+N", () => NavigateToTag("enrollments.create")),
             ("Action", "\uE8C7", "Open Cashier POS", "Collect walk-up payments & print thermal OR", "Ctrl+Shift+P", () => NavigateToCashierPos()),
             ("Action", "\uED14", "Walk-Up ID / QR Lookup", "Verify student clearance or simulate barcode scan", "Ctrl+Shift+S", () => _ = OpenWalkUpScanDialogAsync(null)),
+            ("Action", "\uE8E5", "Document OCR & Receipt Scanner", "Drop or paste a receipt/ID/PDF to extract amount, ref # & student ID locally", "Ctrl+Shift+R", () => _ = OpenDocumentOcrDialogAsync(null)),
             ("Action", "\uE710", "New Workspace Tab", "Open a new multi-tab workspace view", "Ctrl+T", () => CreateWorkspaceTab("overview", typeof(AdminOverviewPage), select: true)),
             ("Action", "\uE8A7", "Pop Out Active Tab (2nd Monitor)", "Move the current tab to a separate window", "Ctrl+Shift+O", TearOutActiveTab),
             ("Action", "\uE72C", "Refresh Workspace", "Sync live server context & sidebar counts", "F5", () => _ = RefreshWorkspaceNowAsync()),

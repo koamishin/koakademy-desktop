@@ -317,7 +317,23 @@
                     <StackPanel Grid.Column="1" Spacing="16">
                         <Border Padding="20,18" Style="{StaticResource KoCardBorderStyle}">
                             <StackPanel Spacing="15">
-                                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="2 · TENDER &amp; OFFICIAL RECEIPT" />
+                                <Grid>
+                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="2 · TENDER &amp; OFFICIAL RECEIPT" VerticalAlignment="Center" />
+                                    <Button
+                                        x:Name="PosScanReceiptOcrButton"
+                                        Height="28"
+                                        Padding="10,0"
+                                        HorizontalAlignment="Right"
+                                        AutomationProperties.Name="Scan Receipt Image with Windows OCR"
+                                        Click="PosScanReceiptOcrButton_Click"
+                                        CornerRadius="5"
+                                        ToolTipService.ToolTip="Drop or paste a GCash/Maya/bank slip to auto-fill amount &amp; reference #">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="11.5" Glyph="&#xE8E5;" />
+                                            <TextBlock FontSize="11.5" Text="Scan Receipt (OCR)" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
 
                                 <InfoBar x:Name="PosFeedbackBar" IsClosable="True" IsOpen="False" Severity="Success" />
 

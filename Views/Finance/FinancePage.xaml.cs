@@ -6,6 +6,7 @@ using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Finance;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -35,6 +36,9 @@ public sealed partial class FinancePage : Page
     private TuitionRequestItemDto? _selectedRequest;
     private PaymentItemDto? _selectedPayment;
     private string? _pendingPosQuery;
+    private double? _pendingPosAmount;
+    private string? _pendingPosReference;
+    private string? _pendingPosPaymentMethod;
     private CancellationTokenSource? _searchDebounceCts;
     private CancellationTokenSource? _posSearchCts;
 
@@ -118,6 +122,9 @@ public sealed partial class FinancePage : Page
         if (e.Parameter is CashierPosNavArgs args)
         {
             _pendingPosQuery = args.StudentQuery;
+            _pendingPosAmount = args.PrefillAmount;
+            _pendingPosReference = args.PrefillReference;
+            _pendingPosPaymentMethod = args.PrefillPaymentMethod;
             if (args.OpenPosTab)
             {
                 _activeMode = "pos";
@@ -159,7 +166,74 @@ public sealed partial class FinancePage : Page
             await LoadPosStudentsAsync(string.Empty, autoSelectFirst: true);
         }
 
+        ApplyPosPrefillValues(_pendingPosAmount, _pendingPosReference, _pendingPosPaymentMethod);
+        _pendingPosAmount = null;
+        _pendingPosReference = null;
+        _pendingPosPaymentMethod = null;
+
         await LoadDataAsync();
+    }
+
+    private void ApplyPosPrefillValues(double? amount, string? reference, string? paymentMethod)
+    {
+        if (!string.IsNullOrWhiteSpace(paymentMethod))
+        {
+            for (var i = 0; i < PosPaymentMethodComboBox.Items.Count; i++)
+            {
+                if (PosPaymentMethodComboBox.Items[i] is ComboBoxItem ci
+                    && string.Equals(ci.Content?.ToString(), paymentMethod, StringComparison.OrdinalIgnoreCase))
+                {
+                    PosPaymentMethodComboBox.SelectedIndex = i;
+                    break;
+                }
+            }
+        }
+
+        if (amount is > 0)
+        {
+            PosAmountBox.Text = amount.Value.ToString("0.00", CultureInfo.InvariantCulture);
+        }
+
+        if (!string.IsNullOrWhiteSpace(reference))
+        {
+            PosReferenceBox.Text = reference.Trim();
+        }
+
+        UpdateChangeAndPreview();
+    }
+
+    private async void PosScanReceiptOcrButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (XamlRoot is null)
+        {
+            return;
+        }
+
+        var dlg = new DocumentOcrDialog
+        {
+            XamlRoot = XamlRoot,
+        };
+        await dlg.ShowAsync();
+
+        var ocr = dlg.LatestResult;
+        if (dlg.RequestedAction == "pos" && ocr is not null)
+        {
+            var token = ocr.DetectedStudentId ?? ocr.DetectedEmail;
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                PosStudentSearchBox.Text = token;
+                await LoadPosStudentsAsync(token, autoSelectFirst: true);
+            }
+
+            ApplyPosPrefillValues(ocr.DetectedAmount, ocr.DetectedReferenceNumber, ocr.DetectedPaymentMethod);
+            PosFeedbackBar.Severity = InfoBarSeverity.Informational;
+            PosFeedbackBar.Message = $"Pre-filled from OCR scan ({ocr.SourceName}). Verify values before posting.";
+            PosFeedbackBar.IsOpen = true;
+        }
+        else if (dlg.RequestedAction == "verify" && !string.IsNullOrWhiteSpace(dlg.RequestedStudentToken) && App.MainWindowInstance is not null)
+        {
+            await App.MainWindowInstance.OpenWalkUpScanDialogAsync(dlg.RequestedStudentToken);
+        }
     }
 
     private void FinancePage_Unloaded(object sender, RoutedEventArgs e)

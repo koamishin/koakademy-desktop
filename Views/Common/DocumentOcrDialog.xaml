@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentDialog
+    x:Class="KoAkademyDesktop.Views.Common.DocumentOcrDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Title="Document OCR &amp; Receipt Scanner"
+    CloseButtonText="Close"
+    DefaultButton="Close"
+    mc:Ignorable="d">
+
+    <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto">
+        <StackPanel Width="640" Spacing="14">
+            <!-- Dropzone + Pick / Paste Actions -->
+            <Border
+                x:Name="DropZoneBorder"
+                Padding="18,16"
+                AllowDrop="True"
+                Background="{ThemeResource KoSurfaceSubtleBrush}"
+                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                BorderThickness="1.5"
+                CornerRadius="8"
+                DragOver="DropZoneBorder_DragOver"
+                Drop="DropZoneBorder_Drop">
+                <Grid ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border
+                        Grid.Column="0"
+                        Width="42"
+                        Height="42"
+                        Background="{ThemeResource KoBrandAccentSoftBrush}"
+                        CornerRadius="8"
+                        VerticalAlignment="Center">
+                        <FontIcon
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            FontSize="18"
+                            Foreground="{ThemeResource KoBrandAccentBrush}"
+                            Glyph="&#xE8E5;" />
+                    </Border>
+
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock
+                            x:Name="DropZoneTitleText"
+                            FontSize="13.5"
+                            FontWeight="SemiBold"
+                            Text="Drop a GCash/Maya receipt, bank slip, ID photo, or PDF here"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            x:Name="DropZoneSubtitleText"
+                            FontSize="11.5"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="Runs 100% locally with Windows OCR — zero cloud upload required."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button
+                            x:Name="BrowseFileButton"
+                            Click="BrowseFileButton_Click"
+                            Content="Browse..." />
+                        <Button
+                            x:Name="PasteClipboardButton"
+                            Click="PasteClipboardButton_Click"
+                            Content="Paste Image" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <ProgressBar
+                x:Name="ScanProgressBar"
+                IsIndeterminate="True"
+                Visibility="Collapsed" />
+
+            <InfoBar
+                x:Name="OcrFeedbackBar"
+                IsClosable="True"
+                IsOpen="False"
+                Severity="Informational" />
+
+            <!-- Extracted Fields Card -->
+            <Border
+                x:Name="DetectedFieldsCard"
+                Padding="16,14"
+                Style="{StaticResource KoCardBorderStyle}"
+                Visibility="Collapsed">
+                <StackPanel Spacing="12">
+                    <Grid>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="SMART CAMPUS EXTRACTION" />
+                            <TextBlock x:Name="SourceMetaText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="" />
+                        </StackPanel>
+                        <Border
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Background="{ThemeResource KoBrandAccentSoftBrush}"
+                            Style="{StaticResource KoPillBadgeStyle}">
+                            <TextBlock
+                                x:Name="DocumentKindText"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource KoBrandAccentBrush}"
+                                Text="Receipt" />
+                        </Border>
+                    </Grid>
+
+                    <Grid ColumnSpacing="10" RowSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Grid.Column="0" Padding="10,8" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="10" Style="{StaticResource KoCaptionMutedStyle}" Text="STUDENT ID" />
+                                <TextBlock x:Name="DetectedStudentIdText" FontSize="13.5" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Text="—" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Row="0" Grid.Column="1" Padding="10,8" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="10" Style="{StaticResource KoCaptionMutedStyle}" Text="AMOUNT DETECTED" />
+                                <TextBlock x:Name="DetectedAmountText" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Style="{StaticResource KoMonoTextStyle}" Text="—" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Row="0" Grid.Column="2" Padding="10,8" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="10" Style="{StaticResource KoCaptionMutedStyle}" Text="PAYMENT CHANNEL" />
+                                <TextBlock x:Name="DetectedMethodText" FontSize="13.5" FontWeight="SemiBold" Text="—" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Row="1" Grid.Column="0" Padding="10,8" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="10" Style="{StaticResource KoCaptionMutedStyle}" Text="REFERENCE NUMBER" />
+                                <TextBlock x:Name="DetectedRefText" FontSize="12.5" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Text="—" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Row="1" Grid.Column="1" Padding="10,8" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="10" Style="{StaticResource KoCaptionMutedStyle}" Text="CONTROL / OR #" />
+                                <TextBlock x:Name="DetectedControlText" FontSize="12.5" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Text="—" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Row="1" Grid.Column="2" Padding="10,8" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="10" Style="{StaticResource KoCaptionMutedStyle}" Text="EMAIL" />
+                                <TextBlock x:Name="DetectedEmailText" FontSize="12" Text="—" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Action Buttons -->
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="SendToPosButton"
+                            Click="SendToPosButton_Click"
+                            Content="Send to Cashier POS"
+                            Style="{StaticResource AccentButtonStyle}" />
+                        <Button
+                            x:Name="VerifyStudentButton"
+                            Click="VerifyStudentButton_Click"
+                            Content="Verify Student ID"
+                            Visibility="Collapsed" />
+                        <Button
+                            x:Name="CopyRefButton"
+                            Click="CopyRefButton_Click"
+                            Content="Copy Ref #"
+                            Visibility="Collapsed" />
+                        <Button
+                            x:Name="CopyAllTextButton"
+                            Click="CopyAllTextButton_Click"
+                            Content="Copy All Text" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Extracted Raw Text -->
+            <StackPanel x:Name="RawTextSection" Spacing="6" Visibility="Collapsed">
+                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="EXTRACTED TEXT" />
+                <TextBox
+                    x:Name="ExtractedRawTextBox"
+                    AcceptsReturn="True"
+                    FontFamily="Cascadia Mono, Consolas"
+                    FontSize="11.5"
+                    IsReadOnly="True"
+                    MaxHeight="210"
+                    MinHeight="110"
+                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

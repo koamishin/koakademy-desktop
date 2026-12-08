@@ -12,10 +12,16 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid x:Name="RootLayout" KeyboardAcceleratorPlacementMode="Hidden">
+    <Grid
+        x:Name="RootLayout"
+        AllowDrop="True"
+        DragOver="RootLayout_DragOver"
+        Drop="RootLayout_Drop"
+        KeyboardAcceleratorPlacementMode="Hidden">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="CommandPaletteAccelerator_Invoked" />
             <KeyboardAccelerator Key="S" Modifiers="Control,Shift" Invoked="WalkUpScanAccelerator_Invoked" />
+            <KeyboardAccelerator Key="R" Modifiers="Control,Shift" Invoked="DocumentOcrAccelerator_Invoked" />
             <KeyboardAccelerator Key="N" Modifiers="Control,Shift" Invoked="NewEnrollmentAccelerator_Invoked" />
             <KeyboardAccelerator Key="P" Modifiers="Control,Shift" Invoked="CashierPosAccelerator_Invoked" />
             <KeyboardAccelerator Key="T" Modifiers="Control,Shift" Invoked="ToggleThemeAccelerator_Invoked" />

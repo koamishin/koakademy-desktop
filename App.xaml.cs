@@ -44,6 +44,7 @@ public partial class App : Application
         services.AddHttpClient<StudentManagementService>();
         services.AddHttpClient<EnrollmentManagementService>();
         services.AddHttpClient<DesktopDocumentService>();
+        services.AddSingleton<DocumentOcrService>();
         services.AddHttpClient("GitHubUpdates");
         services.AddHttpClient("ServerBranding");
         services.AddSingleton<AppBrandingService>();
