@@ -48,6 +48,7 @@ public sealed partial class MainWindow : Window
     private readonly BarcodeScannerService _scannerService;
     private readonly DesktopNotificationService _notificationService;
     private readonly SystemTrayService _trayService;
+    private readonly IdleLockMonitorService _idleLockService;
     private readonly AppUpdateService _updateService;
 
     private sealed class WorkspaceTabState
@@ -69,6 +70,7 @@ public sealed partial class MainWindow : Window
     private WalkUpScanDialog? _activeScanDialog;
     private bool _isExplicitExit;
     private bool _isDebugCaptureMode;
+    private bool _isWorkstationLocked;
     private bool _suppressNavSelection;
     private bool _isQuickSearchOpen;
     private List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> _quickSearchItems = [];
@@ -93,6 +95,7 @@ public sealed partial class MainWindow : Window
         _scannerService = App.Services.GetRequiredService<BarcodeScannerService>();
         _notificationService = App.Services.GetRequiredService<DesktopNotificationService>();
         _trayService = App.Services.GetRequiredService<SystemTrayService>();
+        _idleLockService = App.Services.GetRequiredService<IdleLockMonitorService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
 
         ExtendsContentIntoTitleBar = true;
@@ -125,6 +128,8 @@ public sealed partial class MainWindow : Window
         _trayService.RestoreRequested += TrayService_RestoreRequested;
         _trayService.ActionRequested += TrayService_ActionRequested;
         _trayService.Initialize(_brandingService.CurrentAppName, _brandingService.CurrentIconIcoPath);
+
+        _idleLockService.IdleLockTriggered += IdleLockService_IdleLockTriggered;
 
         ApplyBrandingChrome();
     }
@@ -219,6 +224,7 @@ public sealed partial class MainWindow : Window
     {
         _isDebugCaptureMode = true;
         _notificationService.SuppressToasts = true;
+        _idleLockService.SuppressIdleLock = true;
         try
         {
             Directory.CreateDirectory(outputDir);
@@ -525,15 +531,19 @@ public sealed partial class MainWindow : Window
 
         if (isAuth)
         {
+            UnlockWorkstationInternal();
             ApplyBrandingChrome();
             RefreshGlobalContextChrome();
             RebuildRoleAdaptiveNavigation(preserveSelection: false);
             ClearAllTabs();
             NavigateToTag("overview");
             _notificationService.Start();
+            _idleLockService.Start();
         }
         else
         {
+            UnlockWorkstationInternal();
+            _idleLockService.Stop();
             _notificationService.Stop();
             CloseQuickSearch(clearText: true);
             ApplyBrandingChrome();
@@ -1144,7 +1154,11 @@ public sealed partial class MainWindow : Window
                     break;
                 case "scan":
                     RestoreFromTray();
-                    if (_session.IsAuthenticated) await OpenWalkUpScanDialogAsync(null);
+                    if (_session.IsAuthenticated && !_isWorkstationLocked) await OpenWalkUpScanDialogAsync(null);
+                    break;
+                case "lock":
+                    RestoreFromTray();
+                    LockWorkstation();
                     break;
                 case "updates":
                     RestoreFromTray();
@@ -1270,8 +1284,143 @@ public sealed partial class MainWindow : Window
         RefreshNotificationsBadgeAndList();
     }
 
+    private void IdleLockService_IdleLockTriggered()
+    {
+        DispatcherQueue.TryEnqueue(LockWorkstation);
+    }
+
+    public void LockWorkstation()
+    {
+        if (!_session.IsAuthenticated || _isWorkstationLocked)
+        {
+            return;
+        }
+
+        _isWorkstationLocked = true;
+        _idleLockService.SetLockedState(true);
+        CloseQuickSearch(clearText: true);
+
+        var user = _session.User;
+        ShiftLockAvatar.DisplayName = user?.Name ?? "Administrator";
+        ShiftLockUserNameText.Text = user?.Name ?? "Administrator";
+        ShiftLockMetaText.Text = $"{user?.RoleLabel ?? "Staff"} · Locked at {DateTime.Now:h:mm tt} · Open tabs preserved";
+        ShiftUnlockPasswordBox.Password = string.Empty;
+        ShiftLockErrorText.Visibility = Visibility.Collapsed;
+        ShiftLockOverlay.Visibility = Visibility.Visible;
+        TitleBarSearchBox.Visibility = Visibility.Collapsed;
+        TitleBarRightControls.Visibility = Visibility.Collapsed;
+        AppTitleBar.IsPaneToggleButtonVisible = false;
+        AppTitleBar.IsBackButtonVisible = false;
+
+        ShiftUnlockPasswordBox.Focus(FocusState.Programmatic);
+    }
+
+    private void UnlockWorkstationInternal()
+    {
+        _isWorkstationLocked = false;
+        _idleLockService.SetLockedState(false);
+        ShiftLockOverlay.Visibility = Visibility.Collapsed;
+        ShiftUnlockPasswordBox.Password = string.Empty;
+        ShiftLockErrorText.Visibility = Visibility.Collapsed;
+
+        if (_session.IsAuthenticated)
+        {
+            TitleBarSearchBox.Visibility = Visibility.Visible;
+            TitleBarRightControls.Visibility = Visibility.Visible;
+            AppTitleBar.IsPaneToggleButtonVisible = true;
+            AppTitleBar.IsBackButtonVisible = ActiveFrame?.CanGoBack ?? false;
+        }
+    }
+
+    private void LockWorkstationAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!_session.IsAuthenticated || _isWorkstationLocked)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        LockWorkstation();
+    }
+
+    private void SidebarLockButton_Click(object sender, RoutedEventArgs e)
+    {
+        LockWorkstation();
+    }
+
+    private async void ShiftUnlockPasswordBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            await TryUnlockWithPasswordAsync();
+        }
+    }
+
+    private async void ShiftUnlockPasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        await TryUnlockWithPasswordAsync();
+    }
+
+    private async Task TryUnlockWithPasswordAsync()
+    {
+        ShiftUnlockPasswordButton.IsEnabled = false;
+        ShiftUnlockHelloButton.IsEnabled = false;
+        ShiftLockErrorText.Visibility = Visibility.Collapsed;
+
+        var (verified, message) = await _authService.VerifyShiftUnlockWithPasswordAsync(ShiftUnlockPasswordBox.Password);
+
+        ShiftUnlockPasswordButton.IsEnabled = true;
+        ShiftUnlockHelloButton.IsEnabled = true;
+
+        if (verified)
+        {
+            UnlockWorkstationInternal();
+        }
+        else
+        {
+            ShiftLockErrorText.Text = message ?? "Could not verify password.";
+            ShiftLockErrorText.Visibility = Visibility.Visible;
+            ShiftUnlockPasswordBox.SelectAll();
+            ShiftUnlockPasswordBox.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private async void ShiftUnlockHelloButton_Click(object sender, RoutedEventArgs e)
+    {
+        ShiftUnlockPasswordButton.IsEnabled = false;
+        ShiftUnlockHelloButton.IsEnabled = false;
+        ShiftLockErrorText.Visibility = Visibility.Collapsed;
+
+        var (verified, _, message) = await _authService.VerifyShiftUnlockWithHelloAsync(
+            $"Unlock {_brandingService.CurrentAppName} workstation");
+
+        ShiftUnlockPasswordButton.IsEnabled = true;
+        ShiftUnlockHelloButton.IsEnabled = true;
+
+        if (verified)
+        {
+            UnlockWorkstationInternal();
+        }
+        else
+        {
+            ShiftLockErrorText.Text = message ?? "Windows Hello verification failed.";
+            ShiftLockErrorText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private async void ShiftSwitchOperatorButton_Click(object sender, RoutedEventArgs e)
+    {
+        ShiftSwitchOperatorButton.IsEnabled = false;
+        await _authService.SignOutAsync();
+        ShiftSwitchOperatorButton.IsEnabled = true;
+    }
+
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        _idleLockService.IdleLockTriggered -= IdleLockService_IdleLockTriggered;
+        _idleLockService.Dispose();
+
         _notificationService.NotificationsChanged -= NotificationService_NotificationsChanged;
         _notificationService.NavigationRequested -= NotificationService_NavigationRequested;
         _notificationService.Stop();
@@ -1403,11 +1552,13 @@ public sealed partial class MainWindow : Window
     private void NavView_PaneOpening(NavigationView sender, object args)
     {
         SidebarUserTextStack.Visibility = Visibility.Visible;
+        SidebarLockButton.Visibility = Visibility.Visible;
     }
 
     private void NavView_PaneClosing(NavigationView sender, NavigationViewPaneClosingEventArgs args)
     {
         SidebarUserTextStack.Visibility = Visibility.Collapsed;
+        SidebarLockButton.Visibility = Visibility.Collapsed;
     }
 
     private void UpdateThemeToggleIcon()
@@ -1510,7 +1661,7 @@ public sealed partial class MainWindow : Window
 
     private void ScannerService_ScanDetected(object? sender, BarcodeScanEventArgs args)
     {
-        if (!_session.IsAuthenticated)
+        if (!_session.IsAuthenticated || _isWorkstationLocked)
         {
             return;
         }
@@ -1596,7 +1747,7 @@ public sealed partial class MainWindow : Window
 
     private void RootLayout_DragOver(object sender, DragEventArgs e)
     {
-        if (!_session.IsAuthenticated || !e.DataView.Contains(StandardDataFormats.StorageItems))
+        if (!_session.IsAuthenticated || _isWorkstationLocked || !e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             return;
         }
@@ -1690,7 +1841,7 @@ public sealed partial class MainWindow : Window
 
     private void CommandPaletteAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (!_session.IsAuthenticated)
+        if (!_session.IsAuthenticated || _isWorkstationLocked)
         {
             return;
         }
@@ -1722,6 +1873,7 @@ public sealed partial class MainWindow : Window
             ("Action", "\uE8C7", "Open Cashier POS", "Collect walk-up payments & print thermal OR", "Ctrl+Shift+P", () => NavigateToCashierPos()),
             ("Action", "\uED14", "Walk-Up ID / QR Lookup", "Verify student clearance or simulate barcode scan", "Ctrl+Shift+S", () => _ = OpenWalkUpScanDialogAsync(null)),
             ("Action", "\uE8E5", "Document OCR & Receipt Scanner", "Drop or paste a receipt/ID/PDF to extract amount, ref # & student ID locally", "Ctrl+Shift+R", () => _ = OpenDocumentOcrDialogAsync(null)),
+            ("Action", "\uE72E", "Lock Workstation (Shift-Lock)", "Blur & lock screen immediately while keeping tabs and shift totals open", "Ctrl+L", LockWorkstation),
             ("Action", "\uE710", "New Workspace Tab", "Open a new multi-tab workspace view", "Ctrl+T", () => CreateWorkspaceTab("overview", typeof(AdminOverviewPage), select: true)),
             ("Action", "\uE8A7", "Pop Out Active Tab (2nd Monitor)", "Move the current tab to a separate window", "Ctrl+Shift+O", TearOutActiveTab),
             ("Action", "\uE72C", "Refresh Workspace", "Sync live server context & sidebar counts", "F5", () => _ = RefreshWorkspaceNowAsync()),

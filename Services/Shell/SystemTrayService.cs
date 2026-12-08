@@ -39,6 +39,7 @@ public sealed class SystemTrayService : IDisposable
     private const nuint CMD_SCAN = 1003;
     private const nuint CMD_UPDATES = 1004;
     private const nuint CMD_EXIT = 1005;
+    private const nuint CMD_LOCK = 1006;
 
     private const string WindowClassName = "KoAkademyDesktopTrayHostWindow";
 
@@ -198,6 +199,7 @@ public sealed class SystemTrayService : IDisposable
             AppendMenuW(hMenu, MF_STRING, CMD_OPEN, $"Open {shortName}");
             AppendMenuW(hMenu, MF_STRING, CMD_POS, "Cashier POS Terminal");
             AppendMenuW(hMenu, MF_STRING, CMD_SCAN, "Walk-Up ID / QR Lookup");
+            AppendMenuW(hMenu, MF_STRING, CMD_LOCK, "Lock Workstation (Ctrl+L)");
             AppendMenuW(hMenu, MF_STRING, CMD_UPDATES, "Check for Updates");
             AppendMenuW(hMenu, MF_SEPARATOR, 0, null);
             AppendMenuW(hMenu, MF_STRING, CMD_EXIT, $"Exit {shortName}");
@@ -223,6 +225,9 @@ public sealed class SystemTrayService : IDisposable
                     break;
                 case CMD_SCAN:
                     ActionRequested?.Invoke("scan");
+                    break;
+                case CMD_LOCK:
+                    ActionRequested?.Invoke("lock");
                     break;
                 case CMD_UPDATES:
                     ActionRequested?.Invoke("updates");

@@ -71,6 +71,7 @@ public sealed record AppPreferences
     public string? DefaultServerProfileId { get; init; }
     public bool IsDefaultServerLocked { get; init; }
     public bool RequireWindowsHelloOnLaunch { get; init; }
+    public int AutoLockIdleMinutes { get; init; }
     public bool MinimizeToTray { get; init; }
     public string? DefaultReceiptPrinter { get; init; }
     public string? DefaultDocumentPrinter { get; init; }

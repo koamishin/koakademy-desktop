@@ -80,6 +80,14 @@ public sealed partial class SettingsPage : Page
         };
         DensityComboBox.SelectedIndex = prefs.Density == AppDensityPreference.Compact ? 1 : 0;
         WindowsHelloToggle.IsOn = prefs.RequireWindowsHelloOnLaunch;
+        AutoLockIdleComboBox.SelectedIndex = prefs.AutoLockIdleMinutes switch
+        {
+            5 => 1,
+            10 => 2,
+            15 => 3,
+            30 => 4,
+            _ => 0,
+        };
         MinimizeToTrayToggle.IsOn = prefs.MinimizeToTray;
         DesktopNotificationsToggle.IsOn = prefs.EnableDesktopNotifications;
         AutoCheckUpdatesToggle.IsOn = prefs.AutoCheckUpdates;
@@ -637,6 +645,24 @@ public sealed partial class SettingsPage : Page
         PresenceStatusText.Text = MinimizeToTrayToggle.IsOn
             ? "Closing the window will minimize to the Windows system tray."
             : "Closing the window will exit the application immediately.";
+    }
+
+    private void AutoLockIdleComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        var minutes = AutoLockIdleComboBox.SelectedItem is ComboBoxItem ci && int.TryParse(ci.Tag?.ToString(), out var m)
+            ? m
+            : 0;
+        _profileService.UpdatePreferences(p => p with { AutoLockIdleMinutes = minutes });
+    }
+
+    private void LockNowButton_Click(object sender, RoutedEventArgs e)
+    {
+        App.MainWindowInstance?.LockWorkstation();
     }
 
     private void DesktopNotificationsToggle_Toggled(object sender, RoutedEventArgs e)

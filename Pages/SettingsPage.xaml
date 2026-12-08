@@ -117,6 +117,40 @@
                             OnContent="On"
                             Toggled="WindowsHelloToggle_Toggled" />
                     </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Auto-Lock on Idle (Shift-Lock)" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Automatically lock this counter workstation after inactivity without closing open tabs or losing cashier shift totals."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <ComboBox
+                                x:Name="AutoLockIdleComboBox"
+                                Width="140"
+                                AutomationProperties.Name="Auto-Lock Idle Timeout"
+                                SelectionChanged="AutoLockIdleComboBox_SelectionChanged">
+                                <ComboBoxItem Content="Off" Tag="0" />
+                                <ComboBoxItem Content="5 minutes" Tag="5" />
+                                <ComboBoxItem Content="10 minutes" Tag="10" />
+                                <ComboBoxItem Content="15 minutes" Tag="15" />
+                                <ComboBoxItem Content="30 minutes" Tag="30" />
+                            </ComboBox>
+                            <Button
+                                x:Name="LockNowButton"
+                                AutomationProperties.Name="Lock Workstation Now"
+                                Click="LockNowButton_Click"
+                                Content="Lock (Ctrl+L)" />
+                        </StackPanel>
+                    </Grid>
                 </StackPanel>
             </Border>
 

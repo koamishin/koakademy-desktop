@@ -53,6 +53,7 @@ public partial class App : Application
         services.AddSingleton<CashierShiftService>();
         services.AddSingleton<DesktopNotificationService>();
         services.AddSingleton<SystemTrayService>();
+        services.AddSingleton<IdleLockMonitorService>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<AuthSessionService>();
 

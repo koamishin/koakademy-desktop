@@ -22,6 +22,7 @@
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="CommandPaletteAccelerator_Invoked" />
             <KeyboardAccelerator Key="S" Modifiers="Control,Shift" Invoked="WalkUpScanAccelerator_Invoked" />
             <KeyboardAccelerator Key="R" Modifiers="Control,Shift" Invoked="DocumentOcrAccelerator_Invoked" />
+            <KeyboardAccelerator Key="L" Modifiers="Control" Invoked="LockWorkstationAccelerator_Invoked" />
             <KeyboardAccelerator Key="N" Modifiers="Control,Shift" Invoked="NewEnrollmentAccelerator_Invoked" />
             <KeyboardAccelerator Key="P" Modifiers="Control,Shift" Invoked="CashierPosAccelerator_Invoked" />
             <KeyboardAccelerator Key="T" Modifiers="Control,Shift" Invoked="ToggleThemeAccelerator_Invoked" />
@@ -354,6 +355,7 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <PersonPicture
                             x:Name="SidebarUserAvatar"
@@ -380,6 +382,21 @@
                                 Text="Super Administrator"
                                 TextTrimming="CharacterEllipsis" />
                         </StackPanel>
+                        <Button
+                            x:Name="SidebarLockButton"
+                            Grid.Column="2"
+                            Width="28"
+                            Height="28"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Lock Workstation"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="SidebarLockButton_Click"
+                            CornerRadius="5"
+                            ToolTipService.ToolTip="Fast Shift-Lock (Ctrl+L) — Keeps open tabs &amp; shift totals intact">
+                            <FontIcon FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE72E;" />
+                        </Button>
                     </Grid>
                 </Border>
             </NavigationView.PaneFooter>
@@ -563,5 +580,108 @@
                 </StackPanel>
             </Grid>
         </Border>
+
+        <!-- Full-Window Fast Shift-Lock Overlay (Keeps Open Tabs, Drafts & Shift Totals Intact) -->
+        <Grid
+            x:Name="ShiftLockOverlay"
+            Grid.Row="1"
+            Grid.RowSpan="3"
+            Background="{ThemeResource KoWindowBgBrush}"
+            Canvas.ZIndex="200"
+            Visibility="Collapsed">
+            <Border
+                Width="410"
+                Padding="28,26"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="18">
+                    <StackPanel HorizontalAlignment="Center" Spacing="10">
+                        <Border
+                            Padding="10,4"
+                            HorizontalAlignment="Center"
+                            Background="{ThemeResource KoWarningSoftBrush}"
+                            Style="{StaticResource KoPillBadgeStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon FontSize="11" Foreground="{ThemeResource KoWarningBrush}" Glyph="&#xE72E;" />
+                                <TextBlock
+                                    FontSize="11"
+                                    FontWeight="SemiBold"
+                                    Foreground="{ThemeResource KoWarningBrush}"
+                                    Text="Workstation Locked" />
+                            </StackPanel>
+                        </Border>
+
+                        <PersonPicture
+                            x:Name="ShiftLockAvatar"
+                            Width="64"
+                            Height="64"
+                            HorizontalAlignment="Center"
+                            DisplayName="Administrator" />
+
+                        <StackPanel HorizontalAlignment="Center" Spacing="2">
+                            <TextBlock
+                                x:Name="ShiftLockUserNameText"
+                                HorizontalAlignment="Center"
+                                FontSize="18"
+                                FontWeight="SemiBold"
+                                Text="Administrator" />
+                            <TextBlock
+                                x:Name="ShiftLockMetaText"
+                                HorizontalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Locked · Open tabs &amp; cashier shift preserved" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Spacing="10">
+                        <PasswordBox
+                            x:Name="ShiftUnlockPasswordBox"
+                            AutomationProperties.Name="Account Password to Unlock"
+                            Header="Account Password"
+                            KeyDown="ShiftUnlockPasswordBox_KeyDown"
+                            PlaceholderText="Enter password to resume session..." />
+
+                        <TextBlock
+                            x:Name="ShiftLockErrorText"
+                            FontSize="12"
+                            Foreground="{ThemeResource KoDangerBrush}"
+                            TextWrapping="Wrap"
+                            Visibility="Collapsed" />
+
+                        <Button
+                            x:Name="ShiftUnlockPasswordButton"
+                            Height="38"
+                            HorizontalAlignment="Stretch"
+                            Click="ShiftUnlockPasswordButton_Click"
+                            Content="Unlock Workstation"
+                            Style="{StaticResource AccentButtonStyle}" />
+
+                        <Button
+                            x:Name="ShiftUnlockHelloButton"
+                            Height="36"
+                            HorizontalAlignment="Stretch"
+                            Click="ShiftUnlockHelloButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="13.5" Glyph="&#xE928;" />
+                                <TextBlock Text="Unlock with Windows Hello" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Button
+                        x:Name="ShiftSwitchOperatorButton"
+                        HorizontalAlignment="Center"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Click="ShiftSwitchOperatorButton_Click"
+                        Content="Switch Operator (Sign Out)"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

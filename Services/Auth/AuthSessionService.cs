@@ -285,6 +285,64 @@ public sealed class AuthSessionService
         _session.EnterDemoPreview(_profiles.GetActiveProfile());
     }
 
+    public async Task<(bool Verified, bool HelloAvailable, string? Message)> VerifyShiftUnlockWithHelloAsync(string prompt)
+    {
+        try
+        {
+            var availability = await UserConsentVerifier.CheckAvailabilityAsync();
+            if (availability != UserConsentVerifierAvailability.Available)
+            {
+                return (false, false, "Windows Hello is not configured on this PC. Unlock using your password.");
+            }
+
+            var result = await UserConsentVerifier.RequestVerificationAsync(prompt);
+            return result == UserConsentVerificationResult.Verified
+                ? (true, true, null)
+                : (false, true, "Windows Hello verification was cancelled or did not match.");
+        }
+        catch (Exception ex)
+        {
+            return (false, false, $"Windows Hello is unavailable: {ex.Message}");
+        }
+    }
+
+    public async Task<(bool Verified, string? Message)> VerifyShiftUnlockWithPasswordAsync(
+        string password,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            return (false, "Enter your account password to unlock.");
+        }
+
+        if (_session.IsDemoPreview)
+        {
+            return (true, null);
+        }
+
+        var server = _session.ActiveServer;
+        var email = _session.User?.Email;
+        if (server is null || string.IsNullOrWhiteSpace(email))
+        {
+            return (false, "Active session context is missing. Please sign in again.");
+        }
+
+        var outcome = await _apiClient.LoginAsync(server.BaseUrl, email, password, ct);
+        if (outcome.IsAuthenticated || outcome.RequiresMfa)
+        {
+            // Clean up temporary verification token if the server issued one, keeping active session intact.
+            if (!string.IsNullOrWhiteSpace(outcome.Token)
+                && !string.Equals(outcome.Token, _session.AccessToken, StringComparison.Ordinal))
+            {
+                _ = _apiClient.LogoutAsync(server.BaseUrl, outcome.Token, CancellationToken.None);
+            }
+
+            return (true, null);
+        }
+
+        return (false, outcome.Message ?? "Incorrect password. Please try again.");
+    }
+
     private async Task<LoginOutcome> CompleteAuthenticatedBootstrapAsync(
         ServerProfile server,
         string? email,
