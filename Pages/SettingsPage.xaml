@@ -657,7 +657,7 @@
                             <TextBlock
                                 x:Name="AppVersionSummaryText"
                                 Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="KoAkademy Desktop v0.2.0"
+                                Text="KoAkademy Desktop v0.3.0"
                                 TextWrapping="Wrap" />
                         </StackPanel>
                         <Border
@@ -670,7 +670,7 @@
                                 x:Name="UpdateBadgeText"
                                 FontSize="11.5"
                                 FontWeight="SemiBold"
-                                Text="v0.2.0" />
+                                Text="v0.3.0" />
                         </Border>
                     </Grid>
 
