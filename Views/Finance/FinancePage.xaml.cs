@@ -27,8 +27,10 @@ public sealed partial class FinancePage : Page
     private readonly ServerProfileService _profileService;
     private readonly DirectPrintService _directPrintService;
     private readonly CashierShiftService _shiftService;
+    private readonly CounterSoundService _soundService;
 
     private string _activeMode = "pos"; // "pos" | "requests" | "payments"
+    private bool _hasExplicitNavigationMode;
     private List<TuitionRequestItemDto> _requests = [];
     private List<PaymentItemDto> _payments = [];
     private List<StudentItemDto> _posStudents = [];
@@ -53,6 +55,7 @@ public sealed partial class FinancePage : Page
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
         _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
         _shiftService = App.Services.GetRequiredService<CashierShiftService>();
+        _soundService = App.Services.GetRequiredService<CounterSoundService>();
 
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(FinanceListView, 170);
 
@@ -122,6 +125,7 @@ public sealed partial class FinancePage : Page
         base.OnNavigatedTo(e);
         if (e.Parameter is CashierPosNavArgs args)
         {
+            _hasExplicitNavigationMode = true;
             _pendingPosQuery = args.StudentQuery;
             _pendingPosAmount = args.PrefillAmount;
             _pendingPosReference = args.PrefillReference;
@@ -146,6 +150,11 @@ public sealed partial class FinancePage : Page
         _shiftService.ShiftUpdated += ShiftService_ShiftUpdated;
 
         var prefs = _profileService.Preferences;
+        if (!_hasExplicitNavigationMode && prefs.DefaultFinanceTab is "pos" or "requests" or "payments")
+        {
+            _activeMode = prefs.DefaultFinanceTab;
+        }
+
         PosAutoPrintCheckBox.IsChecked = prefs.AutoPrintReceiptOnPayment;
         PosKickDrawerCheckBox.IsChecked = prefs.OpenCashDrawerOnCashPayment;
         PosPrinterTargetText.Text = string.IsNullOrWhiteSpace(prefs.DefaultReceiptPrinter)
@@ -595,7 +604,7 @@ public sealed partial class FinancePage : Page
             TermLabel: _session.ActiveTermDisplay,
             ReceiptNumber: receiptNumber,
             PaidAt: DateTimeOffset.Now,
-            CashierName: _session.User?.Name ?? "Cashier",
+            CashierName: ResolveEffectiveCashierSignature(),
             StudentName: student.FullName,
             StudentId: student.StudentId,
             Program: $"{student.Program} · {student.YearLevel}",
@@ -662,9 +671,12 @@ public sealed partial class FinancePage : Page
             var res = await _workspaceService.RecordPaymentAsync(req);
             if (!res.IsSuccess || res.Data is null)
             {
+                _soundService.PlayError();
                 ShowPosFeedback(res.ErrorMessage ?? "Payment could not be recorded.", InfoBarSeverity.Error);
                 return;
             }
+
+            _soundService.PlaySuccess();
 
             var recorded = res.Data;
             _shiftService.RecordTransaction(
@@ -763,6 +775,18 @@ public sealed partial class FinancePage : Page
         PosStudentSearchBox.Focus(FocusState.Programmatic);
     }
 
+    private string ResolveEffectiveCashierSignature()
+    {
+        var prefs = _profileService.Preferences;
+        var baseName = !string.IsNullOrWhiteSpace(prefs.ReceiptCashierDisplayName)
+            ? prefs.ReceiptCashierDisplayName.Trim()
+            : (_session.User?.Name ?? "Cashier");
+
+        return string.IsNullOrWhiteSpace(prefs.CounterWindowLabel)
+            ? baseName
+            : $"{baseName} ({prefs.CounterWindowLabel.Trim()})";
+    }
+
     private void ShowPosFeedback(string message, InfoBarSeverity severity)
     {
         PosFeedbackBar.Severity = severity;
@@ -779,7 +803,7 @@ public sealed partial class FinancePage : Page
 
         var xText = _shiftService.BuildXReadingText(
             _brandingService.CurrentAppName,
-            _session.User?.Name ?? "Cashier",
+            ResolveEffectiveCashierSignature(),
             _session.ActiveTermDisplay,
             _profileService.Preferences.ReceiptPaperWidthMm);
 

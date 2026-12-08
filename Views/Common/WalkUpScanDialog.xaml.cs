@@ -137,6 +137,10 @@ public sealed partial class WalkUpScanDialog : ContentDialog
                     isHold ? "KoDanger" : "KoSuccess",
                     isHold ? "\uE7BA" : "\uE73E");
 
+                var sound = App.Services.GetRequiredService<CounterSoundService>();
+                if (isHold) sound.PlayWarning();
+                else sound.PlaySuccess();
+
                 PopulateStudentCard(
                     fullName: gate.FullName ?? studentMatch?.FullName ?? "Student",
                     studentId: _resolvedStudentId ?? parsed.NormalizedToken,

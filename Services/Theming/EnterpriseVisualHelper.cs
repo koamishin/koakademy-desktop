@@ -11,12 +11,16 @@ namespace KoAkademyDesktop.Services.Theming;
 
 public static class EnterpriseVisualHelper
 {
+    public static bool ReduceAnimations { get; set; }
+
     public static void AttachSmoothOpacityTransition(UIElement element, int durationMs = 170)
     {
-        element.OpacityTransition = new ScalarTransition
-        {
-            Duration = TimeSpan.FromMilliseconds(durationMs),
-        };
+        element.OpacityTransition = ReduceAnimations
+            ? null
+            : new ScalarTransition
+            {
+                Duration = TimeSpan.FromMilliseconds(durationMs),
+            };
     }
 
     /// <summary>

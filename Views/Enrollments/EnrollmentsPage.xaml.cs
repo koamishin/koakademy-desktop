@@ -2,6 +2,7 @@ using System.Text;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
 using Microsoft.Extensions.DependencyInjection;
@@ -122,6 +123,16 @@ public sealed partial class EnrollmentsPage : Page
     {
         _session.ContextChanged += Session_ContextChanged;
         SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
+
+        var defaultView = App.Services.GetRequiredService<ServerProfileService>().Preferences.DefaultEnrollmentsView;
+        if (string.Equals(defaultView, "board", StringComparison.OrdinalIgnoreCase) && !_isBoardView)
+        {
+            _isBoardView = true;
+            TableViewToggle.IsChecked = false;
+            BoardViewToggle.IsChecked = true;
+            TableViewContainer.Visibility = Visibility.Collapsed;
+            BoardViewContainer.Visibility = Visibility.Visible;
+        }
 
         await LoadOptionsAsync();
         await LoadDataAsync();

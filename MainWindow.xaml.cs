@@ -133,6 +133,7 @@ public sealed partial class MainWindow : Window
         _session.ContextChanged += Session_ContextChanged;
         _themeService.AppearanceChanged += ThemeService_AppearanceChanged;
         _brandingService.BrandingChanged += BrandingService_BrandingChanged;
+        _profileService.ProfilesChanged += ProfileService_ProfilesChanged;
         _updateService.UpdateStateChanged += UpdateService_UpdateStateChanged;
         _scannerService.AttachToRoot(RootLayout);
         _scannerService.ScanDetected += ScannerService_ScanDetected;
@@ -486,7 +487,54 @@ public sealed partial class MainWindow : Window
 
     private void BrandingService_BrandingChanged(object? sender, EventArgs e)
     {
-        DispatcherQueue.TryEnqueue(ApplyBrandingChrome);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            ApplyBrandingChrome();
+            if (_profileService.Preferences.MatchInstitutionAccentColor)
+            {
+                _themeService.ApplyAccentColor(
+                    _profileService.Preferences.AccentPreset,
+                    _profileService.GetActiveProfile().BrandingThemeColor ?? _session.Branding?.ThemeColor,
+                    matchInstitution: true,
+                    persist: false);
+            }
+        });
+    }
+
+    private void ProfileService_ProfilesChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            ApplyWorkspacePreferences();
+            RefreshGlobalContextChrome();
+        });
+    }
+
+    public void ApplyWorkspacePreferences()
+    {
+        var prefs = _profileService.Preferences;
+        NavView.PaneDisplayMode = prefs.SidebarMode switch
+        {
+            "Expanded" => NavigationViewPaneDisplayMode.Left,
+            "Compact" => NavigationViewPaneDisplayMode.LeftCompact,
+            _ => NavigationViewPaneDisplayMode.Auto,
+        };
+    }
+
+    private void PersistOpenTabRoutes()
+    {
+        if (_isDebugCaptureMode || !_session.IsAuthenticated || !_profileService.Preferences.RememberOpenTabs)
+        {
+            return;
+        }
+
+        var routes = _tabs
+            .Select(t => t.RouteTag)
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Take(6)
+            .ToList();
+
+        _profileService.UpdatePreferences(p => p with { SavedTabRoutes = routes });
     }
 
     private void ApplyBrandingChrome()
@@ -554,10 +602,31 @@ public sealed partial class MainWindow : Window
         {
             UnlockWorkstationInternal();
             ApplyBrandingChrome();
+            ApplyWorkspacePreferences();
             RefreshGlobalContextChrome();
             RebuildRoleAdaptiveNavigation(preserveSelection: false);
             ClearAllTabs();
-            NavigateToTag("overview");
+
+            var prefs = _profileService.Preferences;
+            if (!_isDebugCaptureMode
+                && string.Equals(prefs.StartupLandingRoute, "restore_tabs", StringComparison.OrdinalIgnoreCase)
+                && prefs.SavedTabRoutes is { Count: > 0 } savedRoutes)
+            {
+                foreach (var route in savedRoutes.Take(6))
+                {
+                    var (pageType, title, glyph) = ResolveRoute(route);
+                    CreateWorkspaceTab(route, pageType, null, title, glyph, select: true);
+                }
+            }
+            else if (!_isDebugCaptureMode && !string.IsNullOrWhiteSpace(prefs.StartupLandingRoute) && prefs.StartupLandingRoute != "restore_tabs")
+            {
+                NavigateToTag(prefs.StartupLandingRoute);
+            }
+            else
+            {
+                NavigateToTag("overview");
+            }
+
             _notificationService.Start();
             _idleLockService.Start();
             StartPresenceHeartbeat();
@@ -602,7 +671,8 @@ public sealed partial class MainWindow : Window
         StatusConnectionText.Text = connLabel;
         StatusContextText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
         var syncTime = _session.LastSyncedAt?.LocalDateTime ?? DateTime.Now;
-        StatusSyncText.Text = $"Synced {syncTime:h:mm tt}";
+        var timeFmt = _profileService.Preferences.Use24HourClock ? "HH:mm" : "h:mm tt";
+        StatusSyncText.Text = $"Synced {syncTime.ToString(timeFmt)}";
 
         var ctx = _session.Context;
         if (ctx is null)
@@ -876,6 +946,7 @@ public sealed partial class MainWindow : Window
         frame.Navigate(pageType, parameter);
         UpdateTabClosableStates();
         SyncChromeForActiveTab();
+        PersistOpenTabRoutes();
         return state;
     }
 
@@ -987,6 +1058,7 @@ public sealed partial class MainWindow : Window
 
         UpdateTabClosableStates();
         SyncChromeForActiveTab();
+        PersistOpenTabRoutes();
     }
 
     public void TearOutActiveTab()
@@ -1782,7 +1854,9 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        PersistOpenTabRoutes();
         StopPresenceHeartbeat();
+        _profileService.ProfilesChanged -= ProfileService_ProfilesChanged;
         _securityService.UnauthorizedSessionDetected -= SecurityService_UnauthorizedSessionDetected;
 
         _idleLockService.IdleLockTriggered -= IdleLockService_IdleLockTriggered;
@@ -1881,6 +1955,8 @@ public sealed partial class MainWindow : Window
             {
                 SyncChromeForActiveTab();
             }
+
+            PersistOpenTabRoutes();
         }
     }
 

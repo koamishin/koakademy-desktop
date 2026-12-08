@@ -92,6 +92,18 @@ public sealed record AppPreferences
     public string? WorkstationDeviceId { get; init; }
     public string? CounterWindowLabel { get; init; }
     public string? ReceiptCashierDisplayName { get; init; }
+    public bool MatchInstitutionAccentColor { get; init; }
+    public string BackdropMaterial { get; init; } = "Mica"; // "Mica" | "MicaAlt" | "Acrylic" | "Solid"
+    public int TextScalePercent { get; init; } = 100; // 95 | 100 | 110 | 120
+    public bool ReduceAnimations { get; init; }
+    public string StartupLandingRoute { get; init; } = "overview"; // "overview" | "finance" | "enrollments" | "enrollments.create" | "students" | "restore_tabs"
+    public bool RememberOpenTabs { get; init; } = true;
+    public List<string>? SavedTabRoutes { get; init; }
+    public string SidebarMode { get; init; } = "Auto"; // "Auto" | "Expanded" | "Compact"
+    public string DefaultEnrollmentsView { get; init; } = "table"; // "table" | "board"
+    public string DefaultFinanceTab { get; init; } = "pos"; // "pos" | "requests" | "payments"
+    public bool Use24HourClock { get; init; }
+    public bool EnableCounterSoundCues { get; init; } = true;
 }
 
 // --- Auth DTOs ---

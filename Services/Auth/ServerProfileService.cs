@@ -273,6 +273,54 @@ public sealed class ServerProfileService
         SavePreferences();
     }
 
+    public string ExportPreferencesJson()
+    {
+        var portable = _preferences with
+        {
+            ActiveServerProfileId = null,
+            DefaultServerProfileId = null,
+            IsDefaultServerLocked = false,
+            WorkstationDeviceId = null,
+            SavedTabRoutes = null,
+        };
+        return JsonSerializer.Serialize(portable, DesktopJsonContext.Default.AppPreferences);
+    }
+
+    public (bool IsSuccess, string Message) ImportPreferencesJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return (false, "Selected file is empty.");
+        }
+
+        try
+        {
+            var imported = JsonSerializer.Deserialize(json, DesktopJsonContext.Default.AppPreferences);
+            if (imported is null)
+            {
+                return (false, "File does not contain a valid KoAkademy Desktop preferences profile.");
+            }
+
+            // Preserve this workstation's locked server identity and device ID.
+            _preferences = imported with
+            {
+                ActiveServerProfileId = _preferences.ActiveServerProfileId,
+                DefaultServerProfileId = _preferences.DefaultServerProfileId,
+                IsDefaultServerLocked = _preferences.IsDefaultServerLocked,
+                WorkstationDeviceId = _preferences.WorkstationDeviceId,
+                SavedTabRoutes = _preferences.SavedTabRoutes,
+            };
+
+            SavePreferences();
+            ProfilesChanged?.Invoke(this, EventArgs.Empty);
+            return (true, "Workstation preferences profile imported and applied.");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Could not import preferences: {ex.Message}");
+        }
+    }
+
     public static string NormalizeBaseUrl(string url)
     {
         var trimmed = url.Trim().TrimEnd('/');

@@ -15,6 +15,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
 
 namespace KoAkademyDesktop.Pages;
 
@@ -82,6 +84,19 @@ public sealed partial class SettingsPage : Page
             _ => 0,
         };
         DensityComboBox.SelectedIndex = prefs.Density == AppDensityPreference.Compact ? 1 : 0;
+        MatchInstitutionAccentCheckBox.IsChecked = prefs.MatchInstitutionAccentColor;
+        SelectComboByTag(BackdropComboBox, prefs.BackdropMaterial);
+        SelectComboByTag(TextScaleComboBox, prefs.TextScalePercent.ToString());
+        ReduceAnimationsToggle.IsOn = prefs.ReduceAnimations;
+        SelectComboByTag(StartupLandingComboBox, prefs.StartupLandingRoute);
+        RememberOpenTabsToggle.IsOn = prefs.RememberOpenTabs;
+        SelectComboByTag(SidebarModeComboBox, prefs.SidebarMode);
+        SelectComboByTag(DefaultEnrollmentsViewComboBox, prefs.DefaultEnrollmentsView);
+        SelectComboByTag(DefaultFinanceTabComboBox, prefs.DefaultFinanceTab);
+        Use24HourClockToggle.IsOn = prefs.Use24HourClock;
+        CounterSoundCuesToggle.IsOn = prefs.EnableCounterSoundCues;
+        HighlightSelectedAccentSwatch(prefs.AccentPreset);
+
         WindowsHelloToggle.IsOn = prefs.RequireWindowsHelloOnLaunch;
         AutoLockIdleComboBox.SelectedIndex = prefs.AutoLockIdleMinutes switch
         {
@@ -675,6 +690,187 @@ public sealed partial class SettingsPage : Page
     private void OpenMyProfileButton_Click(object sender, RoutedEventArgs e)
     {
         App.MainWindowInstance?.NavigateToTag("profile");
+    }
+
+    private static void SelectComboByTag(ComboBox combo, string tag)
+    {
+        for (var i = 0; i < combo.Items.Count; i++)
+        {
+            if (combo.Items[i] is ComboBoxItem ci && string.Equals(ci.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedIndex = i;
+                return;
+            }
+        }
+        if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+    }
+
+    private void HighlightSelectedAccentSwatch(string preset)
+    {
+        var buttons = new[] { AccentAmberBtn, AccentIndigoBtn, AccentEmeraldBtn, AccentRoseBtn, AccentCyanBtn, AccentSlateBtn };
+        foreach (var btn in buttons)
+        {
+            var selected = string.Equals(btn.Tag?.ToString(), preset, StringComparison.OrdinalIgnoreCase);
+            btn.BorderThickness = selected ? new Thickness(2.5) : new Thickness(0);
+            btn.BorderBrush = selected ? ThemeBrushHelper.GetBrush(this, "TextFillColorPrimaryBrush") : null;
+        }
+    }
+
+    private void AccentSwatch_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string preset) return;
+        _isInitializing = true;
+        MatchInstitutionAccentCheckBox.IsChecked = false;
+        _isInitializing = false;
+        _themeService.SetAccentPreset(preset);
+        HighlightSelectedAccentSwatch(preset);
+    }
+
+    private void MatchInstitutionAccentCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        var match = MatchInstitutionAccentCheckBox.IsChecked == true;
+        _themeService.ApplyAccentColor(
+            _profileService.Preferences.AccentPreset,
+            _profileService.GetActiveProfile().BrandingThemeColor ?? _session.Branding?.ThemeColor,
+            matchInstitution: match,
+            persist: true);
+    }
+
+    private void BackdropComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        var tag = (BackdropComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Mica";
+        _themeService.ApplyBackdrop(tag, persist: true);
+    }
+
+    private void TextScaleComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        var tag = (TextScaleComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        if (int.TryParse(tag, out var pct))
+        {
+            _themeService.ApplyTextScale(pct, persist: true);
+        }
+    }
+
+    private void ReduceAnimationsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _themeService.ApplyReduceAnimations(ReduceAnimationsToggle.IsOn, persist: true);
+    }
+
+    private void StartupLandingComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        var route = (StartupLandingComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "overview";
+        _profileService.UpdatePreferences(p => p with { StartupLandingRoute = route });
+    }
+
+    private void RememberOpenTabsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { RememberOpenTabs = RememberOpenTabsToggle.IsOn });
+    }
+
+    private void SidebarModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        var mode = (SidebarModeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Auto";
+        _profileService.UpdatePreferences(p => p with { SidebarMode = mode });
+        App.MainWindowInstance?.ApplyWorkspacePreferences();
+    }
+
+    private void DefaultEnrollmentsViewComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        var view = (DefaultEnrollmentsViewComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "table";
+        _profileService.UpdatePreferences(p => p with { DefaultEnrollmentsView = view });
+    }
+
+    private void DefaultFinanceTabComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        var tab = (DefaultFinanceTabComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "pos";
+        _profileService.UpdatePreferences(p => p with { DefaultFinanceTab = tab });
+    }
+
+    private void Use24HourClockToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { Use24HourClock = Use24HourClockToggle.IsOn });
+    }
+
+    private void CounterSoundCuesToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _profileService.UpdatePreferences(p => p with { EnableCounterSoundCues = CounterSoundCuesToggle.IsOn });
+        if (CounterSoundCuesToggle.IsOn)
+        {
+            App.Services.GetRequiredService<CounterSoundService>().PlaySubtleClick();
+        }
+    }
+
+    private async void ExportPreferencesButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picker = new FileSavePicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                SuggestedFileName = $"KoAkademy_WorkstationProfile_{DateTime.Now:yyyy-MM-dd}",
+            };
+            picker.FileTypeChoices.Add("JSON Profile", [".json"]);
+            if (App.MainWindowInstance is not null)
+            {
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
+            }
+
+            var file = await picker.PickSaveFileAsync();
+            if (file is null) return;
+
+            var json = _profileService.ExportPreferencesJson();
+            await File.WriteAllTextAsync(file.Path, json);
+            PortableProfileStatusText.Text = $"Exported workstation profile to {file.Name}.";
+        }
+        catch (Exception ex)
+        {
+            PortableProfileStatusText.Text = $"Export failed: {ex.Message}";
+        }
+    }
+
+    private async void ImportPreferencesButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+            };
+            picker.FileTypeFilter.Add(".json");
+            if (App.MainWindowInstance is not null)
+            {
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
+            }
+
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
+
+            var json = await File.ReadAllTextAsync(file.Path);
+            var (ok, message) = _profileService.ImportPreferencesJson(json);
+            PortableProfileStatusText.Text = message;
+
+            if (ok)
+            {
+                _themeService.ApplyAllFromPreferences(_session.Branding?.ThemeColor);
+                App.MainWindowInstance?.ApplyWorkspacePreferences();
+                SettingsPage_Loaded(this, new RoutedEventArgs());
+            }
+        }
+        catch (Exception ex)
+        {
+            PortableProfileStatusText.Text = $"Import failed: {ex.Message}";
+        }
     }
 
     private void RefreshConnectionSecurityUi()

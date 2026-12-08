@@ -65,6 +65,278 @@
                             <ComboBoxItem Content="Compact" />
                         </ComboBox>
                     </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <!-- Accent Color Swatches + Match Institution Brand -->
+                    <StackPanel Spacing="10">
+                        <Grid ColumnSpacing="24">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                                <TextBlock FontWeight="SemiBold" Text="Accent Color" />
+                                <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Personalize active highlights, primary actions, and focus rings." TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Button x:Name="AccentAmberBtn" Width="28" Height="28" Padding="0" Background="#F59E0B" Click="AccentSwatch_Click" CornerRadius="14" Tag="Amber" ToolTipService.ToolTip="Amber (Default)" />
+                                <Button x:Name="AccentIndigoBtn" Width="28" Height="28" Padding="0" Background="#6366F1" Click="AccentSwatch_Click" CornerRadius="14" Tag="Indigo" ToolTipService.ToolTip="Indigo" />
+                                <Button x:Name="AccentEmeraldBtn" Width="28" Height="28" Padding="0" Background="#10B981" Click="AccentSwatch_Click" CornerRadius="14" Tag="Emerald" ToolTipService.ToolTip="Emerald" />
+                                <Button x:Name="AccentRoseBtn" Width="28" Height="28" Padding="0" Background="#F43F5E" Click="AccentSwatch_Click" CornerRadius="14" Tag="Rose" ToolTipService.ToolTip="Rose" />
+                                <Button x:Name="AccentCyanBtn" Width="28" Height="28" Padding="0" Background="#06B6D4" Click="AccentSwatch_Click" CornerRadius="14" Tag="Cyan" ToolTipService.ToolTip="Cyan" />
+                                <Button x:Name="AccentSlateBtn" Width="28" Height="28" Padding="0" Background="#64748B" Click="AccentSwatch_Click" CornerRadius="14" Tag="Slate" ToolTipService.ToolTip="Slate" />
+                            </StackPanel>
+                        </Grid>
+
+                        <CheckBox
+                            x:Name="MatchInstitutionAccentCheckBox"
+                            Checked="MatchInstitutionAccentCheckBox_Changed"
+                            Content="Automatically match active school server's brand color"
+                            Unchecked="MatchInstitutionAccentCheckBox_Changed" />
+                    </StackPanel>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Window Backdrop Material" />
+                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Choose Windows 11 Mica, Mica Alt, Acrylic translucency, or Solid for RDP/legacy monitors." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="BackdropComboBox"
+                            Grid.Column="1"
+                            Width="160"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Window Backdrop Material"
+                            SelectionChanged="BackdropComboBox_SelectionChanged">
+                            <ComboBoxItem Content="Mica" Tag="Mica" />
+                            <ComboBoxItem Content="Mica Alt" Tag="MicaAlt" />
+                            <ComboBoxItem Content="Acrylic" Tag="Acrylic" />
+                            <ComboBoxItem Content="Solid" Tag="Solid" />
+                        </ComboBox>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Text Scale" />
+                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Adjust default control typography scale for readability." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="TextScaleComboBox"
+                            Grid.Column="1"
+                            Width="160"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Text Scale"
+                            SelectionChanged="TextScaleComboBox_SelectionChanged">
+                            <ComboBoxItem Content="95% · Compact" Tag="95" />
+                            <ComboBoxItem Content="100% · Default" Tag="100" />
+                            <ComboBoxItem Content="110% · Comfortable" Tag="110" />
+                            <ComboBoxItem Content="120% · Large" Tag="120" />
+                        </ComboBox>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Reduce Motion" />
+                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Disable fade transitions for instant snap updates or motion sensitivity." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="ReduceAnimationsToggle"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            OffContent="Off"
+                            OnContent="On"
+                            Toggled="ReduceAnimationsToggle_Toggled" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Workspace, Startup & Counter Preferences -->
+            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="18">
+                    <StackPanel Spacing="3">
+                        <TextBlock FontSize="15" FontWeight="SemiBold" Text="Workspace, Startup &amp; Counter Preferences" />
+                        <TextBlock
+                            Style="{StaticResource KoCaptionMutedStyle}"
+                            Text="Tailor how the desktop app opens, organizes your sidebar and modules, and behaves at your counter station."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Startup Landing View" />
+                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Choose which workspace opens automatically after signing in." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="StartupLandingComboBox"
+                            Grid.Column="1"
+                            Width="190"
+                            VerticalAlignment="Center"
+                            SelectionChanged="StartupLandingComboBox_SelectionChanged">
+                            <ComboBoxItem Content="Command Center" Tag="overview" />
+                            <ComboBoxItem Content="Cashier POS" Tag="finance" />
+                            <ComboBoxItem Content="Enrollments Pipeline" Tag="enrollments" />
+                            <ComboBoxItem Content="New Enrollment" Tag="enrollments.create" />
+                            <ComboBoxItem Content="Students Directory" Tag="students" />
+                            <ComboBoxItem Content="Restore Last Open Tabs" Tag="restore_tabs" />
+                        </ComboBox>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Remember Open Tabs" />
+                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Save your active tab list between restarts when Startup is set to Restore Last Open Tabs." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="RememberOpenTabsToggle"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            OffContent="Off"
+                            OnContent="On"
+                            Toggled="RememberOpenTabsToggle_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Sidebar Navigation Mode" />
+                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Adaptive Auto, always expanded, or compact rail for smaller screens." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="SidebarModeComboBox"
+                            Grid.Column="1"
+                            Width="190"
+                            VerticalAlignment="Center"
+                            SelectionChanged="SidebarModeComboBox_SelectionChanged">
+                            <ComboBoxItem Content="Auto (Responsive)" Tag="Auto" />
+                            <ComboBoxItem Content="Always Expanded" Tag="Expanded" />
+                            <ComboBoxItem Content="Compact Rail" Tag="Compact" />
+                        </ComboBox>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox
+                            x:Name="DefaultEnrollmentsViewComboBox"
+                            Grid.Column="0"
+                            HorizontalAlignment="Stretch"
+                            Header="Default Enrollments Layout"
+                            SelectionChanged="DefaultEnrollmentsViewComboBox_SelectionChanged">
+                            <ComboBoxItem Content="Table Pipeline" Tag="table" />
+                            <ComboBoxItem Content="Kanban Board" Tag="board" />
+                        </ComboBox>
+                        <ComboBox
+                            x:Name="DefaultFinanceTabComboBox"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            Header="Default Finance Tab"
+                            SelectionChanged="DefaultFinanceTabComboBox_SelectionChanged">
+                            <ComboBoxItem Content="Cashier POS" Tag="pos" />
+                            <ComboBoxItem Content="Tuition Requests" Tag="requests" />
+                            <ComboBoxItem Content="Payments Ledger" Tag="payments" />
+                        </ComboBox>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="24-Hour Status Clock" />
+                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Show sync timestamps in 24-hour format (14:30) instead of 12-hour AM/PM." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="Use24HourClockToggle"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            OffContent="12h"
+                            OnContent="24h"
+                            Toggled="Use24HourClockToggle_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Counter Audio Cues" />
+                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Play subtle Windows chimes on confirmed Cashier POS postings and QR verifications, or alert tones on holds." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="CounterSoundCuesToggle"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            OffContent="Off"
+                            OnContent="On"
+                            Toggled="CounterSoundCuesToggle_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            x:Name="PortableProfileStatusText"
+                            Style="{StaticResource KoCaptionMutedStyle}"
+                            Text="Export or import a JSON workstation profile (appearance, printers, idle lock, security policy — never tokens) to configure multiple counter PCs identically."
+                            TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button
+                                x:Name="ExportPreferencesButton"
+                                Click="ExportPreferencesButton_Click"
+                                Content="Export Preferences JSON" />
+                            <Button
+                                x:Name="ImportPreferencesButton"
+                                Click="ImportPreferencesButton_Click"
+                                Content="Import Preferences JSON" />
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

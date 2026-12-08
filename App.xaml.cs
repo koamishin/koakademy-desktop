@@ -67,6 +67,7 @@ public partial class App : Application
         services.AddSingleton<AppBrandingService>();
         services.AddSingleton<DirectPrintService>();
         services.AddSingleton<BarcodeScannerService>();
+        services.AddSingleton<CounterSoundService>();
         services.AddSingleton<CashierShiftService>();
         services.AddSingleton<DesktopNotificationService>();
         services.AddSingleton<SystemTrayService>();
