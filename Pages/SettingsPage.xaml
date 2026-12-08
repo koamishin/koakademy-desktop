@@ -780,6 +780,12 @@
 
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button
+                            x:Name="OpenMyProfileButton"
+                            AutomationProperties.Name="Open My Profile, 2FA and Active Devices"
+                            Click="OpenMyProfileButton_Click"
+                            Content="My Profile &amp; 2FA"
+                            Style="{StaticResource AccentButtonStyle}" />
+                        <Button
                             x:Name="SyncSessionButton"
                             AutomationProperties.Name="Sync Now"
                             Click="SyncSessionButton_Click"

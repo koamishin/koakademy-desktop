@@ -1,0 +1,760 @@
+using KoAkademyDesktop.Core.Context;
+using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Theming;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using WinRT.Interop;
+
+namespace KoAkademyDesktop.Views.Profile;
+
+public sealed partial class ProfilePage : Page
+{
+    private readonly ProfileAccountService _profileApi;
+    private readonly ServerProfileService _serverProfiles;
+    private readonly AppSessionContext _session;
+
+    private ProfilePayloadDto? _profile;
+    private MfaAppSetupData? _activeTotpSetup;
+    private bool _suppressMfaToggles;
+
+    public ProfilePage()
+    {
+        InitializeComponent();
+
+        _profileApi = App.Services.GetRequiredService<ProfileAccountService>();
+        _serverProfiles = App.Services.GetRequiredService<ServerProfileService>();
+        _session = App.Services.GetRequiredService<AppSessionContext>();
+
+        Loaded += ProfilePage_Loaded;
+    }
+
+    private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);
+
+    private async void ProfilePage_Loaded(object sender, RoutedEventArgs e)
+    {
+        LoadLocalCounterIdentity();
+        await LoadProfileAndDevicesAsync();
+    }
+
+    private void LoadLocalCounterIdentity()
+    {
+        var prefs = _serverProfiles.Preferences;
+        CounterWindowLabelBox.Text = prefs.CounterWindowLabel ?? string.Empty;
+        ReceiptCashierNameBox.Text = prefs.ReceiptCashierDisplayName ?? string.Empty;
+    }
+
+    private async Task LoadProfileAndDevicesAsync()
+    {
+        var profileTask = _profileApi.GetProfileAsync();
+        var tokensTask = _profileApi.GetActiveTokensAsync();
+        await Task.WhenAll(profileTask, tokensTask);
+
+        if (profileTask.Result.IsSuccess && profileTask.Result.Data is not null)
+        {
+            ApplyProfilePayload(profileTask.Result.Data);
+        }
+        else
+        {
+            ShowFeedback(InfoBarSeverity.Warning, profileTask.Result.ErrorMessage ?? "Could not load full profile details.");
+        }
+
+        if (tokensTask.Result.IsSuccess && tokensTask.Result.Data is not null)
+        {
+            RenderActiveDevices(tokensTask.Result.Data);
+        }
+    }
+
+    private void ApplyProfilePayload(ProfilePayloadDto payload)
+    {
+        _profile = payload;
+        var user = payload.User;
+        if (user is not null)
+        {
+            HeroNameText.Text = user.Name;
+            HeroEmailText.Text = user.Email;
+            HeroRoleText.Text = _session.User?.RoleLabel ?? user.Role;
+            ProfileHeroAvatar.DisplayName = user.Name;
+            ApplyAvatarSource(user.AvatarUrl);
+            RemoveAvatarButton.IsEnabled = !string.IsNullOrWhiteSpace(user.AvatarUrl);
+
+            FullNameBox.Text = user.Name;
+            EmailBox.Text = user.Email;
+            PhoneBox.Text = user.Phone ?? string.Empty;
+            WebsiteBox.Text = user.Website ?? string.Empty;
+            AddressBox.Text = user.Address ?? string.Empty;
+            CityBox.Text = user.City ?? string.Empty;
+            StateBox.Text = user.State ?? string.Empty;
+            CountryBox.Text = user.Country ?? string.Empty;
+            PostalCodeBox.Text = user.PostalCode ?? string.Empty;
+            BioBox.Text = user.Bio ?? string.Empty;
+        }
+
+        ApplyMfaSummary(payload.Mfa);
+    }
+
+    private void ApplyAvatarSource(string? avatarUrl)
+    {
+        if (string.IsNullOrWhiteSpace(avatarUrl))
+        {
+            ProfileHeroAvatar.ProfilePicture = null;
+            return;
+        }
+
+        try
+        {
+            var uri = Uri.TryCreate(avatarUrl, UriKind.Absolute, out var abs)
+                ? abs
+                : (File.Exists(avatarUrl) ? new Uri(avatarUrl) : null);
+
+            if (uri is not null)
+            {
+                ProfileHeroAvatar.ProfilePicture = new BitmapImage
+                {
+                    CreateOptions = BitmapCreateOptions.IgnoreImageCache,
+                    UriSource = uri,
+                };
+                return;
+            }
+        }
+        catch
+        {
+        }
+
+        ProfileHeroAvatar.ProfilePicture = null;
+    }
+
+    private void ApplyMfaSummary(MfaSummaryDto? mfa)
+    {
+        if (mfa is null)
+        {
+            return;
+        }
+
+        _suppressMfaToggles = true;
+        MfaProtectionToggle.IsOn = mfa.SecurityTwoFactorEnabled;
+        MfaEmailToggle.IsOn = mfa.EmailAuthentication?.Enabled == true;
+        _suppressMfaToggles = false;
+
+        var appEnabled = mfa.AuthenticatorApp?.Enabled == true;
+        var emailEnabled = mfa.EmailAuthentication?.Enabled == true;
+        var passkeyCount = mfa.Passkeys?.Count ?? 0;
+
+        MfaOverviewStatusText.Text = $"{mfa.ConfiguredMethodsCount} configured {(mfa.ConfiguredMethodsCount == 1 ? "method" : "methods")} · " +
+            $"{(appEnabled ? "Authenticator App" : "No App")} · {(emailEnabled ? "Email OTP" : "Email Off")} · {passkeyCount} Passkey{(passkeyCount == 1 ? "" : "s")}";
+
+        var protectedNow = mfa.SecurityTwoFactorEnabled && mfa.ConfiguredMethodsCount > 0;
+        MfaStatePillText.Text = protectedNow ? "Protected" : "Action Needed";
+        MfaStatePill.Background = BrushOf(protectedNow ? "KoSuccessSoftBrush" : "KoWarningSoftBrush");
+        MfaStatePillText.Foreground = BrushOf(protectedNow ? "KoSuccessBrush" : "KoWarningBrush");
+
+        if (!string.IsNullOrWhiteSpace(mfa.EmailAuthentication?.Email))
+        {
+            MfaEmailSubtitleText.Text = $"Send 6-digit verification codes to {mfa.EmailAuthentication.Email}.";
+        }
+
+        BeginTotpSetupButton.Visibility = appEnabled ? Visibility.Collapsed : Visibility.Visible;
+        RegenerateRecoveryButton.Visibility = appEnabled ? Visibility.Visible : Visibility.Collapsed;
+        DisableTotpButton.Visibility = appEnabled ? Visibility.Visible : Visibility.Collapsed;
+
+        MfaAppSubtitleText.Text = appEnabled
+            ? $"Active · {mfa.AuthenticatorApp?.RecoveryCodesCount ?? 0} recovery codes remaining."
+            : "Use Google Authenticator, Microsoft Authenticator, or 1Password for offline TOTP codes.";
+    }
+
+    private void RenderActiveDevices(List<ActiveTokenDto> tokens)
+    {
+        DevicesListPanel.Children.Clear();
+        DevicesCountText.Text = $"{tokens.Count} active {(tokens.Count == 1 ? "device session" : "device sessions")} signed in to this account.";
+        SignOutAllDevicesButton.IsEnabled = tokens.Count > 0;
+
+        if (tokens.Count == 0)
+        {
+            DevicesListPanel.Children.Add(new TextBlock
+            {
+                Text = "No active API device tokens found.",
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                FontSize = 12.5,
+            });
+            return;
+        }
+
+        foreach (var token in tokens)
+        {
+            var captured = token;
+            var isCurrentMachine = !string.IsNullOrWhiteSpace(captured.Name)
+                && captured.Name.Contains(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+
+            var card = new Border
+            {
+                Padding = new Thickness(14, 12, 14, 12),
+                Background = BrushOf("KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf(isCurrentMachine ? "KoBrandAccentBrush" : "KoHairlineBorderBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+            };
+
+            var row = new Grid { ColumnSpacing = 12 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var isMobile = captured.Name.Contains("Mobile", StringComparison.OrdinalIgnoreCase)
+                || captured.Name.Contains("iPhone", StringComparison.OrdinalIgnoreCase)
+                || captured.Name.Contains("Android", StringComparison.OrdinalIgnoreCase);
+
+            var tile = EnterpriseVisualHelper.CreateCategoryTile(
+                this,
+                isMobile ? "\uE8EA" : "\uE7F8",
+                isCurrentMachine ? "KoBrandAccentSoftBrush" : "KoInfoSoftBrush",
+                isCurrentMachine ? "KoBrandAccentBrush" : "KoInfoBrush",
+                size: 34);
+
+            var stack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            titleRow.Children.Add(new TextBlock
+            {
+                Text = captured.Name,
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+            });
+            if (isCurrentMachine)
+            {
+                titleRow.Children.Add(new Border
+                {
+                    Padding = new Thickness(6, 1, 6, 1),
+                    CornerRadius = new CornerRadius(4),
+                    Background = BrushOf("KoSuccessSoftBrush"),
+                    Child = new TextBlock
+                    {
+                        Text = "This PC",
+                        FontSize = 10,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = BrushOf("KoSuccessBrush"),
+                    },
+                });
+            }
+            stack.Children.Add(titleRow);
+
+            var lastUsed = FormatRelativeIso(captured.LastUsedAt) ?? "Never used";
+            var created = FormatRelativeIso(captured.CreatedAt) ?? "Unknown";
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"Last active {lastUsed} · Signed in {created}",
+                FontSize = 11.5,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            });
+
+            var revokeBtn = new Button
+            {
+                Content = "Revoke",
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            revokeBtn.Click += async (_, _) =>
+            {
+                revokeBtn.IsEnabled = false;
+                var res = await _profileApi.RevokeTokenAsync(captured.Id);
+                if (res.IsSuccess)
+                {
+                    ShowFeedback(InfoBarSeverity.Success, $"Revoked device '{captured.Name}'.");
+                    var fresh = await _profileApi.GetActiveTokensAsync();
+                    if (fresh.IsSuccess && fresh.Data is not null) RenderActiveDevices(fresh.Data);
+                }
+                else
+                {
+                    revokeBtn.IsEnabled = true;
+                    ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not revoke session.");
+                }
+            };
+
+            Grid.SetColumn(tile, 0);
+            Grid.SetColumn(stack, 1);
+            Grid.SetColumn(revokeBtn, 2);
+            row.Children.Add(tile);
+            row.Children.Add(stack);
+            row.Children.Add(revokeBtn);
+
+            card.Child = row;
+            DevicesListPanel.Children.Add(card);
+        }
+    }
+
+    private void ProfileSectionBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        var tag = sender.SelectedItem?.Tag?.ToString() ?? "identity";
+        IdentityPanel.Visibility = tag == "identity" ? Visibility.Visible : Visibility.Collapsed;
+        SecurityPanel.Visibility = tag == "security" ? Visibility.Visible : Visibility.Collapsed;
+        DevicesPanel.Visibility = tag == "devices" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void RefreshProfileButton_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshProfileButton.IsEnabled = false;
+        await LoadProfileAndDevicesAsync();
+        RefreshProfileButton.IsEnabled = true;
+        ShowFeedback(InfoBarSeverity.Informational, "Profile and security status refreshed.");
+    }
+
+    private void AvatarDropCard_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.Copy;
+            e.DragUIOverride.Caption = "Upload Profile Photo";
+            e.DragUIOverride.IsCaptionVisible = true;
+        }
+    }
+
+    private async void AvatarDropCard_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var items = await e.DataView.GetStorageItemsAsync();
+        var file = items.OfType<StorageFile>().FirstOrDefault(f =>
+        {
+            var ext = Path.GetExtension(f.Name);
+            return ext.Equals(".png", StringComparison.OrdinalIgnoreCase)
+                || ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)
+                || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase)
+                || ext.Equals(".webp", StringComparison.OrdinalIgnoreCase);
+        });
+        if (file is not null)
+        {
+            await UploadAvatarFileAsync(file);
+        }
+    }
+
+    private async void UploadAvatarButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.PicturesLibrary,
+                ViewMode = PickerViewMode.Thumbnail,
+            };
+            picker.FileTypeFilter.Add(".png");
+            picker.FileTypeFilter.Add(".jpg");
+            picker.FileTypeFilter.Add(".jpeg");
+            picker.FileTypeFilter.Add(".webp");
+
+            if (App.MainWindowInstance is not null)
+            {
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
+            }
+
+            var file = await picker.PickSingleFileAsync();
+            if (file is not null)
+            {
+                await UploadAvatarFileAsync(file);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowFeedback(InfoBarSeverity.Error, $"Could not pick photo: {ex.Message}");
+        }
+    }
+
+    private async Task UploadAvatarFileAsync(StorageFile file)
+    {
+        UploadAvatarButton.IsEnabled = false;
+        var res = await _profileApi.UploadAvatarAsync(file);
+        UploadAvatarButton.IsEnabled = true;
+
+        if (res.IsSuccess && res.Data is not null)
+        {
+            ApplyProfilePayload(res.Data);
+            ShowFeedback(InfoBarSeverity.Success, "Profile photo updated.");
+        }
+        else
+        {
+            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Photo upload failed.");
+        }
+    }
+
+    private async void RemoveAvatarButton_Click(object sender, RoutedEventArgs e)
+    {
+        RemoveAvatarButton.IsEnabled = false;
+        var res = await _profileApi.DeleteAvatarAsync();
+        if (res.IsSuccess && res.Data is not null)
+        {
+            ApplyProfilePayload(res.Data);
+            ShowFeedback(InfoBarSeverity.Success, "Profile photo removed.");
+        }
+        else
+        {
+            RemoveAvatarButton.IsEnabled = true;
+            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not remove photo.");
+        }
+    }
+
+    private async void SaveProfileButton_Click(object sender, RoutedEventArgs e)
+    {
+        var name = FullNameBox.Text.Trim();
+        var email = EmailBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(email))
+        {
+            ShowFeedback(InfoBarSeverity.Warning, "Display Name and Email Address are required.");
+            return;
+        }
+
+        SaveProfileButton.IsEnabled = false;
+        var req = new UpdateProfileRequest(
+            Name: name,
+            Email: email,
+            Phone: NullIfEmpty(PhoneBox.Text),
+            Address: NullIfEmpty(AddressBox.Text),
+            City: NullIfEmpty(CityBox.Text),
+            State: NullIfEmpty(StateBox.Text),
+            Country: NullIfEmpty(CountryBox.Text),
+            PostalCode: NullIfEmpty(PostalCodeBox.Text),
+            Bio: NullIfEmpty(BioBox.Text),
+            Website: NullIfEmpty(WebsiteBox.Text));
+
+        var res = await _profileApi.UpdateProfileAsync(req);
+        SaveProfileButton.IsEnabled = true;
+
+        if (res.IsSuccess && res.Data is not null)
+        {
+            ApplyProfilePayload(res.Data);
+            ShowFeedback(InfoBarSeverity.Success, "Profile details saved and synced.");
+        }
+        else
+        {
+            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not save profile.");
+        }
+    }
+
+    private void SaveCounterIdentityButton_Click(object sender, RoutedEventArgs e)
+    {
+        _serverProfiles.UpdatePreferences(p => p with
+        {
+            CounterWindowLabel = NullIfEmpty(CounterWindowLabelBox.Text),
+            ReceiptCashierDisplayName = NullIfEmpty(ReceiptCashierNameBox.Text),
+        });
+        ShowFeedback(InfoBarSeverity.Success, "Counter workstation identity saved for printed thermal receipts and Shift X-Readings.");
+    }
+
+    private async void ChangePasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        var current = CurrentPasswordBox.Password;
+        var next = NewPasswordBox.Password;
+        var confirm = ConfirmPasswordBox.Password;
+
+        if (string.IsNullOrWhiteSpace(current) || string.IsNullOrWhiteSpace(next))
+        {
+            ShowFeedback(InfoBarSeverity.Warning, "Enter both your current password and new password.");
+            return;
+        }
+
+        if (!string.Equals(next, confirm, StringComparison.Ordinal))
+        {
+            ShowFeedback(InfoBarSeverity.Warning, "New password and confirmation do not match.");
+            return;
+        }
+
+        ChangePasswordButton.IsEnabled = false;
+        var res = await _profileApi.UpdatePasswordAsync(new ChangePasswordRequest(current, next, confirm));
+        ChangePasswordButton.IsEnabled = true;
+
+        if (res.IsSuccess)
+        {
+            CurrentPasswordBox.Password = string.Empty;
+            NewPasswordBox.Password = string.Empty;
+            ConfirmPasswordBox.Password = string.Empty;
+            ShowFeedback(InfoBarSeverity.Success, res.Data ?? "Password updated successfully.");
+        }
+        else
+        {
+            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Password update failed.");
+        }
+    }
+
+    private async void MfaProtectionToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressMfaToggles) return;
+        var target = MfaProtectionToggle.IsOn;
+        string? password = null;
+        if (!target)
+        {
+            password = await PromptPasswordConfirmationAsync("Pause Two-Factor Protection", "Confirm your account password to pause 2FA sign-in challenges:");
+            if (password is null)
+            {
+                _suppressMfaToggles = true;
+                MfaProtectionToggle.IsOn = true;
+                _suppressMfaToggles = false;
+                return;
+            }
+        }
+
+        var res = await _profileApi.ToggleMfaProtectionAsync(target, password);
+        if (res.IsSuccess && res.Data?.Data is not null)
+        {
+            ApplyMfaSummary(res.Data.Data);
+            ShowFeedback(InfoBarSeverity.Success, res.Data.Message ?? "Two-factor protection updated.");
+        }
+        else
+        {
+            ApplyMfaSummary(_profile?.Mfa);
+            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not update two-factor protection.");
+        }
+    }
+
+    private async void MfaEmailToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressMfaToggles) return;
+        var target = MfaEmailToggle.IsOn;
+        string? password = null;
+        if (!target)
+        {
+            password = await PromptPasswordConfirmationAsync("Disable Email 2FA Codes", "Confirm your account password to turn off email verification codes:");
+            if (password is null)
+            {
+                _suppressMfaToggles = true;
+                MfaEmailToggle.IsOn = true;
+                _suppressMfaToggles = false;
+                return;
+            }
+        }
+
+        var res = await _profileApi.ToggleMfaEmailAsync(target, password);
+        if (res.IsSuccess && res.Data?.Data is not null)
+        {
+            ApplyMfaSummary(res.Data.Data);
+            ShowFeedback(InfoBarSeverity.Success, res.Data.Message ?? "Email 2FA preference updated.");
+        }
+        else
+        {
+            ApplyMfaSummary(_profile?.Mfa);
+            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not update email 2FA.");
+        }
+    }
+
+    private async void BeginTotpSetupButton_Click(object sender, RoutedEventArgs e)
+    {
+        BeginTotpSetupButton.IsEnabled = false;
+        var res = await _profileApi.BeginMfaAppSetupAsync();
+        BeginTotpSetupButton.IsEnabled = true;
+
+        if (!res.IsSuccess || res.Data is null)
+        {
+            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not start authenticator setup.");
+            return;
+        }
+
+        _activeTotpSetup = res.Data;
+        TotpSecretText.Text = res.Data.Secret;
+        TotpVerifyCodeBox.Text = string.Empty;
+        TotpSetupContainer.Visibility = Visibility.Visible;
+        await LoadQrDataUriAsync(res.Data.QrCode);
+    }
+
+    private async Task LoadQrDataUriAsync(string? dataUri)
+    {
+        TotpQrImage.Source = null;
+        if (string.IsNullOrWhiteSpace(dataUri)) return;
+
+        try
+        {
+            var comma = dataUri.IndexOf(',');
+            var base64 = comma >= 0 ? dataUri[(comma + 1)..] : dataUri;
+            var bytes = Convert.FromBase64String(base64);
+            using var stream = new InMemoryRandomAccessStream();
+            using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
+            {
+                writer.WriteBytes(bytes);
+                await writer.StoreAsync();
+                await writer.FlushAsync();
+            }
+            stream.Seek(0);
+            var bitmap = new BitmapImage();
+            await bitmap.SetSourceAsync(stream);
+            TotpQrImage.Source = bitmap;
+        }
+        catch
+        {
+        }
+    }
+
+    private async void ConfirmTotpButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTotpSetup is null) return;
+        var code = TotpVerifyCodeBox.Text.Trim();
+        if (code.Length < 6)
+        {
+            ShowFeedback(InfoBarSeverity.Warning, "Enter the 6-digit code from your authenticator app.");
+            return;
+        }
+
+        ConfirmTotpButton.IsEnabled = false;
+        var res = await _profileApi.ConfirmMfaAppSetupAsync(_activeTotpSetup.SetupId, code);
+        ConfirmTotpButton.IsEnabled = true;
+
+        if (res.IsSuccess && res.Data is not null)
+        {
+            _activeTotpSetup = null;
+            TotpSetupContainer.Visibility = Visibility.Collapsed;
+            ApplyMfaSummary(res.Data.Data);
+            ShowRecoveryCodes(res.Data.RecoveryCodes);
+            ShowFeedback(InfoBarSeverity.Success, res.Data.Message ?? "Authenticator app enabled.");
+        }
+        else
+        {
+            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Invalid verification code.");
+        }
+    }
+
+    private void CancelTotpSetupButton_Click(object sender, RoutedEventArgs e)
+    {
+        _activeTotpSetup = null;
+        TotpSetupContainer.Visibility = Visibility.Collapsed;
+    }
+
+    private async void RegenerateRecoveryButton_Click(object sender, RoutedEventArgs e)
+    {
+        var password = await PromptPasswordConfirmationAsync("Regenerate Recovery Codes", "Enter your current password to invalidate old recovery codes and generate new ones:");
+        if (password is null) return;
+
+        var res = await _profileApi.RegenerateRecoveryCodesAsync(password);
+        if (res.IsSuccess && res.Data is not null)
+        {
+            ApplyMfaSummary(res.Data.Data);
+            ShowRecoveryCodes(res.Data.RecoveryCodes);
+            ShowFeedback(InfoBarSeverity.Success, res.Data.Message ?? "Recovery codes regenerated.");
+        }
+        else
+        {
+            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not regenerate recovery codes.");
+        }
+    }
+
+    private async void DisableTotpButton_Click(object sender, RoutedEventArgs e)
+    {
+        var password = await PromptPasswordConfirmationAsync("Disable Authenticator App", "Enter your current password to remove your authenticator app:");
+        if (password is null) return;
+
+        var res = await _profileApi.DisableMfaAppAsync(password);
+        if (res.IsSuccess && res.Data is not null)
+        {
+            RecoveryCodesContainer.Visibility = Visibility.Collapsed;
+            ApplyMfaSummary(res.Data.Data);
+            ShowFeedback(InfoBarSeverity.Success, res.Data.Message ?? "Authenticator app disabled.");
+        }
+        else
+        {
+            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not disable authenticator app.");
+        }
+    }
+
+    private void CopyTotpSecretButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(TotpSecretText.Text)) return;
+        var dp = new DataPackage();
+        dp.SetText(TotpSecretText.Text);
+        Clipboard.SetContent(dp);
+        ShowFeedback(InfoBarSeverity.Success, "Authenticator secret key copied.");
+    }
+
+    private void CopyRecoveryCodesButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(RecoveryCodesText.Text)) return;
+        var dp = new DataPackage();
+        dp.SetText(RecoveryCodesText.Text);
+        Clipboard.SetContent(dp);
+        ShowFeedback(InfoBarSeverity.Success, "Recovery codes copied to clipboard.");
+    }
+
+    private void ShowRecoveryCodes(List<string>? codes)
+    {
+        if (codes is not { Count: > 0 }) return;
+        RecoveryCodesText.Text = string.Join("   ·   ", codes);
+        RecoveryCodesContainer.Visibility = Visibility.Visible;
+    }
+
+    private async void SignOutAllDevicesButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (XamlRoot is null) return;
+        var confirm = new ContentDialog
+        {
+            Title = "Sign Out All Active Devices?",
+            Content = "This revokes every desktop and mobile token on your account, including this workstation.",
+            PrimaryButtonText = "Sign Out All",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+        };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+
+        var res = await _profileApi.LogoutAllDevicesAsync();
+        if (res.IsSuccess)
+        {
+            ShowFeedback(InfoBarSeverity.Success, res.Data ?? "All devices signed out.");
+            if (!_session.IsDemoPreview)
+            {
+                _session.SignOut();
+            }
+            else
+            {
+                RenderActiveDevices([]);
+            }
+        }
+        else
+        {
+            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not sign out devices.");
+        }
+    }
+
+    private async Task<string?> PromptPasswordConfirmationAsync(string title, string prompt)
+    {
+        if (XamlRoot is null) return null;
+        var box = new PasswordBox { PlaceholderText = "Account password..." };
+        var stack = new StackPanel { Spacing = 10 };
+        stack.Children.Add(new TextBlock { Text = prompt, TextWrapping = TextWrapping.Wrap });
+        stack.Children.Add(box);
+
+        var dlg = new ContentDialog
+        {
+            Title = title,
+            Content = stack,
+            PrimaryButtonText = "Confirm",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+
+        return await dlg.ShowAsync() == ContentDialogResult.Primary ? box.Password : null;
+    }
+
+    private void ShowFeedback(InfoBarSeverity severity, string message)
+    {
+        ProfileFeedbackBar.Severity = severity;
+        ProfileFeedbackBar.Message = message;
+        ProfileFeedbackBar.IsOpen = true;
+    }
+
+    private static string? NullIfEmpty(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string? FormatRelativeIso(string? iso)
+    {
+        if (string.IsNullOrWhiteSpace(iso) || !DateTimeOffset.TryParse(iso, out var dt))
+        {
+            return null;
+        }
+
+        var local = dt.ToLocalTime();
+        var diff = DateTimeOffset.Now - local;
+        if (diff.TotalMinutes < 2) return "just now";
+        if (diff.TotalHours < 1) return $"{(int)diff.TotalMinutes}m ago";
+        if (diff.TotalHours < 24) return $"{(int)diff.TotalHours}h ago";
+        return local.ToString("MMM d, yyyy");
+    }
+}

@@ -90,6 +90,8 @@ public sealed record AppPreferences
     public bool EnableCertificatePinning { get; init; } = true;
     public bool EncryptLocalCacheWithDpapi { get; init; } = true;
     public string? WorkstationDeviceId { get; init; }
+    public string? CounterWindowLabel { get; init; }
+    public string? ReceiptCashierDisplayName { get; init; }
 }
 
 // --- Auth DTOs ---

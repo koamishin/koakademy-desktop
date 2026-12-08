@@ -18,6 +18,7 @@ using KoAkademyDesktop.Views.Common;
 using KoAkademyDesktop.Views.Dashboards;
 using KoAkademyDesktop.Views.Enrollments;
 using KoAkademyDesktop.Views.Finance;
+using KoAkademyDesktop.Views.Profile;
 using KoAkademyDesktop.Views.Students;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Input;
@@ -395,6 +396,10 @@ public sealed partial class MainWindow : Window
             NavigateToTag("settings");
             await Task.Delay(500);
             await SaveVisualSnapshotAsync(Path.Combine(outputDir, "10_settings_dark.png"));
+
+            NavigateToTag("profile");
+            await Task.Delay(500);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "11_profile_dark.png"));
         }
         finally
         {
@@ -581,6 +586,7 @@ public sealed partial class MainWindow : Window
         // Staff profile footer
         var user = _session.User;
         SidebarUserAvatar.DisplayName = user?.Name ?? "Admin";
+        ApplyAvatarImage(SidebarUserAvatar, user?.AvatarUrl);
         SidebarUserName.Text = user?.Name ?? "Administrator";
         SidebarUserRole.Text = user?.RoleLabel ?? "Administrator";
 
@@ -786,6 +792,7 @@ public sealed partial class MainWindow : Window
         "finance" => (typeof(FinancePage), "Finance & Cashier", "\uE8C7"),
         "academics" => (typeof(AcademicsPage), "Academics", "\uE82D"),
         "administration" => (typeof(AdministrationPage), "Administration", "\uE72E"),
+        "profile" => (typeof(ProfilePage), "My Profile", "\uE77B"),
         "settings" => (typeof(SettingsPage), "Settings", "\uE713"),
         _ => (typeof(AdminOverviewPage), "Command Center", "\uE80F"),
     };
@@ -803,6 +810,7 @@ public sealed partial class MainWindow : Window
         var t when t == typeof(FinancePage) => ("finance", "Finance & Cashier", "\uE8C7"),
         var t when t == typeof(AcademicsPage) => ("academics", "Academics", "\uE82D"),
         var t when t == typeof(AdministrationPage) => ("administration", "Administration", "\uE72E"),
+        var t when t == typeof(ProfilePage) => ("profile", "My Profile", "\uE77B"),
         var t when t == typeof(SettingsPage) => ("settings", "Settings", "\uE713"),
         _ => ("overview", "Workspace", "\uE80F"),
     };
@@ -1541,6 +1549,7 @@ public sealed partial class MainWindow : Window
 
         var user = _session.User;
         ShiftLockAvatar.DisplayName = user?.Name ?? "Administrator";
+        ApplyAvatarImage(ShiftLockAvatar, user?.AvatarUrl);
         ShiftLockUserNameText.Text = user?.Name ?? "Administrator";
         ShiftLockMetaText.Text = $"{user?.RoleLabel ?? "Staff"} · Locked at {DateTime.Now:h:mm tt} · Open tabs preserved";
         ShiftUnlockPasswordBox.Password = string.Empty;
@@ -1585,6 +1594,45 @@ public sealed partial class MainWindow : Window
     private void SidebarLockButton_Click(object sender, RoutedEventArgs e)
     {
         LockWorkstation();
+    }
+
+    private void SidebarProfileButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_session.IsAuthenticated && !_isWorkstationLocked)
+        {
+            NavigateToTag("profile");
+        }
+    }
+
+    private static void ApplyAvatarImage(PersonPicture target, string? avatarUrl)
+    {
+        if (string.IsNullOrWhiteSpace(avatarUrl))
+        {
+            target.ProfilePicture = null;
+            return;
+        }
+
+        try
+        {
+            var uri = Uri.TryCreate(avatarUrl, UriKind.Absolute, out var abs)
+                ? abs
+                : (File.Exists(avatarUrl) ? new Uri(avatarUrl) : null);
+
+            if (uri is not null)
+            {
+                target.ProfilePicture = new BitmapImage
+                {
+                    CreateOptions = BitmapCreateOptions.IgnoreImageCache,
+                    UriSource = uri,
+                };
+                return;
+            }
+        }
+        catch
+        {
+        }
+
+        target.ProfilePicture = null;
     }
 
     private async void ShiftUnlockPasswordBox_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -2217,7 +2265,8 @@ public sealed partial class MainWindow : Window
             ("Page", "\uE8C7", "Finance & Cashier", "POS counter, tuition requests, and collection ledger", null, () => NavigateToTag("finance")),
             ("Page", "\uE82D", "Academics", "Classes, capacity, and teaching faculty", null, () => NavigateToTag("academics")),
             ("Page", "\uE72E", "Administration", "Staff accounts, 2FA, and active sessions", null, () => NavigateToTag("administration")),
-            ("Page", "\uE713", "Settings", "Appearance, hardware, notifications, and server session", null, () => NavigateToTag("settings")),
+            ("Page", "\uE77B", "My Profile, 2FA & Active Devices", "Edit profile, upload avatar, change password, setup TOTP 2FA & revoke devices", null, () => NavigateToTag("profile")),
+            ("Page", "\uE713", "Settings", "Appearance, hardware, security, notifications, and server session", null, () => NavigateToTag("settings")),
         };
 
         var ctx = _session.Context;

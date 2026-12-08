@@ -58,6 +58,9 @@ public partial class App : Application
         services.AddHttpClient<DesktopDocumentService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>();
+        services.AddHttpClient<ProfileAccountService>()
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
         services.AddSingleton<DocumentOcrService>();
         services.AddHttpClient("GitHubUpdates");
         services.AddHttpClient("ServerBranding");

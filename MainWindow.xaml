@@ -429,40 +429,58 @@
                     Padding="8,8"
                     BorderBrush="{ThemeResource KoHairlineBorderBrush}"
                     BorderThickness="0,1,0,0">
-                    <Grid ColumnSpacing="10">
+                    <Grid ColumnSpacing="4">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <PersonPicture
-                            x:Name="SidebarUserAvatar"
+                        <Button
+                            x:Name="SidebarProfileButton"
                             Grid.Column="0"
-                            Width="28"
-                            Height="28"
-                            VerticalAlignment="Center"
-                            DisplayName="Admin" />
-                        <StackPanel
-                            x:Name="SidebarUserTextStack"
-                            Grid.Column="1"
-                            Spacing="1"
-                            VerticalAlignment="Center">
-                            <TextBlock
-                                x:Name="SidebarUserName"
-                                FontSize="12.5"
-                                FontWeight="SemiBold"
-                                Text="Administrator"
-                                TextTrimming="CharacterEllipsis" />
-                            <TextBlock
-                                x:Name="SidebarUserRole"
-                                FontSize="11"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="Super Administrator"
-                                TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
+                            Padding="4,4"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            AutomationProperties.Name="Open My Profile, 2FA and Active Devices"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="SidebarProfileButton_Click"
+                            CornerRadius="6"
+                            ToolTipService.ToolTip="My Profile, Avatar, 2FA &amp; Active Devices">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <PersonPicture
+                                    x:Name="SidebarUserAvatar"
+                                    Grid.Column="0"
+                                    Width="28"
+                                    Height="28"
+                                    VerticalAlignment="Center"
+                                    DisplayName="Admin" />
+                                <StackPanel
+                                    x:Name="SidebarUserTextStack"
+                                    Grid.Column="1"
+                                    Spacing="1"
+                                    VerticalAlignment="Center">
+                                    <TextBlock
+                                        x:Name="SidebarUserName"
+                                        FontSize="12.5"
+                                        FontWeight="SemiBold"
+                                        Text="Administrator"
+                                        TextTrimming="CharacterEllipsis" />
+                                    <TextBlock
+                                        x:Name="SidebarUserRole"
+                                        FontSize="11"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="Super Administrator"
+                                        TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
                         <Button
                             x:Name="SidebarLockButton"
-                            Grid.Column="2"
+                            Grid.Column="1"
                             Width="28"
                             Height="28"
                             Padding="0"

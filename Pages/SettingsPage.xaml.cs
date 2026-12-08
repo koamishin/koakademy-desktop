@@ -672,6 +672,11 @@ public sealed partial class SettingsPage : Page
         App.MainWindowInstance?.LockWorkstation();
     }
 
+    private void OpenMyProfileButton_Click(object sender, RoutedEventArgs e)
+    {
+        App.MainWindowInstance?.NavigateToTag("profile");
+    }
+
     private void RefreshConnectionSecurityUi()
     {
         var active = _profileService.GetActiveProfile();

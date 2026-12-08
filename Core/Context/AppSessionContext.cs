@@ -119,6 +119,23 @@ public sealed partial class AppSessionContext : ObservableObject
         ContextChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    public void UpdateCurrentUserProfile(string name, string email, string? avatarUrl)
+    {
+        if (User is null)
+        {
+            return;
+        }
+
+        User = User with
+        {
+            Name = string.IsNullOrWhiteSpace(name) ? User.Name : name.Trim(),
+            Email = string.IsNullOrWhiteSpace(email) ? User.Email : email.Trim(),
+            AvatarUrl = avatarUrl,
+        };
+
+        ContextChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public void EnterDemoPreview(ServerProfile server)
     {
         ActiveServer = server;
