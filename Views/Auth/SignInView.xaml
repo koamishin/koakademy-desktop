@@ -19,26 +19,48 @@
             <StackPanel Spacing="18">
                 <!-- Minimal Brand Header -->
                 <StackPanel Spacing="10">
-                    <Border
-                        Width="36"
-                        Height="36"
-                        HorizontalAlignment="Left"
-                        Background="#F59E0B"
-                        CornerRadius="9">
-                        <TextBlock
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            FontSize="19"
-                            FontWeight="Bold"
-                            Foreground="#18181B"
-                            Text="K" />
-                    </Border>
+                    <Grid HorizontalAlignment="Left">
+                        <Border
+                            x:Name="BrandFallbackBadge"
+                            Width="40"
+                            Height="40"
+                            HorizontalAlignment="Left"
+                            Background="#F59E0B"
+                            CornerRadius="10">
+                            <TextBlock
+                                x:Name="BrandFallbackGlyph"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                FontSize="20"
+                                FontWeight="Bold"
+                                Foreground="#18181B"
+                                Text="K" />
+                        </Border>
+                        <Border
+                            x:Name="BrandLogoContainer"
+                            Width="44"
+                            Height="44"
+                            HorizontalAlignment="Left"
+                            CornerRadius="10"
+                            Visibility="Collapsed">
+                            <Image
+                                x:Name="BrandLogoImage"
+                                Width="40"
+                                Height="40"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Stretch="Uniform" />
+                        </Border>
+                    </Grid>
                     <StackPanel Spacing="3">
                         <TextBlock
                             x:Name="FormHeading"
-                            FontSize="22"
+                            FontSize="20"
                             FontWeight="SemiBold"
-                            Text="KoAkademy" />
+                            MaxLines="2"
+                            Text="KoAkademy"
+                            TextTrimming="CharacterEllipsis"
+                            TextWrapping="Wrap" />
                         <TextBlock
                             x:Name="FormSubheading"
                             Style="{StaticResource KoCaptionMutedStyle}"
@@ -228,6 +250,34 @@
                                     Glyph="&#xE70D;" />
                             </StackPanel>
                         </Button>
+
+                        <StackPanel
+                            x:Name="LockedServerIndicator"
+                            Padding="4,5"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Locked Default Server"
+                            Orientation="Horizontal"
+                            Spacing="7"
+                            Visibility="Collapsed">
+                            <FontIcon
+                                FontSize="10.5"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="&#xE72E;" />
+                            <Ellipse
+                                x:Name="LockedServerStatusDot"
+                                Width="7"
+                                Height="7"
+                                VerticalAlignment="Center"
+                                Fill="#A1A1AA" />
+                            <TextBlock
+                                x:Name="LockedServerLabel"
+                                MaxWidth="200"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Default Server"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
 
                         <HyperlinkButton
                             x:Name="PreviewWorkspaceButton"

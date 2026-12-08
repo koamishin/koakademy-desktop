@@ -120,10 +120,162 @@
                 </StackPanel>
             </Border>
 
-            <!-- Account & Server -->
+            <!-- Server & Application Branding -->
+            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="18">
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Grid Grid.Column="0" VerticalAlignment="Center">
+                            <Border
+                                x:Name="SettingsBrandFallbackBadge"
+                                Width="42"
+                                Height="42"
+                                Background="#F59E0B"
+                                CornerRadius="10">
+                                <TextBlock
+                                    x:Name="SettingsBrandFallbackGlyph"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    FontSize="20"
+                                    FontWeight="Bold"
+                                    Foreground="#18181B"
+                                    Text="K" />
+                            </Border>
+                            <Border
+                                x:Name="SettingsBrandLogoContainer"
+                                Width="44"
+                                Height="44"
+                                CornerRadius="10"
+                                Visibility="Collapsed">
+                                <Image
+                                    x:Name="SettingsBrandLogoImage"
+                                    Width="40"
+                                    Height="40"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Stretch="Uniform" />
+                            </Border>
+                        </Grid>
+
+                        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock
+                                x:Name="SettingsBrandedAppNameText"
+                                FontSize="15"
+                                FontWeight="SemiBold"
+                                MaxLines="2"
+                                Text="Server &amp; Application Branding"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="SettingsServerUrlText"
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="http://127.0.0.1:8000"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+
+                        <Border
+                            x:Name="ServerLockBadgeBorder"
+                            Grid.Column="2"
+                            VerticalAlignment="Center"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            Style="{StaticResource KoPillBadgeStyle}">
+                            <TextBlock
+                                x:Name="ServerLockBadgeText"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                Text="Unlocked" />
+                        </Border>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Default Institution Server" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Selecting a server automatically fetches its icon and institution name and applies them to this application."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="DefaultServerComboBox"
+                            Grid.Column="1"
+                            Width="250"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Default Institution Server Selector"
+                            SelectionChanged="DefaultServerComboBox_SelectionChanged" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Lock Default Server on Sign-In" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Prevent changing servers from the sign-in screen; server changes can only be made here in Settings."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="DefaultServerLockToggle"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Lock Default Server on Sign-In"
+                            OffContent="Off"
+                            OnContent="On"
+                            Toggled="DefaultServerLockToggle_Toggled" />
+                    </Grid>
+
+                    <TextBlock
+                        x:Name="SettingsBrandingStatusText"
+                        Style="{StaticResource KoCaptionMutedStyle}"
+                        Text="Application icon and name automatically sync from the selected server."
+                        TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button
+                            x:Name="ApplyServerButton"
+                            AutomationProperties.Name="Apply Selected Server as Default"
+                            Click="ApplyServerButton_Click"
+                            Content="Apply &amp; Set Default"
+                            Style="{StaticResource AccentButtonStyle}" />
+                        <Button
+                            x:Name="AddServerButton"
+                            AutomationProperties.Name="Add Institution Server"
+                            Click="AddServerButton_Click"
+                            Content="Add Server..." />
+                        <Button
+                            x:Name="RefreshBrandingButton"
+                            AutomationProperties.Name="Refresh Server Icon and Name"
+                            Click="RefreshBrandingButton_Click"
+                            Content="Refresh Icon &amp; Name" />
+                        <Button
+                            x:Name="RemoveServerButton"
+                            AutomationProperties.Name="Remove Selected Server"
+                            Click="RemoveServerButton_Click"
+                            Content="Remove" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Account Session -->
             <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
                 <StackPanel Spacing="16">
-                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="Account &amp; Server" />
+                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="Account Session" />
 
                     <StackPanel Spacing="4">
                         <TextBlock x:Name="SessionUserText" FontWeight="SemiBold" Text="—" />
@@ -158,7 +310,7 @@
                             <TextBlock
                                 x:Name="AppVersionSummaryText"
                                 Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="KoAkademy Desktop v0.1.0"
+                                Text="KoAkademy Desktop v0.2.0"
                                 TextWrapping="Wrap" />
                         </StackPanel>
                         <Border
@@ -171,7 +323,7 @@
                                 x:Name="UpdateBadgeText"
                                 FontSize="11.5"
                                 FontWeight="SemiBold"
-                                Text="v0.1.0" />
+                                Text="v0.2.0" />
                         </Border>
                     </Grid>
 

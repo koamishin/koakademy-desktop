@@ -1,6 +1,7 @@
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Theming;
 using Windows.Security.Credentials.UI;
 
 namespace KoAkademyDesktop.Services.Auth;
@@ -11,6 +12,7 @@ public sealed class AuthSessionService
     private readonly CredentialVaultService _vault;
     private readonly ServerProfileService _profiles;
     private readonly DesktopSocialOAuthService _socialOAuth;
+    private readonly AppBrandingService _brandingService;
     private readonly AppSessionContext _session;
 
     public AuthSessionService(
@@ -18,12 +20,14 @@ public sealed class AuthSessionService
         CredentialVaultService vault,
         ServerProfileService profiles,
         DesktopSocialOAuthService socialOAuth,
+        AppBrandingService brandingService,
         AppSessionContext session)
     {
         _apiClient = apiClient;
         _vault = vault;
         _profiles = profiles;
         _socialOAuth = socialOAuth;
+        _brandingService = brandingService;
         _session = session;
     }
 
@@ -38,7 +42,7 @@ public sealed class AuthSessionService
 
         if (_profiles.Preferences.RequireWindowsHelloOnLaunch)
         {
-            var verified = await VerifyWindowsHelloAsync("Verify your identity to unlock KoAkademy Desktop");
+            var verified = await VerifyWindowsHelloAsync($"Verify your identity to unlock {_brandingService.CurrentAppName}");
             if (!verified)
             {
                 return false;
@@ -62,6 +66,7 @@ public sealed class AuthSessionService
         }
 
         _session.ApplyBootstrap(bootstrap.Data, server, saved.Value.Token);
+        _ = _brandingService.SyncFromBootstrapBrandingAsync(server, bootstrap.Data.Branding);
         return true;
     }
 
@@ -254,6 +259,7 @@ public sealed class AuthSessionService
         }
 
         _session.ApplyBootstrap(bootstrap.Data, _session.ActiveServer, _session.AccessToken);
+        _ = _brandingService.SyncFromBootstrapBrandingAsync(_session.ActiveServer, bootstrap.Data.Branding);
         return true;
     }
 
@@ -313,6 +319,7 @@ public sealed class AuthSessionService
         }
 
         _session.ApplyBootstrap(bootstrap.Data, server, token);
+        _ = _brandingService.SyncFromBootstrapBrandingAsync(server, bootstrap.Data.Branding);
         return new LoginOutcome(true, false, Token: token, Message: "Signed in successfully.");
     }
 

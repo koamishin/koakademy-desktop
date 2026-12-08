@@ -39,6 +39,8 @@ public partial class App : Application
         services.AddHttpClient<EnrollmentManagementService>();
         services.AddHttpClient<DesktopDocumentService>();
         services.AddHttpClient("GitHubUpdates");
+        services.AddHttpClient("ServerBranding");
+        services.AddSingleton<AppBrandingService>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<AuthSessionService>();
 
@@ -53,6 +55,9 @@ public partial class App : Application
 
         var themeService = Services.GetRequiredService<ThemeService>();
         themeService.AttachWindow(mainWindow);
+
+        var brandingService = Services.GetRequiredService<AppBrandingService>();
+        brandingService.AttachWindow(mainWindow);
 
         mainWindow.Activate();
     }

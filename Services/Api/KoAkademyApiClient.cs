@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using System.Text.RegularExpressions;
 using KoAkademyDesktop.Core.Models;
 
 namespace KoAkademyDesktop.Services.Api;
@@ -32,11 +33,45 @@ public sealed record LoginOutcome(
 public sealed record ServerProbeResult(
     bool IsReachable,
     string? InstitutionName = null,
+    string? ShortName = null,
+    string? LogoUrl = null,
+    string? FaviconUrl = null,
+    string? ThemeColor = null,
     string? Description = null,
     string? ErrorMessage = null);
 
-public sealed class KoAkademyApiClient
+public sealed partial class KoAkademyApiClient
 {
+    private static readonly HashSet<string> GenericPlatformNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "koakademy",
+        "koakademy server",
+        "koakademy desktop",
+        "koakademy portal",
+        "portal",
+        "academic portal",
+        "school portal",
+        "student portal",
+        "admin portal",
+        "local development",
+        "laravel",
+        "app",
+    };
+
+    private static readonly HashSet<string> GenericTitleFragments = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "login",
+        "sign in",
+        "signin",
+        "log in",
+        "student portal login",
+        "admin login",
+        "portal login",
+        "administration",
+        "dashboard",
+        "home",
+    };
+
     private readonly HttpClient _httpClient;
 
     public KoAkademyApiClient(HttpClient httpClient)
@@ -45,20 +80,102 @@ public sealed class KoAkademyApiClient
         _httpClient.Timeout = TimeSpan.FromSeconds(15);
     }
 
+    public static bool IsGenericPlatformName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        return GenericPlatformNames.Contains(value.Trim());
+    }
+
     public async Task<ServerProbeResult> ProbeServerAsync(string baseUrl, CancellationToken ct = default)
     {
+        var normalizedBaseUrl = baseUrl.Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(normalizedBaseUrl))
+        {
+            return new ServerProbeResult(false, ErrorMessage: "Server URL is empty.");
+        }
+
         try
         {
-            using var request = BuildRequest(HttpMethod.Get, baseUrl, "/api/v1/public/settings");
-            using var response = await _httpClient.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode)
+            var mobileConfigTask = TryFetchMobileConfigAsync(normalizedBaseUrl, ct);
+            var publicSettingsTask = TryFetchPublicSettingsAsync(normalizedBaseUrl, ct);
+
+            await Task.WhenAll(mobileConfigTask, publicSettingsTask);
+
+            var (mobileOk, mobileData, mobileStatus, mobileError) = mobileConfigTask.Result;
+            var (settingsOk, settingsData, settingsStatus, settingsError) = publicSettingsTask.Result;
+
+            if (!mobileOk && !settingsOk)
             {
-                return new ServerProbeResult(false, ErrorMessage: $"Server returned HTTP {(int)response.StatusCode}");
+                // If both API endpoints returned HTTP responses (e.g. 404 on a non-standard host),
+                // verify whether the root origin itself is reachable so icon and title discovery can still run.
+                if (mobileStatus is not null || settingsStatus is not null)
+                {
+                    var (rootReachable, htmlTitle) = await TryProbeRootAndTitleAsync(normalizedBaseUrl, ct);
+                    if (rootReachable)
+                    {
+                        return new ServerProbeResult(
+                            IsReachable: true,
+                            InstitutionName: htmlTitle,
+                            ErrorMessage: null);
+                    }
+                }
+
+                var errorMessage = mobileError
+                    ?? settingsError
+                    ?? (mobileStatus is not null ? $"Server returned HTTP {(int)mobileStatus}" : null)
+                    ?? (settingsStatus is not null ? $"Server returned HTTP {(int)settingsStatus}" : null)
+                    ?? "Unable to reach server.";
+                return new ServerProbeResult(false, ErrorMessage: errorMessage);
             }
 
-            var envelope = await DeserializeAsync(response, DesktopJsonContext.Default.PublicSettingsEnvelope, ct);
-            var siteName = envelope?.Data?.SiteName ?? envelope?.Data?.SchoolPortalTitle ?? "KoAkademy Server";
-            return new ServerProbeResult(true, siteName, envelope?.Data?.SiteDescription);
+            var institution = mobileData?.Institution;
+            var shortName = FirstNonEmpty(institution?.ShortName);
+
+            // Pass 1: Prefer specific, non-generic institution names over generic platform defaults ("KoAkademy", "Portal").
+            var institutionName = FirstNonGeneric(
+                institution?.Name,
+                settingsData?.SchoolPortalTitle,
+                shortName is { Length: >= 2 } ? shortName : null);
+
+            // If API fields were generic or absent, try extracting the institution name from the server's HTML <title>.
+            if (string.IsNullOrWhiteSpace(institutionName))
+            {
+                var (_, htmlTitle) = await TryProbeRootAndTitleAsync(normalizedBaseUrl, ct);
+                institutionName = FirstNonGeneric(htmlTitle, settingsData?.SiteName);
+            }
+
+            // Pass 2: Fall back to whatever name was provided if every source was generic.
+            institutionName ??= FirstNonEmpty(
+                institution?.Name,
+                settingsData?.SchoolPortalTitle,
+                settingsData?.SiteName);
+
+            var rawLogoUrl = FirstNonEmpty(
+                institution?.LogoUrl,
+                settingsData?.LogoUrl,
+                settingsData?.SchoolPortalLogo,
+                settingsData?.SiteLogo);
+
+            var rawFaviconUrl = FirstNonEmpty(
+                settingsData?.FaviconUrl,
+                settingsData?.Favicon);
+
+            var themeColor = FirstNonEmpty(
+                institution?.PrimaryColor,
+                settingsData?.ThemeColor);
+
+            return new ServerProbeResult(
+                IsReachable: true,
+                InstitutionName: institutionName,
+                ShortName: shortName,
+                LogoUrl: ResolveAbsoluteUrl(normalizedBaseUrl, rawLogoUrl),
+                FaviconUrl: ResolveAbsoluteUrl(normalizedBaseUrl, rawFaviconUrl),
+                ThemeColor: themeColor,
+                Description: FirstNonEmpty(settingsData?.SiteDescription));
         }
         catch (TaskCanceledException)
         {
@@ -69,6 +186,172 @@ public sealed class KoAkademyApiClient
             return new ServerProbeResult(false, ErrorMessage: $"Unable to reach server: {ex.Message}");
         }
     }
+
+    public static string? ResolveAbsoluteUrl(string baseUrl, string? rawUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl))
+        {
+            return null;
+        }
+
+        var trimmed = rawUrl.Trim();
+        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var absolute)
+            && (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps))
+        {
+            return absolute.ToString();
+        }
+
+        if (Uri.TryCreate(baseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var baseUri)
+            && Uri.TryCreate(baseUri, trimmed, out var combined)
+            && (combined.Scheme == Uri.UriSchemeHttp || combined.Scheme == Uri.UriSchemeHttps))
+        {
+            return combined.ToString();
+        }
+
+        return null;
+    }
+
+    private async Task<(bool Ok, MobileConfigEnvelope? Data, HttpStatusCode? Status, string? Error)> TryFetchMobileConfigAsync(
+        string baseUrl,
+        CancellationToken ct)
+    {
+        try
+        {
+            using var request = BuildRequest(HttpMethod.Get, baseUrl, "/api/v1/public/mobile-config");
+            using var response = await _httpClient.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                return (false, null, response.StatusCode, null);
+            }
+
+            var data = await DeserializeAsync(response, DesktopJsonContext.Default.MobileConfigEnvelope, ct);
+            return (true, data, response.StatusCode, null);
+        }
+        catch (TaskCanceledException)
+        {
+            return (false, null, null, "Connection timed out. Check the server URL.");
+        }
+        catch (Exception ex)
+        {
+            return (false, null, null, $"Unable to reach server: {ex.Message}");
+        }
+    }
+
+    private async Task<(bool Ok, PublicSettingsData? Data, HttpStatusCode? Status, string? Error)> TryFetchPublicSettingsAsync(
+        string baseUrl,
+        CancellationToken ct)
+    {
+        try
+        {
+            using var request = BuildRequest(HttpMethod.Get, baseUrl, "/api/v1/public/settings");
+            using var response = await _httpClient.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                return (false, null, response.StatusCode, null);
+            }
+
+            var envelope = await DeserializeAsync(response, DesktopJsonContext.Default.PublicSettingsEnvelope, ct);
+            return (true, envelope?.Data, response.StatusCode, null);
+        }
+        catch (TaskCanceledException)
+        {
+            return (false, null, null, "Connection timed out. Check the server URL.");
+        }
+        catch (Exception ex)
+        {
+            return (false, null, null, $"Unable to reach server: {ex.Message}");
+        }
+    }
+
+    private async Task<(bool Reachable, string? CleanedTitle)> TryProbeRootAndTitleAsync(string baseUrl, CancellationToken ct)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUrl + "/"));
+            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if ((int)response.StatusCode >= 500)
+            {
+                return (false, null);
+            }
+
+            string? cleanedTitle = null;
+            var mediaType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
+            if (mediaType.Contains("html", StringComparison.OrdinalIgnoreCase))
+            {
+                await using var stream = await response.Content.ReadAsStreamAsync(ct);
+                var buffer = new byte[64 * 1024];
+                var read = await stream.ReadAsync(buffer, ct);
+                if (read > 0)
+                {
+                    var head = Encoding.UTF8.GetString(buffer, 0, read);
+                    var match = HtmlTitleRegex().Match(head);
+                    if (match.Success)
+                    {
+                        cleanedTitle = ExtractInstitutionFromHtmlTitle(WebUtility.HtmlDecode(match.Groups["title"].Value));
+                    }
+                }
+            }
+
+            return (true, cleanedTitle);
+        }
+        catch
+        {
+            return (false, null);
+        }
+    }
+
+    private static string? ExtractInstitutionFromHtmlTitle(string? rawTitle)
+    {
+        if (string.IsNullOrWhiteSpace(rawTitle))
+        {
+            return null;
+        }
+
+        var parts = TitleSplitRegex().Split(rawTitle.Trim())
+            .Select(p => p.Trim())
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Where(p => !IsGenericPlatformName(p) && !GenericTitleFragments.Contains(p))
+            .ToList();
+
+        if (parts.Count == 0)
+        {
+            return null;
+        }
+
+        return parts.OrderByDescending(p => p.Length).First();
+    }
+
+    private static string? FirstNonGeneric(params string?[] candidates)
+    {
+        foreach (var candidate in candidates)
+        {
+            if (!IsGenericPlatformName(candidate))
+            {
+                return candidate!.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FirstNonEmpty(params string?[] candidates)
+    {
+        foreach (var candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate))
+            {
+                return candidate.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    [GeneratedRegex(@"<title\b[^>]*>(?<title>.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant)]
+    private static partial Regex HtmlTitleRegex();
+
+    [GeneratedRegex(@"\s*(?:\||—|–| - )\s*", RegexOptions.CultureInvariant)]
+    private static partial Regex TitleSplitRegex();
 
     public async Task<IReadOnlyList<SocialProviderOptionDto>> GetSocialProvidersAsync(string baseUrl, CancellationToken ct = default)
     {

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Api;
 
 namespace KoAkademyDesktop.Services.Auth;
 
@@ -27,21 +28,88 @@ public sealed class ServerProfileService
 
     public AppPreferences Preferences => _preferences;
 
+    public event EventHandler? ProfilesChanged;
+
+    public bool IsDefaultServerLocked =>
+        _preferences.IsDefaultServerLocked
+        && !string.IsNullOrWhiteSpace(_preferences.DefaultServerProfileId)
+        && _profiles.Any(p => p.Id == _preferences.DefaultServerProfileId);
+
+    public ServerProfile? GetDefaultProfile()
+    {
+        if (!IsDefaultServerLocked)
+        {
+            return null;
+        }
+
+        return _profiles.FirstOrDefault(p => p.Id == _preferences.DefaultServerProfileId);
+    }
+
     public ServerProfile GetActiveProfile()
     {
+        if (IsDefaultServerLocked)
+        {
+            var locked = _profiles.FirstOrDefault(p => p.Id == _preferences.DefaultServerProfileId);
+            if (locked is not null)
+            {
+                return locked;
+            }
+        }
+
         var active = _profiles.FirstOrDefault(p => p.Id == _preferences.ActiveServerProfileId);
         return active ?? _profiles[0];
     }
 
-    public void SetActiveProfile(string profileId)
+    public void SetActiveProfile(string profileId, bool bypassDefaultLock = false)
     {
         if (_profiles.All(p => p.Id != profileId))
         {
             return;
         }
 
+        if (IsDefaultServerLocked
+            && !bypassDefaultLock
+            && !string.Equals(profileId, _preferences.DefaultServerProfileId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
         _preferences = _preferences with { ActiveServerProfileId = profileId };
         SavePreferences();
+        ProfilesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetDefaultServer(string profileId, bool lockSelection = true)
+    {
+        if (_profiles.All(p => p.Id != profileId))
+        {
+            return;
+        }
+
+        _preferences = _preferences with
+        {
+            ActiveServerProfileId = profileId,
+            DefaultServerProfileId = lockSelection ? profileId : null,
+            IsDefaultServerLocked = lockSelection,
+        };
+        SavePreferences();
+        ProfilesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void UnlockDefaultServer()
+    {
+        if (!_preferences.IsDefaultServerLocked && string.IsNullOrWhiteSpace(_preferences.DefaultServerProfileId))
+        {
+            return;
+        }
+
+        _preferences = _preferences with
+        {
+            DefaultServerProfileId = null,
+            IsDefaultServerLocked = false,
+        };
+        SavePreferences();
+        ProfilesChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public ServerProfile UpsertProfile(ServerProfile profile)
@@ -66,7 +134,74 @@ public sealed class ServerProfileService
         }
 
         SaveProfiles();
+        ProfilesChanged?.Invoke(this, EventArgs.Empty);
         return normalized;
+    }
+
+    public ServerProfile? UpdateProfileBranding(
+        string profileId,
+        string? appName,
+        string? shortName,
+        string? logoUrl,
+        string? themeColor,
+        string? cachedPngPath,
+        string? cachedIcoPath,
+        bool syncDisplayName = false)
+    {
+        var idx = _profiles.FindIndex(p => p.Id == profileId);
+        if (idx < 0)
+        {
+            return null;
+        }
+
+        var existing = _profiles[idx];
+        var incomingAppName = string.IsNullOrWhiteSpace(appName) ? null : appName.Trim();
+
+        // Never downgrade a specific institution name back to a generic platform name ("KoAkademy", "Portal").
+        var cleanAppName = !string.IsNullOrWhiteSpace(incomingAppName)
+            && (!KoAkademyApiClient.IsGenericPlatformName(incomingAppName)
+                || KoAkademyApiClient.IsGenericPlatformName(existing.BrandingAppName))
+            ? incomingAppName
+            : existing.BrandingAppName;
+
+        var nextName = existing.Name;
+        if (!string.IsNullOrWhiteSpace(cleanAppName))
+        {
+            var isGenericName = KoAkademyApiClient.IsGenericPlatformName(existing.Name)
+                || string.Equals(existing.Name.Trim(), existing.BaseUrl.Trim(), StringComparison.OrdinalIgnoreCase)
+                || (Uri.TryCreate(existing.BaseUrl, UriKind.Absolute, out var uri)
+                    && string.Equals(existing.Name.Trim(), uri.Host, StringComparison.OrdinalIgnoreCase));
+
+            if (syncDisplayName || isGenericName)
+            {
+                nextName = cleanAppName;
+            }
+        }
+
+        var guessedEnv = GuessEnvironmentTag(existing.BaseUrl);
+        var nextEnv = string.IsNullOrWhiteSpace(existing.EnvironmentTag)
+            || (string.Equals(existing.EnvironmentTag, "LOCAL", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(guessedEnv, "LOCAL", StringComparison.OrdinalIgnoreCase))
+            ? guessedEnv
+            : existing.EnvironmentTag;
+
+        var updated = existing with
+        {
+            Name = nextName,
+            EnvironmentTag = nextEnv,
+            BrandingAppName = cleanAppName,
+            BrandingShortName = string.IsNullOrWhiteSpace(shortName) ? existing.BrandingShortName : shortName.Trim(),
+            BrandingLogoUrl = string.IsNullOrWhiteSpace(logoUrl) ? existing.BrandingLogoUrl : logoUrl.Trim(),
+            BrandingThemeColor = string.IsNullOrWhiteSpace(themeColor) ? existing.BrandingThemeColor : themeColor.Trim(),
+            CachedIconPngPath = string.IsNullOrWhiteSpace(cachedPngPath) ? existing.CachedIconPngPath : cachedPngPath,
+            CachedIconIcoPath = string.IsNullOrWhiteSpace(cachedIcoPath) ? existing.CachedIconIcoPath : cachedIcoPath,
+            BrandingFetchedAtUtc = DateTimeOffset.UtcNow,
+        };
+
+        _profiles[idx] = updated;
+        SaveProfiles();
+        ProfilesChanged?.Invoke(this, EventArgs.Empty);
+        return updated;
     }
 
     public void UpdateProfileMetadata(string profileId, string? lastEmail, int? lastSchoolId)
@@ -92,6 +227,11 @@ public sealed class ServerProfileService
             return false;
         }
 
+        if (IsDefaultServerLocked && string.Equals(profileId, _preferences.DefaultServerProfileId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         var removed = _profiles.RemoveAll(p => p.Id == profileId) > 0;
         if (!removed)
         {
@@ -105,6 +245,7 @@ public sealed class ServerProfileService
         }
 
         SaveProfiles();
+        ProfilesChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
 

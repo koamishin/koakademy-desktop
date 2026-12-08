@@ -9,16 +9,19 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace KoAkademyDesktop.Pages;
 
 public sealed partial class SettingsPage : Page
 {
     private readonly ThemeService _themeService;
+    private readonly AppBrandingService _brandingService;
     private readonly ServerProfileService _profileService;
     private readonly AppSessionContext _session;
     private readonly AuthSessionService _authService;
     private readonly AppUpdateService _updateService;
+    private List<ServerProfile> _serverList = [];
     private UpdateReleaseInfo? _availableRelease;
     private bool _isInitializing = true;
 
@@ -27,12 +30,30 @@ public sealed partial class SettingsPage : Page
         InitializeComponent();
 
         _themeService = App.Services.GetRequiredService<ThemeService>();
+        _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _authService = App.Services.GetRequiredService<AuthSessionService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
 
         Loaded += SettingsPage_Loaded;
+        Unloaded += SettingsPage_Unloaded;
+    }
+
+    private void SettingsPage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        _brandingService.BrandingChanged -= BrandingService_BrandingChanged;
+        _profileService.ProfilesChanged -= ProfileService_ProfilesChanged;
+    }
+
+    private void BrandingService_BrandingChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshServerBrandingCard);
+    }
+
+    private void ProfileService_ProfilesChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshServerBrandingCard);
     }
 
     private async void SettingsPage_Loaded(object sender, RoutedEventArgs e)
@@ -50,9 +71,16 @@ public sealed partial class SettingsPage : Page
         WindowsHelloToggle.IsOn = prefs.RequireWindowsHelloOnLaunch;
         AutoCheckUpdatesToggle.IsOn = prefs.AutoCheckUpdates;
 
+        _brandingService.BrandingChanged -= BrandingService_BrandingChanged;
+        _brandingService.BrandingChanged += BrandingService_BrandingChanged;
+        _profileService.ProfilesChanged -= ProfileService_ProfilesChanged;
+        _profileService.ProfilesChanged += ProfileService_ProfilesChanged;
+
         var modeLabel = _updateService.IsPackagedMsix ? "Signed MSIX" : "Unpackaged";
         AppVersionSummaryText.Text = $"KoAkademy Desktop v{_updateService.CurrentVersionDisplay} · {_updateService.ArchitectureDisplay} · {modeLabel}";
         ApplyUpdateStatus(_updateService.LastResult);
+
+        RefreshServerBrandingCard();
 
         SessionUserText.Text = _session.User is not null
             ? $"{_session.User.Name} · {_session.User.RoleLabel}"
@@ -65,6 +93,305 @@ public sealed partial class SettingsPage : Page
         _isInitializing = false;
 
         await LoadMfaSummaryAsync();
+    }
+
+    private void RefreshServerBrandingCard()
+    {
+        var previousInitializing = _isInitializing;
+        _isInitializing = true;
+
+        var active = _profileService.GetActiveProfile();
+        var isLocked = _profileService.IsDefaultServerLocked;
+        var previousSelectedId = GetSelectedServerProfile()?.Id;
+
+        SettingsBrandedAppNameText.Text = _brandingService.CurrentAppName;
+        SettingsServerUrlText.Text = active.BaseUrl;
+
+        if (_brandingService.HasCustomIcon && !string.IsNullOrWhiteSpace(_brandingService.CurrentIconPngPath))
+        {
+            try
+            {
+                SettingsBrandLogoImage.Source = new BitmapImage
+                {
+                    CreateOptions = BitmapCreateOptions.IgnoreImageCache,
+                    UriSource = new Uri(_brandingService.CurrentIconPngPath),
+                };
+                SettingsBrandLogoContainer.Visibility = Visibility.Visible;
+                SettingsBrandFallbackBadge.Visibility = Visibility.Collapsed;
+            }
+            catch
+            {
+                ApplySettingsFallbackBadge();
+            }
+        }
+        else
+        {
+            ApplySettingsFallbackBadge();
+        }
+
+        if (isLocked)
+        {
+            ServerLockBadgeText.Text = "Default · Locked";
+            ServerLockBadgeBorder.Background = (Brush)Application.Current.Resources["KoSuccessSoftBrush"];
+            ServerLockBadgeText.Foreground = (Brush)Application.Current.Resources["KoSuccessBrush"];
+        }
+        else
+        {
+            ServerLockBadgeText.Text = "Unlocked";
+            ServerLockBadgeBorder.Background = (Brush)Application.Current.Resources["KoSurfaceSubtleBrush"];
+            ServerLockBadgeText.Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        }
+
+        DefaultServerLockToggle.IsOn = isLocked;
+
+        _serverList = [.. _profileService.Profiles];
+        DefaultServerComboBox.Items.Clear();
+
+        var selectedIndex = 0;
+        var targetId = previousSelectedId is not null && _serverList.Any(p => p.Id == previousSelectedId)
+            ? previousSelectedId
+            : active.Id;
+
+        for (var i = 0; i < _serverList.Count; i++)
+        {
+            var p = _serverList[i];
+            var displayName = p.EffectiveAppName != AppBrandingService.DefaultAppName ? p.EffectiveAppName : p.Name;
+            DefaultServerComboBox.Items.Add($"{displayName} ({p.BaseUrl})");
+            if (string.Equals(p.Id, targetId, StringComparison.Ordinal))
+            {
+                selectedIndex = i;
+            }
+        }
+
+        if (_serverList.Count > 0)
+        {
+            DefaultServerComboBox.SelectedIndex = selectedIndex;
+        }
+
+        var syncedAt = active.BrandingFetchedAtUtc is DateTimeOffset ts
+            ? $"Last synced {ts.ToLocalTime():MMM d, h:mm tt}."
+            : "Branding will sync automatically when connected.";
+        var iconState = _brandingService.HasCustomIcon ? "Custom server icon active." : "Using default application icon.";
+        SettingsBrandingStatusText.Text = $"{iconState} {syncedAt}";
+
+        UpdateServerActionButtons();
+        _isInitializing = previousInitializing;
+    }
+
+    private void ApplySettingsFallbackBadge()
+    {
+        SettingsBrandLogoImage.Source = null;
+        SettingsBrandLogoContainer.Visibility = Visibility.Collapsed;
+        SettingsBrandFallbackBadge.Visibility = Visibility.Visible;
+        SettingsBrandFallbackGlyph.Text = _brandingService.CurrentBrandInitial;
+    }
+
+    private ServerProfile? GetSelectedServerProfile()
+    {
+        var idx = DefaultServerComboBox.SelectedIndex;
+        return idx >= 0 && idx < _serverList.Count ? _serverList[idx] : null;
+    }
+
+    private void UpdateServerActionButtons()
+    {
+        var active = _profileService.GetActiveProfile();
+        var selected = GetSelectedServerProfile();
+        var isDifferent = selected is not null && !string.Equals(selected.Id, active.Id, StringComparison.Ordinal);
+
+        ApplyServerButton.IsEnabled = selected is not null && (isDifferent || !_profileService.IsDefaultServerLocked);
+        ApplyServerButton.Content = isDifferent ? "Switch & Set Default" : "Set as Default";
+
+        RemoveServerButton.IsEnabled = selected is not null
+            && _serverList.Count > 1
+            && !string.Equals(selected.Id, active.Id, StringComparison.Ordinal);
+    }
+
+    private void DefaultServerComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        UpdateServerActionButtons();
+    }
+
+    private void DefaultServerLockToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        var active = _profileService.GetActiveProfile();
+        if (DefaultServerLockToggle.IsOn)
+        {
+            _profileService.SetDefaultServer(active.Id, lockSelection: true);
+            SettingsBrandingStatusText.Text = $"Locked default server to {active.EffectiveAppName}. Server changes are now restricted to Settings.";
+        }
+        else
+        {
+            _profileService.UnlockDefaultServer();
+            SettingsBrandingStatusText.Text = "Default server unlocked. Users can now choose a server on the sign-in screen.";
+        }
+    }
+
+    private async void ApplyServerButton_Click(object sender, RoutedEventArgs e)
+    {
+        var target = GetSelectedServerProfile();
+        if (target is null)
+        {
+            return;
+        }
+
+        await SwitchAndBrandServerAsync(target, lockAsDefault: true, syncDisplayName: false);
+    }
+
+    private async void AddServerButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (XamlRoot is null)
+        {
+            return;
+        }
+
+        var urlBox = new TextBox
+        {
+            Header = "Server URL",
+            PlaceholderText = "https://campus.koakademy.edu",
+        };
+        var nameBox = new TextBox
+        {
+            Header = "Display Name (Optional)",
+            PlaceholderText = "Auto-detected from server",
+        };
+        var setDefaultCheckBox = new CheckBox
+        {
+            Content = "Set as default server and lock sign-in switcher",
+            IsChecked = true,
+        };
+
+        var content = new StackPanel { Spacing = 12, Width = 360 };
+        content.Children.Add(urlBox);
+        content.Children.Add(nameBox);
+        content.Children.Add(setDefaultCheckBox);
+
+        var dialog = new ContentDialog
+        {
+            Title = "Add Institution Server",
+            Content = content,
+            PrimaryButtonText = "Save & Fetch Branding",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(urlBox.Text))
+        {
+            return;
+        }
+
+        var normalizedUrl = ServerProfileService.NormalizeBaseUrl(urlBox.Text);
+        var customName = nameBox.Text.Trim();
+        var fallbackName = !string.IsNullOrWhiteSpace(customName)
+            ? customName
+            : (Uri.TryCreate(normalizedUrl, UriKind.Absolute, out var uri) ? uri.Host : "KoAkademy");
+
+        var saved = _profileService.UpsertProfile(new ServerProfile
+        {
+            Name = fallbackName,
+            BaseUrl = normalizedUrl,
+        });
+
+        await SwitchAndBrandServerAsync(
+            saved,
+            lockAsDefault: setDefaultCheckBox.IsChecked == true,
+            syncDisplayName: string.IsNullOrWhiteSpace(customName));
+    }
+
+    private async void RefreshBrandingButton_Click(object sender, RoutedEventArgs e)
+    {
+        var active = _profileService.GetActiveProfile();
+        RefreshBrandingButton.IsEnabled = false;
+        RefreshBrandingButton.Content = "Refreshing...";
+        SettingsBrandingStatusText.Text = $"Fetching institution icon and name from {active.BaseUrl}...";
+
+        var sync = await _brandingService.SyncServerBrandingAsync(
+            active,
+            forceRefreshIcon: true,
+            syncDisplayName: true);
+
+        RefreshBrandingButton.Content = "Refresh Icon & Name";
+        RefreshBrandingButton.IsEnabled = true;
+        RefreshServerBrandingCard();
+        SettingsBrandingStatusText.Text = sync.Message ?? (sync.IsSuccess ? "Server branding updated." : "Unable to refresh server branding.");
+    }
+
+    private void RemoveServerButton_Click(object sender, RoutedEventArgs e)
+    {
+        var target = GetSelectedServerProfile();
+        if (target is null)
+        {
+            return;
+        }
+
+        if (_profileService.DeleteProfile(target.Id))
+        {
+            RefreshServerBrandingCard();
+            SettingsBrandingStatusText.Text = $"Removed server profile {target.BaseUrl}.";
+        }
+    }
+
+    private async Task SwitchAndBrandServerAsync(ServerProfile target, bool lockAsDefault, bool syncDisplayName)
+    {
+        ApplyServerButton.IsEnabled = false;
+        AddServerButton.IsEnabled = false;
+        RefreshBrandingButton.IsEnabled = false;
+        SettingsBrandingStatusText.Text = $"Connecting to {target.BaseUrl} to fetch server icon and name...";
+
+        if (lockAsDefault)
+        {
+            _profileService.SetDefaultServer(target.Id, lockSelection: true);
+        }
+        else
+        {
+            _profileService.UnlockDefaultServer();
+            _profileService.SetActiveProfile(target.Id, bypassDefaultLock: true);
+        }
+
+        var sync = await _brandingService.SyncServerBrandingAsync(
+            target,
+            forceRefreshIcon: true,
+            syncDisplayName: syncDisplayName);
+
+        ApplyServerButton.IsEnabled = true;
+        AddServerButton.IsEnabled = true;
+        RefreshBrandingButton.IsEnabled = true;
+
+        RefreshServerBrandingCard();
+        SettingsBrandingStatusText.Text = sync.Message ?? $"Default server updated to {sync.AppName}.";
+
+        if (_session.IsAuthenticated
+            && !_session.IsDemoPreview
+            && _session.ActiveServer is not null
+            && !string.Equals(_session.ActiveServer.Id, target.Id, StringComparison.Ordinal)
+            && XamlRoot is not null)
+        {
+            var prompt = new ContentDialog
+            {
+                Title = $"Switch session to {sync.AppName}?",
+                Content = $"Default server and application branding have been updated to {sync.AppName} ({target.BaseUrl}). Sign out now to connect to this server?",
+                PrimaryButtonText = "Sign Out & Connect",
+                CloseButtonText = "Stay Signed In",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = XamlRoot,
+            };
+
+            if (await prompt.ShowAsync() == ContentDialogResult.Primary)
+            {
+                await _authService.SignOutAsync();
+            }
+        }
     }
 
     private async Task LoadMfaSummaryAsync()

@@ -1,12 +1,14 @@
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Theming;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
 using Windows.UI;
 
@@ -17,6 +19,7 @@ public sealed partial class SignInView : UserControl
     private readonly ServerProfileService _profileService;
     private readonly AuthSessionService _authService;
     private readonly KoAkademyApiClient _apiClient;
+    private readonly AppBrandingService _brandingService;
 
     private ServerProfile? _selectedServer;
     private MfaChallengeData? _activeChallenge;
@@ -31,14 +34,84 @@ public sealed partial class SignInView : UserControl
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
         _authService = App.Services.GetRequiredService<AuthSessionService>();
         _apiClient = App.Services.GetRequiredService<KoAkademyApiClient>();
+        _brandingService = App.Services.GetRequiredService<AppBrandingService>();
 
         Loaded += SignInView_Loaded;
+        Unloaded += SignInView_Unloaded;
     }
 
     private async void SignInView_Loaded(object sender, RoutedEventArgs e)
     {
+        _brandingService.BrandingChanged -= BrandingService_BrandingChanged;
+        _brandingService.BrandingChanged += BrandingService_BrandingChanged;
+        _profileService.ProfilesChanged -= ProfileService_ProfilesChanged;
+        _profileService.ProfilesChanged += ProfileService_ProfilesChanged;
+
+        ApplyBrandingToSignIn();
         LoadServerMenu();
         await ProbeSelectedServerAsync();
+    }
+
+    private void SignInView_Unloaded(object sender, RoutedEventArgs e)
+    {
+        _brandingService.BrandingChanged -= BrandingService_BrandingChanged;
+        _profileService.ProfilesChanged -= ProfileService_ProfilesChanged;
+    }
+
+    private void BrandingService_BrandingChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(ApplyBrandingToSignIn);
+    }
+
+    private void ProfileService_ProfilesChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            LoadServerMenu();
+            ApplyBrandingToSignIn();
+        });
+    }
+
+    public void RefreshServerState()
+    {
+        ApplyBrandingToSignIn();
+        LoadServerMenu();
+        _ = ProbeSelectedServerAsync();
+    }
+
+    private void ApplyBrandingToSignIn()
+    {
+        var appName = _brandingService.CurrentAppName;
+        if (_activeChallenge is null)
+        {
+            FormHeading.Text = appName;
+            FormSubheading.Text = "Sign in to Administration";
+        }
+
+        if (_brandingService.HasCustomIcon && !string.IsNullOrWhiteSpace(_brandingService.CurrentIconPngPath))
+        {
+            try
+            {
+                var bitmap = new BitmapImage
+                {
+                    CreateOptions = BitmapCreateOptions.IgnoreImageCache,
+                    UriSource = new Uri(_brandingService.CurrentIconPngPath),
+                };
+                BrandLogoImage.Source = bitmap;
+                BrandLogoContainer.Visibility = Visibility.Visible;
+                BrandFallbackBadge.Visibility = Visibility.Collapsed;
+                return;
+            }
+            catch
+            {
+                // Fall back to initial badge if image fails to load.
+            }
+        }
+
+        BrandLogoImage.Source = null;
+        BrandLogoContainer.Visibility = Visibility.Collapsed;
+        BrandFallbackBadge.Visibility = Visibility.Visible;
+        BrandFallbackGlyph.Text = _brandingService.CurrentBrandInitial;
     }
 
     private void LoadServerMenu()
@@ -46,18 +119,40 @@ public sealed partial class SignInView : UserControl
         var profiles = _profileService.Profiles;
         _selectedServer = _profileService.GetActiveProfile();
 
-        ServerStatusLabel.Text = _selectedServer.Name;
+        var displayLabel = _selectedServer.EffectiveAppName != AppBrandingService.DefaultAppName
+            ? _selectedServer.EffectiveAppName
+            : _selectedServer.Name;
+
+        ServerStatusLabel.Text = displayLabel;
+        LockedServerLabel.Text = displayLabel;
+
         if (!string.IsNullOrWhiteSpace(_selectedServer.LastEmail) && string.IsNullOrWhiteSpace(EmailTextBox.Text))
         {
             EmailTextBox.Text = _selectedServer.LastEmail;
         }
 
+        if (_profileService.IsDefaultServerLocked)
+        {
+            ServerPickerButton.Visibility = Visibility.Collapsed;
+            LockedServerIndicator.Visibility = Visibility.Visible;
+            ToolTipService.SetToolTip(
+                LockedServerIndicator,
+                $"Default server is locked ({_selectedServer.BaseUrl}). Change it in Application Settings.");
+            return;
+        }
+
+        ServerPickerButton.Visibility = Visibility.Visible;
+        LockedServerIndicator.Visibility = Visibility.Collapsed;
+
         ServerPickerFlyout.Items.Clear();
         foreach (var profile in profiles)
         {
+            var profileDisplayName = profile.EffectiveAppName != AppBrandingService.DefaultAppName
+                ? profile.EffectiveAppName
+                : profile.Name;
             var item = new ToggleMenuFlyoutItem
             {
-                Text = $"{profile.Name} ({profile.BaseUrl})",
+                Text = $"{profileDisplayName} ({profile.BaseUrl})",
                 IsChecked = profile.Id == _selectedServer.Id,
             };
             item.Click += async (_, _) =>
@@ -70,23 +165,45 @@ public sealed partial class SignInView : UserControl
                 }
 
                 LoadServerMenu();
-                await ProbeSelectedServerAsync();
+                ApplyBrandingToSignIn();
+                await ProbeSelectedServerAsync(forceRefreshIcon: false, syncDisplayName: false);
             };
             ServerPickerFlyout.Items.Add(item);
         }
 
         ServerPickerFlyout.Items.Add(new MenuFlyoutSeparator());
 
+        var lockDefaultItem = new MenuFlyoutItem
+        {
+            Text = "Set Current as Default Server",
+            Icon = new FontIcon { Glyph = "\uE72E" },
+        };
+        lockDefaultItem.Click += async (_, _) =>
+        {
+            if (_selectedServer is null)
+            {
+                return;
+            }
+
+            _profileService.SetDefaultServer(_selectedServer.Id, lockSelection: true);
+            LoadServerMenu();
+            await ProbeSelectedServerAsync(forceRefreshIcon: false, syncDisplayName: false);
+            ShowBanner(
+                $"{_selectedServer.EffectiveAppName} is now your default server. You can change it anytime in Application Settings.",
+                InfoBarSeverity.Informational);
+        };
+        ServerPickerFlyout.Items.Add(lockDefaultItem);
+
         var addItem = new MenuFlyoutItem { Text = "Add Server..." };
         addItem.Click += async (_, _) => await ShowAddServerDialogAsync();
         ServerPickerFlyout.Items.Add(addItem);
 
-        var testItem = new MenuFlyoutItem { Text = "Test Connection" };
-        testItem.Click += async (_, _) => await ProbeSelectedServerAsync();
+        var testItem = new MenuFlyoutItem { Text = "Refresh Server Icon & Name" };
+        testItem.Click += async (_, _) => await ProbeSelectedServerAsync(forceRefreshIcon: true, syncDisplayName: true);
         ServerPickerFlyout.Items.Add(testItem);
     }
 
-    private async Task ProbeSelectedServerAsync()
+    private async Task ProbeSelectedServerAsync(bool forceRefreshIcon = false, bool syncDisplayName = false)
     {
         if (_selectedServer is null)
         {
@@ -94,8 +211,9 @@ public sealed partial class SignInView : UserControl
         }
 
         var server = _selectedServer;
-        ServerStatusDot.Fill = new SolidColorBrush(Color.FromArgb(255, 245, 158, 11));
-        ServerStatusLabel.Text = server.Name;
+        var probingBrush = new SolidColorBrush(Color.FromArgb(255, 245, 158, 11));
+        ServerStatusDot.Fill = probingBrush;
+        LockedServerStatusDot.Fill = probingBrush;
 
         var probeTask = _apiClient.ProbeServerAsync(server.BaseUrl);
         var socialTask = _apiClient.GetSocialProvidersAsync(server.BaseUrl);
@@ -110,13 +228,35 @@ public sealed partial class SignInView : UserControl
         var probe = probeTask.Result;
         if (probe.IsReachable)
         {
-            ServerStatusDot.Fill = new SolidColorBrush(Color.FromArgb(255, 16, 185, 129));
-            ToolTipService.SetToolTip(ServerPickerButton, $"Connected to {probe.InstitutionName} ({server.BaseUrl})");
+            var connectedBrush = new SolidColorBrush(Color.FromArgb(255, 16, 185, 129));
+            ServerStatusDot.Fill = connectedBrush;
+            LockedServerStatusDot.Fill = connectedBrush;
+
+            var sync = await _brandingService.SyncServerBrandingAsync(
+                server,
+                existingProbe: probe,
+                forceRefreshIcon: forceRefreshIcon,
+                syncDisplayName: syncDisplayName);
+
+            if (_selectedServer?.Id == server.Id)
+            {
+                _selectedServer = _profileService.GetActiveProfile();
+                var label = sync.AppName;
+                ToolTipService.SetToolTip(ServerPickerButton, $"Connected to {label} ({server.BaseUrl})");
+                ToolTipService.SetToolTip(
+                    LockedServerIndicator,
+                    $"Default server locked: {label} ({server.BaseUrl}). Change it in Application Settings.");
+            }
         }
         else
         {
-            ServerStatusDot.Fill = new SolidColorBrush(Color.FromArgb(255, 161, 161, 170));
+            var unreachableBrush = new SolidColorBrush(Color.FromArgb(255, 161, 161, 170));
+            ServerStatusDot.Fill = unreachableBrush;
+            LockedServerStatusDot.Fill = unreachableBrush;
             ToolTipService.SetToolTip(ServerPickerButton, $"Server unreachable ({server.BaseUrl})");
+            ToolTipService.SetToolTip(
+                LockedServerIndicator,
+                $"Default server unreachable ({server.BaseUrl}). Change it in Application Settings.");
         }
 
         RenderSocialProviders(socialTask.Result);
@@ -232,26 +372,40 @@ public sealed partial class SignInView : UserControl
 
     private async Task ShowAddServerDialogAsync()
     {
-        var nameBox = new TextBox
-        {
-            Header = "Server Name",
-            PlaceholderText = "e.g. Main Campus",
-        };
         var urlBox = new TextBox
         {
             Header = "Server URL",
             PlaceholderText = "https://campus.koakademy.edu",
         };
+        var nameBox = new TextBox
+        {
+            Header = "Display Name (Optional)",
+            PlaceholderText = "Auto-detected from server",
+        };
+        var setDefaultCheckBox = new CheckBox
+        {
+            Content = "Set as default server (can only be changed in Settings)",
+            IsChecked = true,
+        };
+        var hintText = new TextBlock
+        {
+            Text = "The server's institution name and icon will be fetched automatically and applied as this application's name and icon.",
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+            Opacity = 0.72,
+        };
 
-        var content = new StackPanel { Spacing = 12, Width = 340 };
-        content.Children.Add(nameBox);
+        var content = new StackPanel { Spacing = 12, Width = 360 };
         content.Children.Add(urlBox);
+        content.Children.Add(nameBox);
+        content.Children.Add(setDefaultCheckBox);
+        content.Children.Add(hintText);
 
         var dialog = new ContentDialog
         {
             Title = "Add Institution Server",
             Content = content,
-            PrimaryButtonText = "Save",
+            PrimaryButtonText = "Save & Connect",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot,
@@ -260,16 +414,39 @@ public sealed partial class SignInView : UserControl
         var result = await dialog.ShowAsync();
         if (result == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(urlBox.Text))
         {
+            var normalizedUrl = ServerProfileService.NormalizeBaseUrl(urlBox.Text);
+            var customName = nameBox.Text.Trim();
+            var fallbackName = !string.IsNullOrWhiteSpace(customName)
+                ? customName
+                : (Uri.TryCreate(normalizedUrl, UriKind.Absolute, out var uri) ? uri.Host : "KoAkademy");
+
             var profile = new ServerProfile
             {
-                Name = string.IsNullOrWhiteSpace(nameBox.Text) ? "KoAkademy" : nameBox.Text.Trim(),
-                BaseUrl = urlBox.Text.Trim(),
+                Name = fallbackName,
+                BaseUrl = normalizedUrl,
             };
 
             var saved = _profileService.UpsertProfile(profile);
-            _profileService.SetActiveProfile(saved.Id);
+            var lockAsDefault = setDefaultCheckBox.IsChecked == true;
+            if (lockAsDefault)
+            {
+                _profileService.SetDefaultServer(saved.Id, lockSelection: true);
+            }
+            else
+            {
+                _profileService.SetActiveProfile(saved.Id);
+            }
+
             LoadServerMenu();
-            await ProbeSelectedServerAsync();
+            ApplyBrandingToSignIn();
+            await ProbeSelectedServerAsync(forceRefreshIcon: true, syncDisplayName: string.IsNullOrWhiteSpace(customName));
+
+            if (lockAsDefault)
+            {
+                ShowBanner(
+                    $"Default server set to {_brandingService.CurrentAppName}. To switch servers later, open Application Settings.",
+                    InfoBarSeverity.Informational);
+            }
         }
     }
 
@@ -508,7 +685,7 @@ public sealed partial class SignInView : UserControl
         _activeChallenge = null;
         MfaPanel.Visibility = Visibility.Collapsed;
         CredentialsPanel.Visibility = Visibility.Visible;
-        FormHeading.Text = "KoAkademy";
+        FormHeading.Text = _brandingService.CurrentAppName;
         FormSubheading.Text = "Sign in to Administration";
         HideBanner();
     }

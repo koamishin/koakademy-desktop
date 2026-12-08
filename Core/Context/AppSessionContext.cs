@@ -133,13 +133,17 @@ public sealed partial class AppSessionContext : ObservableObject
             AvatarUrl: null,
             CanAccessAllOrganizations: true,
             Permissions: ["*"]);
+        var previewAppName = server.EffectiveAppName;
+        var previewShortName = !string.IsNullOrWhiteSpace(server.BrandingShortName)
+            ? server.BrandingShortName!
+            : (previewAppName.Length <= 4 ? previewAppName.ToUpperInvariant() : "KOA");
         Branding = new DesktopBrandingDto(
-            AppName: "KoAkademy",
-            AppShortName: "KOA",
-            OrganizationName: "KoAkademy University System",
-            OrganizationShortName: "KoAkademy",
-            LogoUrl: null,
-            ThemeColor: "#F59E0B",
+            AppName: previewAppName,
+            AppShortName: previewShortName,
+            OrganizationName: previewAppName == "KoAkademy" ? "KoAkademy University System" : previewAppName,
+            OrganizationShortName: previewAppName,
+            LogoUrl: server.BrandingLogoUrl,
+            ThemeColor: server.BrandingThemeColor ?? "#F59E0B",
             Currency: "PHP",
             Version: "2.4.0",
             Environment: "preview");

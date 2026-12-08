@@ -7,9 +7,36 @@ public sealed record ServerProfile
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
     public string Name { get; init; } = "Local Development";
     public string BaseUrl { get; init; } = "http://127.0.0.1:8000";
-    public string EnvironmentTag { get; init; } = "LOCAL";
+    public string EnvironmentTag { get; init; } = string.Empty;
     public string? LastEmail { get; init; }
     public int? LastSchoolId { get; init; }
+    public string? BrandingAppName { get; init; }
+    public string? BrandingShortName { get; init; }
+    public string? BrandingLogoUrl { get; init; }
+    public string? BrandingThemeColor { get; init; }
+    public string? CachedIconPngPath { get; init; }
+    public string? CachedIconIcoPath { get; init; }
+    public DateTimeOffset? BrandingFetchedAtUtc { get; init; }
+
+    [JsonIgnore]
+    public string EffectiveAppName
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(BrandingAppName))
+            {
+                return BrandingAppName.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(Name)
+                && !string.Equals(Name.Trim(), "Local Development", StringComparison.OrdinalIgnoreCase))
+            {
+                return Name.Trim();
+            }
+
+            return "KoAkademy";
+        }
+    }
 }
 
 public enum AppThemePreference
@@ -41,6 +68,8 @@ public sealed record AppPreferences
     public AppDensityPreference Density { get; init; } = AppDensityPreference.Comfortable;
     public string AccentPreset { get; init; } = "Amber";
     public string? ActiveServerProfileId { get; init; }
+    public string? DefaultServerProfileId { get; init; }
+    public bool IsDefaultServerLocked { get; init; }
     public bool RequireWindowsHelloOnLaunch { get; init; }
     public bool MinimizeToTray { get; init; }
     public string? DefaultReceiptPrinter { get; init; }
@@ -249,7 +278,22 @@ public sealed record PublicSettingsData(
     [property: JsonPropertyName("site_name")] string? SiteName,
     [property: JsonPropertyName("site_description")] string? SiteDescription,
     [property: JsonPropertyName("school_portal_title")] string? SchoolPortalTitle,
-    [property: JsonPropertyName("theme_color")] string? ThemeColor);
+    [property: JsonPropertyName("theme_color")] string? ThemeColor,
+    [property: JsonPropertyName("school_portal_logo")] string? SchoolPortalLogo = null,
+    [property: JsonPropertyName("site_logo")] string? SiteLogo = null,
+    [property: JsonPropertyName("logo_url")] string? LogoUrl = null,
+    [property: JsonPropertyName("favicon")] string? Favicon = null,
+    [property: JsonPropertyName("favicon_url")] string? FaviconUrl = null);
+
+public sealed record MobileConfigEnvelope(
+    [property: JsonPropertyName("institution")] MobileConfigInstitutionDto? Institution,
+    [property: JsonPropertyName("server_version")] string? ServerVersion = null);
+
+public sealed record MobileConfigInstitutionDto(
+    [property: JsonPropertyName("name")] string? Name,
+    [property: JsonPropertyName("short_name")] string? ShortName = null,
+    [property: JsonPropertyName("logo_url")] string? LogoUrl = null,
+    [property: JsonPropertyName("primary_color")] string? PrimaryColor = null);
 
 // --- GitHub Releases Auto-Updater DTOs ---
 
@@ -288,6 +332,8 @@ public sealed record GitHubReleaseAssetDto(
 [JsonSerializable(typeof(UpdateContextRequest))]
 [JsonSerializable(typeof(UpdateContextEnvelope))]
 [JsonSerializable(typeof(PublicSettingsEnvelope))]
+[JsonSerializable(typeof(MobileConfigEnvelope))]
+[JsonSerializable(typeof(MobileConfigInstitutionDto))]
 [JsonSerializable(typeof(GitHubReleaseDto))]
 [JsonSerializable(typeof(GitHubReleaseAssetDto))]
 public sealed partial class DesktopJsonContext : JsonSerializerContext;

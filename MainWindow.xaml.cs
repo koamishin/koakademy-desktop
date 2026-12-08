@@ -19,10 +19,10 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
 #if DEBUG
 using System.Runtime.InteropServices.WindowsRuntime;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
 #endif
@@ -36,6 +36,7 @@ public sealed partial class MainWindow : Window
     private readonly AdminWorkspaceService _workspaceService;
     private readonly EnrollmentManagementService _enrollmentService;
     private readonly ThemeService _themeService;
+    private readonly AppBrandingService _brandingService;
     private readonly ServerProfileService _profileService;
     private readonly AppUpdateService _updateService;
 
@@ -54,13 +55,13 @@ public sealed partial class MainWindow : Window
         _workspaceService = App.Services.GetRequiredService<AdminWorkspaceService>();
         _enrollmentService = App.Services.GetRequiredService<EnrollmentManagementService>();
         _themeService = App.Services.GetRequiredService<ThemeService>();
+        _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
-        AppWindow.SetIcon("Assets/AppIcon.ico");
 
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1240, 780));
         StatusVersionText.Text = $"v{_updateService.CurrentVersionDisplay}";
@@ -74,7 +75,10 @@ public sealed partial class MainWindow : Window
         _session.SessionChanged += Session_SessionChanged;
         _session.ContextChanged += Session_ContextChanged;
         _themeService.AppearanceChanged += ThemeService_AppearanceChanged;
+        _brandingService.BrandingChanged += BrandingService_BrandingChanged;
         _updateService.UpdateStateChanged += UpdateService_UpdateStateChanged;
+
+        ApplyBrandingChrome();
     }
 
     private async void RootLayout_Loaded(object sender, RoutedEventArgs e)
@@ -403,6 +407,43 @@ public sealed partial class MainWindow : Window
         DispatcherQueue.TryEnqueue(UpdateThemeToggleIcon);
     }
 
+    private void BrandingService_BrandingChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(ApplyBrandingChrome);
+    }
+
+    private void ApplyBrandingChrome()
+    {
+        var appName = _brandingService.CurrentAppName;
+        Title = appName;
+        AppTitleBar.Title = appName;
+
+        if (_brandingService.HasCustomIcon && !string.IsNullOrWhiteSpace(_brandingService.CurrentIconPngPath))
+        {
+            try
+            {
+                var bitmap = new BitmapImage
+                {
+                    CreateOptions = BitmapCreateOptions.IgnoreImageCache,
+                    UriSource = new Uri(_brandingService.CurrentIconPngPath),
+                };
+                TitleBarBrandImage.Source = bitmap;
+                TitleBarLogoContainer.Visibility = Visibility.Visible;
+                TitleBarFallbackBadge.Visibility = Visibility.Collapsed;
+                return;
+            }
+            catch
+            {
+                // Fall back to initial badge if image load fails.
+            }
+        }
+
+        TitleBarBrandImage.Source = null;
+        TitleBarLogoContainer.Visibility = Visibility.Collapsed;
+        TitleBarFallbackBadge.Visibility = Visibility.Visible;
+        TitleBarFallbackGlyph.Text = _brandingService.CurrentBrandInitial;
+    }
+
     private void Session_SessionChanged(object? sender, EventArgs e)
     {
         DispatcherQueue.TryEnqueue(ApplyAuthVisibilityState);
@@ -432,7 +473,7 @@ public sealed partial class MainWindow : Window
 
         if (isAuth)
         {
-            AppTitleBar.Title = _session.Branding?.AppName ?? "KoAkademy";
+            ApplyBrandingChrome();
             RefreshGlobalContextChrome();
             RebuildRoleAdaptiveNavigation(preserveSelection: false);
             NavigateToTag("overview");
@@ -440,10 +481,11 @@ public sealed partial class MainWindow : Window
         else
         {
             CloseQuickSearch(clearText: true);
-            AppTitleBar.Title = "KoAkademy";
+            ApplyBrandingChrome();
             ShellInfoBar.IsOpen = false;
             NavFrame.BackStack.Clear();
             NavFrame.Content = null;
+            SignInControl.RefreshServerState();
         }
     }
 
