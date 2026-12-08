@@ -23,6 +23,7 @@ internal sealed class Win32TaskbarBrandingHelper : IDisposable
     private static readonly Guid IidPropertyStore = new("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
     private static readonly Guid ClsidTaskbarList = new("56FDF344-FD6D-11D0-958A-006097C9A090");
     private static readonly Guid IidTaskbarList = new("56FDF342-FD6D-11D0-958A-006097C9A090");
+    private static readonly Guid IidTaskbarList3 = new("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF");
     private static readonly Guid AppUserModelFmtId = new("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
 
     private static readonly PropertyKey PkeyRelaunchCommand = new(AppUserModelFmtId, 2);
@@ -32,6 +33,7 @@ internal sealed class Win32TaskbarBrandingHelper : IDisposable
 
     private nint _hIconBig;
     private nint _hIconSmall;
+    private nint _hOverlayIcon;
     private string? _lastAppliedIcoPath;
     private string? _lastAppliedAumid;
     private bool _disposed;
@@ -137,6 +139,222 @@ internal sealed class Win32TaskbarBrandingHelper : IDisposable
         {
             DestroyIcon(_hIconSmall);
             _hIconSmall = 0;
+        }
+
+        if (_hOverlayIcon != 0)
+        {
+            DestroyIcon(_hOverlayIcon);
+            _hOverlayIcon = 0;
+        }
+    }
+
+    public unsafe void SetTaskbarBadgeCount(Window window, int count)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var hwnd = WindowNative.GetWindowHandle(window);
+        if (hwnd == 0)
+        {
+            return;
+        }
+
+        var clsid = ClsidTaskbarList;
+        var iid = IidTaskbarList3;
+        var hr = CoCreateInstance(ref clsid, 0, CLSCTX_INPROC_SERVER, ref iid, out var taskbarPtr);
+        if (hr != 0 || taskbarPtr == 0)
+        {
+            return;
+        }
+
+        nint newOverlay = 0;
+        try
+        {
+            var vtable = *(nint**)taskbarPtr;
+            var hrInit = (delegate* unmanaged[Stdcall]<nint, int>)vtable[3];
+            var setOverlayIcon = (delegate* unmanaged[Stdcall]<nint, nint, nint, char*, int>)vtable[18];
+
+            if (hrInit(taskbarPtr) != 0)
+            {
+                return;
+            }
+
+            if (count <= 0)
+            {
+                _ = setOverlayIcon(taskbarPtr, hwnd, 0, null);
+                if (_hOverlayIcon != 0)
+                {
+                    DestroyIcon(_hOverlayIcon);
+                    _hOverlayIcon = 0;
+                }
+                return;
+            }
+
+            newOverlay = CreateBadgeIcon(count);
+            if (newOverlay == 0)
+            {
+                return;
+            }
+
+            var description = count == 1 ? "1 unread notification" : $"{count} unread notifications";
+            fixed (char* descPtr = description)
+            {
+                _ = setOverlayIcon(taskbarPtr, hwnd, newOverlay, descPtr);
+            }
+
+            if (_hOverlayIcon != 0 && _hOverlayIcon != newOverlay)
+            {
+                DestroyIcon(_hOverlayIcon);
+            }
+            _hOverlayIcon = newOverlay;
+            newOverlay = 0;
+        }
+        catch
+        {
+            // Non-fatal taskbar overlay failure.
+        }
+        finally
+        {
+            if (newOverlay != 0)
+            {
+                DestroyIcon(newOverlay);
+            }
+
+            var vtable = *(nint**)taskbarPtr;
+            var release = (delegate* unmanaged[Stdcall]<nint, uint>)vtable[2];
+            _ = release(taskbarPtr);
+        }
+    }
+
+    private static unsafe nint CreateBadgeIcon(int count)
+    {
+        const int size = 16;
+        var bmi = new BitmapInfoHeader
+        {
+            BiSize = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
+            BiWidth = size,
+            BiHeight = -size, // top-down DIB
+            BiPlanes = 1,
+            BiBitCount = 32,
+            BiCompression = 0, // BI_RGB
+        };
+
+        var hdc = GetDC(0);
+        if (hdc == 0)
+        {
+            return 0;
+        }
+
+        nint hColor = 0;
+        nint hMask = 0;
+        try
+        {
+            hColor = CreateDIBSection(hdc, ref bmi, 0, out var bitsPtr, 0, 0);
+            if (hColor == 0 || bitsPtr == 0)
+            {
+                return 0;
+            }
+
+            var pixels = new Span<uint>((void*)bitsPtr, size * size);
+            pixels.Clear();
+
+            // Draw crisp anti-aliased circular badge (amber-red #EF4444 with subtle border)
+            const double center = 7.5;
+            const double outerRadius = 7.4;
+            const double innerRadius = 6.3;
+
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    var dx = x - center;
+                    var dy = y - center;
+                    var dist = Math.Sqrt(dx * dx + dy * dy);
+                    if (dist <= innerRadius)
+                    {
+                        pixels[y * size + x] = 0xFFDC2626; // BGRA -> solid crimson red
+                    }
+                    else if (dist <= outerRadius)
+                    {
+                        var alpha = (byte)Math.Clamp((outerRadius - dist) / (outerRadius - innerRadius) * 255.0, 0, 255);
+                        pixels[y * size + x] = ((uint)alpha << 24) | 0x0018181B;
+                    }
+                }
+            }
+
+            // Stamp crisp 3x5 pixel glyphs (1..9 or 9+)
+            if (count <= 9)
+            {
+                StampGlyph3x5(pixels, size, count, startX: 6, startY: 5);
+            }
+            else
+            {
+                StampGlyph3x5(pixels, size, 9, startX: 3, startY: 5);
+                // Small '+' at x=8..12, y=6..10
+                SetWhitePixel(pixels, size, 10, 6);
+                SetWhitePixel(pixels, size, 10, 7);
+                SetWhitePixel(pixels, size, 8, 8);
+                SetWhitePixel(pixels, size, 9, 8);
+                SetWhitePixel(pixels, size, 10, 8);
+                SetWhitePixel(pixels, size, 11, 8);
+                SetWhitePixel(pixels, size, 12, 8);
+                SetWhitePixel(pixels, size, 10, 9);
+                SetWhitePixel(pixels, size, 10, 10);
+            }
+
+            hMask = CreateBitmap(size, size, 1, 1, 0);
+            var info = new IconInfo
+            {
+                FIcon = true,
+                HbmMask = hMask,
+                HbmColor = hColor,
+            };
+
+            return CreateIconIndirect(ref info);
+        }
+        finally
+        {
+            if (hColor != 0) DeleteObject(hColor);
+            if (hMask != 0) DeleteObject(hMask);
+            _ = ReleaseDC(0, hdc);
+        }
+    }
+
+    private static void StampGlyph3x5(Span<uint> pixels, int stride, int digit, int startX, int startY)
+    {
+        ReadOnlySpan<byte> rows = digit switch
+        {
+            1 => [0b010, 0b110, 0b010, 0b010, 0b111],
+            2 => [0b111, 0b001, 0b111, 0b100, 0b111],
+            3 => [0b111, 0b001, 0b111, 0b001, 0b111],
+            4 => [0b101, 0b101, 0b111, 0b001, 0b001],
+            5 => [0b111, 0b100, 0b111, 0b001, 0b111],
+            6 => [0b111, 0b100, 0b111, 0b101, 0b111],
+            7 => [0b111, 0b001, 0b001, 0b010, 0b010],
+            8 => [0b111, 0b101, 0b111, 0b101, 0b111],
+            9 => [0b111, 0b101, 0b111, 0b001, 0b111],
+            _ => [0b111, 0b101, 0b101, 0b101, 0b111],
+        };
+
+        for (var r = 0; r < rows.Length; r++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                if (((rows[r] >> (2 - c)) & 1) == 1)
+                {
+                    SetWhitePixel(pixels, stride, startX + c, startY + r);
+                }
+            }
+        }
+    }
+
+    private static void SetWhitePixel(Span<uint> pixels, int stride, int x, int y)
+    {
+        if (x >= 0 && x < stride && y >= 0 && y < stride)
+        {
+            pixels[y * stride + x] = 0xFFFFFFFF;
         }
     }
 
@@ -332,4 +550,56 @@ internal sealed class Win32TaskbarBrandingHelper : IDisposable
     [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(nint hIcon);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint GetDC(nint hWnd);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int ReleaseDC(nint hWnd, nint hDc);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint CreateIconIndirect(ref IconInfo piconinfo);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    private static extern nint CreateDIBSection(
+        nint hdc,
+        ref BitmapInfoHeader pbmi,
+        uint usage,
+        out nint ppvBits,
+        nint hSection,
+        uint offset);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    private static extern nint CreateBitmap(int nWidth, int nHeight, uint nPlanes, uint nBitCount, nint lpBits);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(nint hObject);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BitmapInfoHeader
+    {
+        public uint BiSize;
+        public int BiWidth;
+        public int BiHeight;
+        public ushort BiPlanes;
+        public ushort BiBitCount;
+        public uint BiCompression;
+        public uint BiSizeImage;
+        public int BiXPelsPerMeter;
+        public int BiYPelsPerMeter;
+        public uint BiClrUsed;
+        public uint BiClrImportant;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IconInfo
+    {
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool FIcon;
+        public int XHotspot;
+        public int YHotspot;
+        public nint HbmMask;
+        public nint HbmColor;
+    }
 }

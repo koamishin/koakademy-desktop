@@ -458,6 +458,59 @@ public sealed class AdminWorkspaceService
         }
     }
 
+    private readonly List<NotificationItemDto> _previewNotifications =
+    [
+        new("notif-1", "enrollment", "New Enrollment Pending Verification", "Alicia Mercado (2024-0192) submitted a 1st Sem study load for verification.", "enrollment", "info", "/admin/enrollments", null, "5 mins ago"),
+        new("notif-2", "finance", "Tuition Payment Request Submitted", "Miguel Santos (2024-0411) uploaded a GCash receipt for ₱5,000.00.", "payment", "warning", "/admin/finance", null, "18 mins ago"),
+        new("notif-3", "hold", "Student Hold Requires Clearance", "Clara Reyes (2023-0884) has an unresolved library hold before cashier handoff.", "hold", "danger", "/admin/students", null, "42 mins ago"),
+    ];
+
+    public async Task<ApiResult<NotificationListEnvelope>> GetUnreadNotificationsAsync(CancellationToken ct = default)
+    {
+        if (_session.IsDemoPreview)
+        {
+            var unread = _previewNotifications.Where(n => string.IsNullOrWhiteSpace(n.ReadAt)).ToList();
+            return ApiResult<NotificationListEnvelope>.Success(new NotificationListEnvelope(
+                Data: unread,
+                Meta: new NotificationMetaDto(1, 1, 10, unread.Count, unread.Count)));
+        }
+
+        return await SendGetAsync(
+            "/api/v1/notifications?status=unread&per_page=10",
+            AdminWorkspaceJsonContext.Default.NotificationListEnvelope,
+            ct);
+    }
+
+    public async Task<ApiResult<string>> MarkNotificationReadAsync(string id, CancellationToken ct = default)
+    {
+        if (_session.IsDemoPreview)
+        {
+            var idx = _previewNotifications.FindIndex(n => string.Equals(n.Id, id, StringComparison.Ordinal));
+            if (idx >= 0)
+            {
+                _previewNotifications[idx] = _previewNotifications[idx] with { ReadAt = DateTimeOffset.UtcNow.ToString("O") };
+            }
+            return ApiResult<string>.Success("Marked as read.");
+        }
+
+        return await SendPostEmptyAsync($"/api/v1/notifications/{Uri.EscapeDataString(id)}/read", ct);
+    }
+
+    public async Task<ApiResult<string>> MarkAllNotificationsReadAsync(CancellationToken ct = default)
+    {
+        if (_session.IsDemoPreview)
+        {
+            var now = DateTimeOffset.UtcNow.ToString("O");
+            for (var i = 0; i < _previewNotifications.Count; i++)
+            {
+                _previewNotifications[i] = _previewNotifications[i] with { ReadAt = now };
+            }
+            return ApiResult<string>.Success("All notifications marked as read.");
+        }
+
+        return await SendPostEmptyAsync("/api/v1/notifications/read-all", ct);
+    }
+
     private async Task<ApiResult<T>> SendGetAsync<T>(string relativePath, JsonTypeInfo<T> typeInfo, CancellationToken ct)
     {
         if (_session.ActiveServer is null || string.IsNullOrWhiteSpace(_session.AccessToken))

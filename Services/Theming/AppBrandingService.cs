@@ -105,6 +105,16 @@ public sealed partial class AppBrandingService
         BrandingChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    public void UpdateUnreadBadge(int unreadCount)
+    {
+        if (_attachedWindow is null)
+        {
+            return;
+        }
+
+        _taskbarBranding.SetTaskbarBadgeCount(_attachedWindow, unreadCount);
+    }
+
     public async Task<BrandingSyncResult> SyncServerBrandingAsync(
         ServerProfile server,
         ServerProbeResult? existingProbe = null,

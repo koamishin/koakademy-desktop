@@ -4,6 +4,8 @@ using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Finance;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Notifications;
+using KoAkademyDesktop.Services.Shell;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,6 +48,8 @@ public partial class App : Application
         services.AddSingleton<DirectPrintService>();
         services.AddSingleton<BarcodeScannerService>();
         services.AddSingleton<CashierShiftService>();
+        services.AddSingleton<DesktopNotificationService>();
+        services.AddSingleton<SystemTrayService>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<AuthSessionService>();
 

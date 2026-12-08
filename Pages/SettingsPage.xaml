@@ -483,6 +483,81 @@
                 </StackPanel>
             </Border>
 
+            <!-- Desktop Presence & Notifications -->
+            <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
+                <StackPanel Spacing="18">
+                    <StackPanel Spacing="3">
+                        <TextBlock FontSize="15" FontWeight="SemiBold" Text="Desktop Presence &amp; Notifications" />
+                        <TextBlock
+                            Style="{StaticResource KoCaptionMutedStyle}"
+                            Text="Keep KoAkademy resident in the Windows system tray and receive native Windows 11 toast alerts with taskbar unread counts."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Keep Running in System Tray" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Closing the window hides it to the Windows notification area instead of exiting. Right-click the tray icon to quit."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="MinimizeToTrayToggle"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Keep Running in System Tray"
+                            OffContent="Off"
+                            OnContent="On"
+                            Toggled="MinimizeToTrayToggle_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Windows 11 Toast Alerts &amp; Taskbar Badge" />
+                            <TextBlock
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Pop interactive Windows notifications for new enrollments, tuition payments, and holds, and overlay unread counts on the taskbar icon."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="DesktopNotificationsToggle"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Enable Windows 11 Toast Alerts"
+                            OffContent="Off"
+                            OnContent="On"
+                            Toggled="DesktopNotificationsToggle_Toggled" />
+                    </Grid>
+
+                    <TextBlock
+                        x:Name="PresenceStatusText"
+                        Style="{StaticResource KoCaptionMutedStyle}"
+                        Text="System tray icon is active in the Windows notification area."
+                        TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button
+                            x:Name="SendTestNotificationButton"
+                            AutomationProperties.Name="Send Test Windows Toast Notification"
+                            Click="SendTestNotificationButton_Click"
+                            Content="Send Test Notification" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Account Session -->
             <Border Padding="24,20" Style="{StaticResource KoCardBorderStyle}">
                 <StackPanel Spacing="16">

@@ -4,6 +4,8 @@ using KoAkademyDesktop.Pages;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Notifications;
+using KoAkademyDesktop.Services.Shell;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
 using KoAkademyDesktop.Views.Academics;
@@ -42,6 +44,8 @@ public sealed partial class MainWindow : Window
     private readonly AppBrandingService _brandingService;
     private readonly ServerProfileService _profileService;
     private readonly BarcodeScannerService _scannerService;
+    private readonly DesktopNotificationService _notificationService;
+    private readonly SystemTrayService _trayService;
     private readonly AppUpdateService _updateService;
 
     private sealed class WorkspaceTabState
@@ -61,6 +65,8 @@ public sealed partial class MainWindow : Window
 
     private UpdateReleaseInfo? _pendingUpdateRelease;
     private WalkUpScanDialog? _activeScanDialog;
+    private bool _isExplicitExit;
+    private bool _isDebugCaptureMode;
     private bool _suppressNavSelection;
     private bool _isQuickSearchOpen;
     private List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> _quickSearchItems = [];
@@ -83,6 +89,8 @@ public sealed partial class MainWindow : Window
         _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
         _scannerService = App.Services.GetRequiredService<BarcodeScannerService>();
+        _notificationService = App.Services.GetRequiredService<DesktopNotificationService>();
+        _trayService = App.Services.GetRequiredService<SystemTrayService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
 
         ExtendsContentIntoTitleBar = true;
@@ -97,6 +105,7 @@ public sealed partial class MainWindow : Window
         RootLayout.Loaded += RootLayout_Loaded;
         RootLayout.ActualThemeChanged += RootLayout_ActualThemeChanged;
         RootLayout.PreviewKeyDown += RootLayout_PreviewKeyDown;
+        AppWindow.Closing += AppWindow_Closing;
         Closed += MainWindow_Closed;
 
         _session.SessionChanged += Session_SessionChanged;
@@ -106,6 +115,14 @@ public sealed partial class MainWindow : Window
         _updateService.UpdateStateChanged += UpdateService_UpdateStateChanged;
         _scannerService.AttachToRoot(RootLayout);
         _scannerService.ScanDetected += ScannerService_ScanDetected;
+
+        _notificationService.Initialize();
+        _notificationService.NotificationsChanged += NotificationService_NotificationsChanged;
+        _notificationService.NavigationRequested += NotificationService_NavigationRequested;
+
+        _trayService.RestoreRequested += TrayService_RestoreRequested;
+        _trayService.ActionRequested += TrayService_ActionRequested;
+        _trayService.Initialize(_brandingService.CurrentAppName, _brandingService.CurrentIconIcoPath);
 
         ApplyBrandingChrome();
     }
@@ -198,6 +215,8 @@ public sealed partial class MainWindow : Window
 #if DEBUG
     private async Task RunDebugPreviewCaptureAsync(string outputDir)
     {
+        _isDebugCaptureMode = true;
+        _notificationService.SuppressToasts = true;
         try
         {
             Directory.CreateDirectory(outputDir);
@@ -447,6 +466,7 @@ public sealed partial class MainWindow : Window
         Title = appName;
         TitleBarBrandText.Text = appName;
         ToolTipService.SetToolTip(TitleBarBrandText, appName);
+        _trayService.UpdateBranding(appName, _brandingService.CurrentIconIcoPath);
 
         if (_brandingService.HasCustomIcon && !string.IsNullOrWhiteSpace(_brandingService.CurrentIconPngPath))
         {
@@ -508,9 +528,11 @@ public sealed partial class MainWindow : Window
             RebuildRoleAdaptiveNavigation(preserveSelection: false);
             ClearAllTabs();
             NavigateToTag("overview");
+            _notificationService.Start();
         }
         else
         {
+            _notificationService.Stop();
             CloseQuickSearch(clearText: true);
             ApplyBrandingChrome();
             ShellInfoBar.IsOpen = false;
@@ -1076,8 +1098,186 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_profileService.Preferences.MinimizeToTray
+            && !_isExplicitExit
+            && !_isDebugCaptureMode
+            && _session.IsAuthenticated)
+        {
+            args.Cancel = true;
+            AppWindow.Hide();
+        }
+    }
+
+    public void RestoreFromTray()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try { AppWindow.Show(); } catch { }
+            Activate();
+        });
+    }
+
+    public void ExitApplicationExplicitly()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _isExplicitExit = true;
+            Close();
+        });
+    }
+
+    private void TrayService_RestoreRequested() => RestoreFromTray();
+
+    private void TrayService_ActionRequested(string action)
+    {
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            switch (action)
+            {
+                case "pos":
+                    RestoreFromTray();
+                    if (_session.IsAuthenticated) NavigateToCashierPos();
+                    break;
+                case "scan":
+                    RestoreFromTray();
+                    if (_session.IsAuthenticated) await OpenWalkUpScanDialogAsync(null);
+                    break;
+                case "updates":
+                    RestoreFromTray();
+                    await TriggerManualUpdateCheckAsync();
+                    break;
+                case "exit":
+                    ExitApplicationExplicitly();
+                    break;
+            }
+        });
+    }
+
+    private void NotificationService_NotificationsChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshNotificationsBadgeAndList);
+    }
+
+    private void NotificationService_NavigationRequested(string routeTag)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RestoreFromTray();
+            if (_session.IsAuthenticated)
+            {
+                NavigateToTag(routeTag);
+            }
+        });
+    }
+
+    private void RefreshNotificationsBadgeAndList()
+    {
+        var unreadCount = _notificationService.UnreadCount;
+        if (unreadCount > 0)
+        {
+            NotificationsBadge.Visibility = Visibility.Visible;
+            NotificationsBadgeText.Text = unreadCount > 9 ? "9+" : unreadCount.ToString();
+            NotificationsHeaderSubtext.Text = $"{unreadCount} unread {(unreadCount == 1 ? "alert" : "alerts")}";
+        }
+        else
+        {
+            NotificationsBadge.Visibility = Visibility.Collapsed;
+            NotificationsHeaderSubtext.Text = "Live campus & counter alerts";
+        }
+
+        NotificationsListPanel.Children.Clear();
+        var items = _notificationService.UnreadItems;
+        NotificationsEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        MarkAllReadButton.IsEnabled = items.Count > 0;
+
+        foreach (var item in items)
+        {
+            var captured = item;
+            var cardBtn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(10, 8, 10, 8),
+                Background = BrushOf("KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+            };
+
+            var stack = new StackPanel { Spacing = 2 };
+            var headerRow = new Grid();
+            headerRow.Children.Add(new TextBlock
+            {
+                Text = captured.Title,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 0, 56, 0),
+            });
+            if (!string.IsNullOrWhiteSpace(captured.CreatedAt))
+            {
+                headerRow.Children.Add(new TextBlock
+                {
+                    Text = captured.CreatedAt,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    FontSize = 10.5,
+                    Foreground = BrushOf("TextFillColorTertiaryBrush"),
+                });
+            }
+
+            stack.Children.Add(headerRow);
+            stack.Children.Add(new TextBlock
+            {
+                Text = captured.Message,
+                FontSize = 11.5,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                MaxLines = 2,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+
+            cardBtn.Content = stack;
+            cardBtn.Click += async (_, _) =>
+            {
+                NotificationsFlyout.Hide();
+                var route = DesktopNotificationService.ResolveRouteTag(captured);
+                NavigateToTag(route);
+                await _notificationService.MarkReadAsync(captured.Id);
+            };
+
+            NotificationsListPanel.Children.Add(cardBtn);
+        }
+    }
+
+    private void NotificationsFlyout_Opening(object? sender, object e)
+    {
+        RefreshNotificationsBadgeAndList();
+    }
+
+    private async void RefreshNotificationsButton_Click(object sender, RoutedEventArgs e)
+    {
+        await _notificationService.RefreshNowAsync();
+        RefreshNotificationsBadgeAndList();
+    }
+
+    private async void MarkAllReadButton_Click(object sender, RoutedEventArgs e)
+    {
+        await _notificationService.MarkAllReadAsync();
+        RefreshNotificationsBadgeAndList();
+    }
+
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        _notificationService.NotificationsChanged -= NotificationService_NotificationsChanged;
+        _notificationService.NavigationRequested -= NotificationService_NavigationRequested;
+        _notificationService.Stop();
+
+        _trayService.RestoreRequested -= TrayService_RestoreRequested;
+        _trayService.ActionRequested -= TrayService_ActionRequested;
+        _trayService.Dispose();
+
         foreach (var secondary in _secondaryWindows.ToList())
         {
             try { secondary.Close(); } catch { }

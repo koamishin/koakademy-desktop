@@ -4,6 +4,7 @@ using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
 using KoAkademyDesktop.Views.Common;
@@ -21,6 +22,7 @@ public sealed partial class SettingsPage : Page
     private readonly AppBrandingService _brandingService;
     private readonly ServerProfileService _profileService;
     private readonly DirectPrintService _directPrintService;
+    private readonly DesktopNotificationService _notificationService;
     private readonly AppSessionContext _session;
     private readonly AuthSessionService _authService;
     private readonly AppUpdateService _updateService;
@@ -37,6 +39,7 @@ public sealed partial class SettingsPage : Page
         _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
         _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
+        _notificationService = App.Services.GetRequiredService<DesktopNotificationService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _authService = App.Services.GetRequiredService<AuthSessionService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
@@ -74,6 +77,8 @@ public sealed partial class SettingsPage : Page
         };
         DensityComboBox.SelectedIndex = prefs.Density == AppDensityPreference.Compact ? 1 : 0;
         WindowsHelloToggle.IsOn = prefs.RequireWindowsHelloOnLaunch;
+        MinimizeToTrayToggle.IsOn = prefs.MinimizeToTray;
+        DesktopNotificationsToggle.IsOn = prefs.EnableDesktopNotifications;
         AutoCheckUpdatesToggle.IsOn = prefs.AutoCheckUpdates;
 
         _brandingService.BrandingChanged -= BrandingService_BrandingChanged;
@@ -615,6 +620,40 @@ public sealed partial class SettingsPage : Page
         {
             await App.MainWindowInstance.OpenWalkUpScanDialogAsync("2024-0192");
         }
+    }
+
+    private void MinimizeToTrayToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        _profileService.UpdatePreferences(p => p with { MinimizeToTray = MinimizeToTrayToggle.IsOn });
+        PresenceStatusText.Text = MinimizeToTrayToggle.IsOn
+            ? "Closing the window will minimize to the Windows system tray."
+            : "Closing the window will exit the application immediately.";
+    }
+
+    private void DesktopNotificationsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        _profileService.UpdatePreferences(p => p with { EnableDesktopNotifications = DesktopNotificationsToggle.IsOn });
+        PresenceStatusText.Text = DesktopNotificationsToggle.IsOn
+            ? "Windows 11 toast notifications & taskbar unread badge enabled."
+            : "Windows 11 toast popups paused (in-app bell remains active).";
+    }
+
+    private void SendTestNotificationButton_Click(object sender, RoutedEventArgs e)
+    {
+        var sent = _notificationService.SendTestNotification();
+        PresenceStatusText.Text = sent
+            ? "Test Windows 11 notification dispatched. Click the toast to jump to Command Center."
+            : "Toast notifications require a packaged Windows App SDK session (MSIX) with notifications allowed in Windows Settings.";
     }
 
     private void RefreshPrintersButton_Click(object sender, RoutedEventArgs e)

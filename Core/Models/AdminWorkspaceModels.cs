@@ -202,6 +202,28 @@ public sealed record RecordedPaymentDto(
     [property: JsonPropertyName("payment_method")] string PaymentMethod,
     [property: JsonPropertyName("balance_after")] double BalanceAfter);
 
+public sealed record NotificationItemDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("type")] string? Type,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("message")] string Message,
+    [property: JsonPropertyName("icon")] string? Icon,
+    [property: JsonPropertyName("notificationType")] string? NotificationType,
+    [property: JsonPropertyName("actionUrl")] string? ActionUrl,
+    [property: JsonPropertyName("readAt")] string? ReadAt,
+    [property: JsonPropertyName("createdAt")] string? CreatedAt);
+
+public sealed record NotificationMetaDto(
+    [property: JsonPropertyName("current_page")] int CurrentPage,
+    [property: JsonPropertyName("last_page")] int LastPage,
+    [property: JsonPropertyName("per_page")] int PerPage,
+    [property: JsonPropertyName("total")] int Total,
+    [property: JsonPropertyName("unread_count")] int UnreadCount);
+
+public sealed record NotificationListEnvelope(
+    [property: JsonPropertyName("data")] List<NotificationItemDto>? Data,
+    [property: JsonPropertyName("meta")] NotificationMetaDto? Meta);
+
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
@@ -220,4 +242,7 @@ public sealed record RecordedPaymentDto(
 [JsonSerializable(typeof(RecordPaymentRequest))]
 [JsonSerializable(typeof(RecordPaymentEnvelope))]
 [JsonSerializable(typeof(RecordedPaymentDto))]
+[JsonSerializable(typeof(NotificationItemDto))]
+[JsonSerializable(typeof(NotificationMetaDto))]
+[JsonSerializable(typeof(NotificationListEnvelope))]
 public sealed partial class AdminWorkspaceJsonContext : JsonSerializerContext;
