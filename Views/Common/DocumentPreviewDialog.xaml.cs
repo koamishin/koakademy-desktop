@@ -2,6 +2,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Theming;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -205,6 +206,11 @@ public sealed partial class DocumentPreviewDialog : ContentDialog
         try
         {
             _savedDownloadsPath = await DesktopDocumentService.SaveToDownloadsAsync(_document.Bytes, _document.FileName);
+            App.Services.GetRequiredService<WorkstationActivityService>().Record(
+                category: "download",
+                title: $"Saved {_document.Title}",
+                subtitle: Path.GetFileName(_savedDownloadsPath),
+                filePath: _savedDownloadsPath);
             ShowFeedback($"Saved to Downloads: {Path.GetFileName(_savedDownloadsPath)}", isError: false, showSavedActions: true);
         }
         catch (Exception ex)

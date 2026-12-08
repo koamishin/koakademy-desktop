@@ -1,4 +1,5 @@
 using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Resilience;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -165,6 +166,12 @@ public sealed partial class DocumentOcrDialog : ContentDialog
         ExtractedRawTextBox.Text = string.IsNullOrWhiteSpace(result.RawText)
             ? "(No readable text detected in this image/document.)"
             : result.RawText;
+
+        App.Services.GetRequiredService<WorkstationActivityService>().Record(
+            category: "ocr",
+            title: $"OCR Scanned {result.SourceName}",
+            subtitle: $"{result.DocumentKind}{(result.DetectedAmount.HasValue ? $" · ₱{result.DetectedAmount.Value:N2}" : string.Empty)}",
+            routeTag: result.DetectedAmount.HasValue ? "finance" : "overview");
     }
 
     private void SendToPosButton_Click(object sender, RoutedEventArgs e)

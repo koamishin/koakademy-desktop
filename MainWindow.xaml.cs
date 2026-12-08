@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Pages;
@@ -6,6 +7,7 @@ using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
+using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Shell;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
@@ -46,10 +48,14 @@ public sealed partial class MainWindow : Window
     private readonly AppBrandingService _brandingService;
     private readonly ServerProfileService _profileService;
     private readonly BarcodeScannerService _scannerService;
+    private readonly DirectPrintService _directPrintService;
+    private readonly WorkstationActivityService _activityService;
     private readonly DesktopNotificationService _notificationService;
     private readonly SystemTrayService _trayService;
     private readonly IdleLockMonitorService _idleLockService;
     private readonly AppUpdateService _updateService;
+
+    private string _activeActivityFilter = "all";
 
     private sealed class WorkspaceTabState
     {
@@ -93,6 +99,8 @@ public sealed partial class MainWindow : Window
         _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
         _scannerService = App.Services.GetRequiredService<BarcodeScannerService>();
+        _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
+        _activityService = App.Services.GetRequiredService<WorkstationActivityService>();
         _notificationService = App.Services.GetRequiredService<DesktopNotificationService>();
         _trayService = App.Services.GetRequiredService<SystemTrayService>();
         _idleLockService = App.Services.GetRequiredService<IdleLockMonitorService>();
@@ -1284,6 +1292,227 @@ public sealed partial class MainWindow : Window
         RefreshNotificationsBadgeAndList();
     }
 
+    // ── Today on This PC Workstation Activity Log ──────────────────────────
+
+    private void ActivityLogAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!_session.IsAuthenticated || _isWorkstationLocked)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        ActivityLogFlyout.ShowAt(ActivityLogButton);
+    }
+
+    private void ActivityLogFlyout_Opening(object? sender, object e)
+    {
+        ActivityStatusText.Visibility = Visibility.Collapsed;
+        RenderActivityLogFlyout();
+    }
+
+    private void ActivityFilter_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag)
+        {
+            _activeActivityFilter = tag;
+            RenderActivityLogFlyout();
+        }
+    }
+
+    private void RenderActivityLogFlyout()
+    {
+        var all = _activityService.TodayEntries;
+        var printsCount = all.Count(x => x.Category is "print_receipt" or "print_pdf");
+        var paymentsCount = all.Count(x => x.Category == "payment");
+        var filesCount = all.Count(x => x.Category == "download");
+        var scansCount = all.Count(x => x.Category is "scan" or "ocr");
+
+        ActivitySummaryText.Text = all.Count == 0
+            ? "No workstation actions recorded yet today"
+            : $"{printsCount} printed · {paymentsCount} payments · {filesCount} files · {scansCount} scans";
+
+        var filtered = _activeActivityFilter switch
+        {
+            "prints" => all.Where(x => x.Category is "print_receipt" or "print_pdf" || x.ReceiptPayload is not null).ToList(),
+            "payments" => all.Where(x => x.Category == "payment").ToList(),
+            "files" => all.Where(x => x.Category is "download" or "ocr").ToList(),
+            _ => all.ToList(),
+        };
+
+        ActivityListPanel.Children.Clear();
+        ActivityEmptyText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ActivityExportCsvButton.IsEnabled = all.Count > 0;
+        ActivityClearButton.IsEnabled = all.Count > 0;
+
+        foreach (var entry in filtered.Take(25))
+        {
+            var captured = entry;
+            var (glyph, softBg, fgKey) = captured.Category switch
+            {
+                "print_receipt" or "print_pdf" => ("\uE749", "KoInfoSoftBrush", "KoInfoBrush"),
+                "payment" => ("\uE8C7", "KoSuccessSoftBrush", "KoSuccessBrush"),
+                "download" => ("\uE896", "KoBrandAccentSoftBrush", "KoBrandAccentBrush"),
+                "scan" or "ocr" => ("\uED14", "KoWarningSoftBrush", "KoWarningBrush"),
+                "enrollment" => ("\uE7BE", "KoSuccessSoftBrush", "KoSuccessBrush"),
+                _ => ("\uE81C", "KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"),
+            };
+
+            var card = new Border
+            {
+                Padding = new Thickness(10, 8, 10, 8),
+                Background = BrushOf("KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+            };
+
+            var grid = new Grid { ColumnSpacing = 9 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var tile = EnterpriseVisualHelper.CreateCategoryTile(RootLayout, glyph, softBg, fgKey, size: 28);
+
+            var textStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = captured.Title,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            textStack.Children.Add(new TextBlock
+            {
+                Text = $"{captured.Timestamp.LocalDateTime:h:mm tt} · {captured.Subtitle}",
+                FontSize = 11,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+
+            FrameworkElement? actionControl = null;
+            if (captured.ReceiptPayload is not null)
+            {
+                var reprintBtn = new Button
+                {
+                    Height = 26,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Content = "Reprint",
+                    FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                reprintBtn.Click += async (_, _) =>
+                {
+                    if (_directPrintService.HasDefaultReceiptPrinter)
+                    {
+                        var res = _directPrintService.PrintThermalReceipt(captured.ReceiptPayload, kickCashDrawer: false);
+                        ActivityStatusText.Text = res.IsSuccess
+                            ? $"Reprinted {captured.ReceiptPayload.ReceiptNumber} to {res.PrinterName}."
+                            : res.Message;
+                        ActivityStatusText.Visibility = Visibility.Visible;
+                    }
+                    else if (RootLayout.XamlRoot is not null)
+                    {
+                        ActivityLogFlyout.Hide();
+                        var preview = _directPrintService.BuildReceiptTextPreview(captured.ReceiptPayload);
+                        var dlg = new ContentDialog
+                        {
+                            Title = $"Thermal Receipt Copy · {captured.ReceiptPayload.ReceiptNumber}",
+                            Content = new ScrollViewer
+                            {
+                                MaxHeight = 420,
+                                Content = new TextBlock
+                                {
+                                    Text = preview,
+                                    FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                                    FontSize = 12,
+                                    IsTextSelectionEnabled = true,
+                                },
+                            },
+                            CloseButtonText = "Close",
+                            XamlRoot = RootLayout.XamlRoot,
+                        };
+                        await dlg.ShowAsync();
+                    }
+                };
+                actionControl = reprintBtn;
+            }
+            else if (!string.IsNullOrWhiteSpace(captured.FilePath) && File.Exists(captured.FilePath))
+            {
+                var openBtn = new Button
+                {
+                    Height = 26,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Content = "Open",
+                    FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                openBtn.Click += (_, _) =>
+                {
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(captured.FilePath) { UseShellExecute = true });
+                    }
+                    catch
+                    {
+                    }
+                };
+                actionControl = openBtn;
+            }
+            else if (!string.IsNullOrWhiteSpace(captured.RouteTag))
+            {
+                var goBtn = new Button
+                {
+                    Height = 26,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Content = "Open",
+                    FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                goBtn.Click += (_, _) =>
+                {
+                    ActivityLogFlyout.Hide();
+                    NavigateToTag(captured.RouteTag);
+                };
+                actionControl = goBtn;
+            }
+
+            Grid.SetColumn(tile, 0);
+            Grid.SetColumn(textStack, 1);
+            grid.Children.Add(tile);
+            grid.Children.Add(textStack);
+            if (actionControl is not null)
+            {
+                Grid.SetColumn(actionControl, 2);
+                grid.Children.Add(actionControl);
+            }
+
+            card.Child = grid;
+            ActivityListPanel.Children.Add(card);
+        }
+    }
+
+    private async void ActivityExportCsvButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = await _activityService.ExportTodayCsvAsync();
+            ActivityStatusText.Text = $"Exported to Downloads: {Path.GetFileName(path)}";
+            ActivityStatusText.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            ActivityStatusText.Text = $"Export failed: {ex.Message}";
+            ActivityStatusText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void ActivityClearButton_Click(object sender, RoutedEventArgs e)
+    {
+        _activityService.ClearToday();
+        RenderActivityLogFlyout();
+    }
+
     private void IdleLockService_IdleLockTriggered()
     {
         DispatcherQueue.TryEnqueue(LockWorkstation);
@@ -1874,6 +2103,7 @@ public sealed partial class MainWindow : Window
             ("Action", "\uED14", "Walk-Up ID / QR Lookup", "Verify student clearance or simulate barcode scan", "Ctrl+Shift+S", () => _ = OpenWalkUpScanDialogAsync(null)),
             ("Action", "\uE8E5", "Document OCR & Receipt Scanner", "Drop or paste a receipt/ID/PDF to extract amount, ref # & student ID locally", "Ctrl+Shift+R", () => _ = OpenDocumentOcrDialogAsync(null)),
             ("Action", "\uE72E", "Lock Workstation (Shift-Lock)", "Blur & lock screen immediately while keeping tabs and shift totals open", "Ctrl+L", LockWorkstation),
+            ("Action", "\uE81C", "Today on This PC (Activity Log)", "View today's prints, payments, files & 1-click thermal OR reprint", "Ctrl+Shift+H", () => ActivityLogFlyout.ShowAt(ActivityLogButton)),
             ("Action", "\uE710", "New Workspace Tab", "Open a new multi-tab workspace view", "Ctrl+T", () => CreateWorkspaceTab("overview", typeof(AdminOverviewPage), select: true)),
             ("Action", "\uE8A7", "Pop Out Active Tab (2nd Monitor)", "Move the current tab to a separate window", "Ctrl+Shift+O", TearOutActiveTab),
             ("Action", "\uE72C", "Refresh Workspace", "Sync live server context & sidebar counts", "F5", () => _ = RefreshWorkspaceNowAsync()),

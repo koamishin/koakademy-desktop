@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Resilience;
 using Windows.Data.Pdf;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -70,12 +71,14 @@ public sealed class DirectPrintService
     private const uint SRCCOPY = 0x00CC0020;
 
     private readonly ServerProfileService _profileService;
+    private readonly WorkstationActivityService _activityService;
     private readonly List<PrintJobRecord> _recentJobs = [];
     private readonly object _jobsLock = new();
 
-    public DirectPrintService(ServerProfileService profileService)
+    public DirectPrintService(ServerProfileService profileService, WorkstationActivityService activityService)
     {
         _profileService = profileService;
+        _activityService = activityService;
     }
 
     public event EventHandler? PrintHistoryChanged;
@@ -263,6 +266,16 @@ public sealed class DirectPrintService
         var payloadBytes = BuildEscPosReceiptBytes(receipt, _profileService.Preferences.ReceiptPaperWidthMm, shouldKick);
         var sent = SendRawBytesToPrinter(printerName, $"Receipt {receipt.ReceiptNumber}", payloadBytes);
         RecordJob("Receipt", $"OR {receipt.ReceiptNumber} · {receipt.StudentName}", printerName, sent.IsSuccess, sent.Message);
+        if (sent.IsSuccess)
+        {
+            _activityService.Record(
+                category: "print_receipt",
+                title: $"Printed OR {receipt.ReceiptNumber}",
+                subtitle: $"{receipt.StudentName} · ₱{receipt.AmountPaid:N2} ({receipt.PaymentMethod})",
+                printerName: printerName,
+                routeTag: "finance",
+                receiptPayload: receipt);
+        }
         return sent;
     }
 
@@ -370,6 +383,14 @@ public sealed class DirectPrintService
 
             var result = await Task.Run(() => PrintRenderedPagesToGdiPrinter(printerName, documentTitle, renderedPages), ct);
             RecordJob("Document", documentTitle, printerName, result.IsSuccess, result.Message);
+            if (result.IsSuccess)
+            {
+                _activityService.Record(
+                    category: "print_pdf",
+                    title: $"Printed {documentTitle}",
+                    subtitle: $"{renderedPages.Count} {(renderedPages.Count == 1 ? "page" : "pages")} · {printerName}",
+                    printerName: printerName);
+            }
             return result;
         }
         catch (OperationCanceledException)

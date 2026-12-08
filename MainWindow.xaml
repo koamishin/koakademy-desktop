@@ -22,6 +22,7 @@
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="CommandPaletteAccelerator_Invoked" />
             <KeyboardAccelerator Key="S" Modifiers="Control,Shift" Invoked="WalkUpScanAccelerator_Invoked" />
             <KeyboardAccelerator Key="R" Modifiers="Control,Shift" Invoked="DocumentOcrAccelerator_Invoked" />
+            <KeyboardAccelerator Key="H" Modifiers="Control,Shift" Invoked="ActivityLogAccelerator_Invoked" />
             <KeyboardAccelerator Key="L" Modifiers="Control" Invoked="LockWorkstationAccelerator_Invoked" />
             <KeyboardAccelerator Key="N" Modifiers="Control,Shift" Invoked="NewEnrollmentAccelerator_Invoked" />
             <KeyboardAccelerator Key="P" Modifiers="Control,Shift" Invoked="CashierPosAccelerator_Invoked" />
@@ -82,7 +83,7 @@
                     </Grid>
                     <TextBlock
                         x:Name="TitleBarBrandText"
-                        MaxWidth="210"
+                        MaxWidth="185"
                         VerticalAlignment="Center"
                         FontSize="12.5"
                         FontWeight="SemiBold"
@@ -94,8 +95,8 @@
             <TitleBar.Content>
                 <AutoSuggestBox
                     x:Name="TitleBarSearchBox"
-                    Width="340"
-                    MaxWidth="380"
+                    Width="310"
+                    MaxWidth="350"
                     Height="32"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
@@ -189,6 +190,83 @@
                         CornerRadius="6"
                         ToolTipService.ToolTip="Walk-Up ID / QR Lookup (Ctrl+Shift+S) · USB Scanner Active">
                         <FontIcon FontSize="13.5" Glyph="&#xED14;" />
+                    </Button>
+
+                    <!-- Today on This PC Workstation Activity Log -->
+                    <Button
+                        x:Name="ActivityLogButton"
+                        Width="32"
+                        Height="32"
+                        Padding="0"
+                        AutomationProperties.Name="Today on This PC Workstation Activity Log"
+                        CornerRadius="6"
+                        ToolTipService.ToolTip="Today on This PC · Workstation Activity Log &amp; 1-Click Reprint (Ctrl+Shift+H)">
+                        <Button.Flyout>
+                            <Flyout x:Name="ActivityLogFlyout" Opening="ActivityLogFlyout_Opening">
+                                <StackPanel Width="390" Spacing="10">
+                                    <Grid>
+                                        <StackPanel Spacing="1">
+                                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="Today on This PC" />
+                                            <TextBlock
+                                                x:Name="ActivitySummaryText"
+                                                FontSize="11.5"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Text="No workstation actions recorded yet today" />
+                                        </StackPanel>
+                                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Button
+                                                x:Name="ActivityExportCsvButton"
+                                                Height="28"
+                                                Padding="8,0"
+                                                Click="ActivityExportCsvButton_Click"
+                                                Content="Export CSV"
+                                                FontSize="11.5" />
+                                            <Button
+                                                x:Name="ActivityClearButton"
+                                                Width="28"
+                                                Height="28"
+                                                Padding="0"
+                                                Click="ActivityClearButton_Click"
+                                                ToolTipService.ToolTip="Clear Today's Local Activity Log">
+                                                <FontIcon FontSize="11.5" Glyph="&#xE74D;" />
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Button x:Name="ActFilterAllBtn" Height="26" Padding="9,0" Click="ActivityFilter_Click" Content="All" FontSize="11.5" Tag="all" />
+                                        <Button x:Name="ActFilterPrintsBtn" Height="26" Padding="9,0" Click="ActivityFilter_Click" Content="Prints" FontSize="11.5" Tag="prints" />
+                                        <Button x:Name="ActFilterPaymentsBtn" Height="26" Padding="9,0" Click="ActivityFilter_Click" Content="Payments" FontSize="11.5" Tag="payments" />
+                                        <Button x:Name="ActFilterFilesBtn" Height="26" Padding="9,0" Click="ActivityFilter_Click" Content="Files" FontSize="11.5" Tag="files" />
+                                    </StackPanel>
+
+                                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                                    <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel x:Name="ActivityListPanel" Spacing="6" />
+                                    </ScrollViewer>
+
+                                    <TextBlock
+                                        x:Name="ActivityEmptyText"
+                                        HorizontalAlignment="Center"
+                                        Margin="0,10"
+                                        FontSize="12"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="Printed receipts, downloaded files, payments &amp; scans from this workstation appear here."
+                                        TextAlignment="Center"
+                                        TextWrapping="Wrap"
+                                        Visibility="Collapsed" />
+
+                                    <TextBlock
+                                        x:Name="ActivityStatusText"
+                                        FontSize="11"
+                                        Foreground="{ThemeResource KoSuccessBrush}"
+                                        TextWrapping="Wrap"
+                                        Visibility="Collapsed" />
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                        <FontIcon FontSize="13.5" Glyph="&#xE81C;" />
                     </Button>
 
                     <!-- Unread Notifications Bell + Flyout -->

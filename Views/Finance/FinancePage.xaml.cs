@@ -5,6 +5,7 @@ using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Finance;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
@@ -686,6 +687,13 @@ public sealed partial class FinancePage : Page
 
             PosReceiptPreviewText.Text = _directPrintService.BuildReceiptTextPreview(_lastPrintedReceipt);
             PosPostSuccessActions.Visibility = Visibility.Visible;
+
+            App.Services.GetRequiredService<WorkstationActivityService>().Record(
+                category: "payment",
+                title: $"Collected ₱{recorded.Amount:N2} · {recorded.ReceiptNumber}",
+                subtitle: $"{recorded.StudentName} ({recorded.StudentId}) · {recorded.PaymentMethod}",
+                routeTag: "finance",
+                receiptPayload: _lastPrintedReceipt);
 
             var printNote = string.Empty;
             if (PosAutoPrintCheckBox.IsChecked == true && _directPrintService.HasDefaultReceiptPrinter)

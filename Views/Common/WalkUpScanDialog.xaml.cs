@@ -1,6 +1,7 @@
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Theming;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -143,6 +144,12 @@ public sealed partial class WalkUpScanDialog : ContentDialog
                     yearOrEmail: studentMatch is not null ? $"{studentMatch.YearLevel} · {studentMatch.Email}" : (gate.Email ?? string.Empty),
                     isCleared: !isHold,
                     studentMatch: studentMatch);
+
+                App.Services.GetRequiredService<WorkstationActivityService>().Record(
+                    category: "scan",
+                    title: $"Verified {gate.FullName ?? studentMatch?.FullName ?? parsed.NormalizedToken}",
+                    subtitle: $"{_resolvedStudentId ?? parsed.NormalizedToken} · {(isHold ? "Blocking Hold" : "Cleared")}",
+                    routeTag: "students");
             }
             else if (studentMatch is not null)
             {

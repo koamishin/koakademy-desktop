@@ -1624,6 +1624,11 @@ public sealed partial class EnrollmentCreatePage : Page
         if (res.IsSuccess)
         {
             _resilienceStore.ClearEnrollmentDraft(DraftServerId, DraftSchoolId);
+            App.Services.GetRequiredService<WorkstationActivityService>().Record(
+                category: "enrollment",
+                title: $"Enrolled {chosenStudent.FullName}",
+                subtitle: $"{chosenStudent.StudentId} · {_selectedSubjects.Count} subjects",
+                routeTag: "enrollments");
             EnrollmentPageFeedback.PendingResult = res;
             NavigateBack();
         }

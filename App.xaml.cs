@@ -36,6 +36,7 @@ public partial class App : Application
         services.AddSingleton<CredentialVaultService>();
         services.AddSingleton<ServerProfileService>();
         services.AddSingleton<LocalResilienceStore>();
+        services.AddSingleton<WorkstationActivityService>();
         services.AddSingleton<DesktopSocialOAuthService>();
         services.AddSingleton<ThemeService>();
 
