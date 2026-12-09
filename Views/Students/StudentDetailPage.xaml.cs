@@ -422,7 +422,7 @@ public sealed partial class StudentDetailPage : Page
             {
                 var cls = classes[i];
                 var palette = WeeklyTimetableControl.GetSubjectPalette(this, i);
-                var key = cls.Id;
+                var key = cls.EffectiveId;
 
                 var slots = (cls.Schedules ?? []).Select(s => new ScheduleSlotDto(
                     Day: s.Day,

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -13,6 +14,9 @@ public sealed class AdminWorkspaceService
     private readonly HttpClient _httpClient;
     private readonly AppSessionContext _session;
     private readonly LocalResilienceStore _cacheStore;
+
+    private static readonly ConcurrentDictionary<string, (List<ClassItemDto> Data, DateTimeOffset ExpiresAt)> ClassesCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan ClassesTtl = TimeSpan.FromSeconds(25);
 
     // Stateful preview collections so actions feel live in Offline Preview mode too
     private readonly List<EnrollmentItemDto> _previewEnrollments =
@@ -274,6 +278,18 @@ public sealed class AdminWorkspaceService
             ct);
     }
 
+    public bool TryGetCachedClasses(out List<ClassItemDto>? classes, string? query = null)
+    {
+        var key = $"{CacheScopeId}|{SchoolScopeSuffix}|{(query ?? string.Empty).Trim()}";
+        if (ClassesCache.TryGetValue(key, out var entry) && entry.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            classes = entry.Data;
+            return true;
+        }
+        classes = null;
+        return false;
+    }
+
     public async Task<ApiResult<List<ClassItemDto>>> GetClassesAsync(string? query = null, CancellationToken ct = default)
     {
         if (_session.IsDemoPreview)
@@ -286,11 +302,22 @@ public sealed class AdminWorkspaceService
             return ApiResult<List<ClassItemDto>>.Success(filtered);
         }
 
+        var cacheKey = $"{CacheScopeId}|{SchoolScopeSuffix}|{(query ?? string.Empty).Trim()}";
+        if (ClassesCache.TryGetValue(cacheKey, out var memCached) && memCached.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            return ApiResult<List<ClassItemDto>>.Success(memCached.Data);
+        }
+
         var qs = BuildQuery(("q", query), ("per_page", "40"));
         var res = await SendGetAsync($"/api/v1/admin/classes{qs}", AdminWorkspaceJsonContext.Default.ListEnvelopeClassItemDto, ct);
         if (res.IsSuccess)
         {
             var items = res.Data?.Data ?? [];
+            if (ClassesCache.Count > 32)
+            {
+                ClassesCache.Clear();
+            }
+            ClassesCache[cacheKey] = (items, DateTimeOffset.UtcNow.Add(ClassesTtl));
             if (string.IsNullOrWhiteSpace(query))
             {
                 _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"classes_{SchoolScopeSuffix}", items, AdminWorkspaceJsonContext.Default.ListClassItemDto);
@@ -309,6 +336,51 @@ public sealed class AdminWorkspaceService
         }
 
         return ApiResult<List<ClassItemDto>>.Failure(res.ErrorMessage ?? "Could not load classes.");
+    }
+
+    public async Task<ApiResult<ClassDetailDto>> GetClassDetailAsync(string classId, CancellationToken ct = default)
+    {
+        if (_session.IsDemoPreview)
+        {
+            var cls = _previewClasses.FirstOrDefault(c => string.Equals(c.Id, classId, StringComparison.OrdinalIgnoreCase))
+                ?? _previewClasses[0];
+            var roster = _previewStudents.Take(4).Select(s => new ClassRosterStudentDto(
+                Id: s.Id,
+                StudentId: s.StudentId,
+                FullName: s.FullName,
+                Program: s.Program,
+                Status: s.Status)).ToList();
+            return ApiResult<ClassDetailDto>.Success(new ClassDetailDto(
+                Id: cls.Id,
+                SubjectCode: cls.SubjectCode,
+                SubjectTitle: cls.SubjectTitle,
+                Section: cls.Section,
+                SchoolYear: _session.Context?.SchoolYearString ?? "2025 - 2026",
+                Semester: _session.Context?.Semester ?? 1,
+                DeliveryMode: "Face To Face",
+                FacultyName: cls.FacultyName,
+                FacultyEmail: "faculty@koakademy.edu",
+                RoomName: cls.RoomName,
+                Building: "Main Academic Wing",
+                EnrolledCount: cls.EnrolledCount,
+                Capacity: cls.Capacity,
+                FillPercent: (int)Math.Round(cls.FillPercent),
+                ScheduleSummary: cls.ScheduleSummary,
+                Schedules:
+                [
+                    new("1", "Monday", "9:00 AM – 10:30 AM", cls.RoomName, "Main Academic Wing", "Face To Face"),
+                    new("2", "Wednesday", "9:00 AM – 10:30 AM", cls.RoomName, "Main Academic Wing", "Face To Face"),
+                ],
+                Roster: roster));
+        }
+
+        var res = await SendGetAsync(
+            $"/api/v1/admin/records/classes/{Uri.EscapeDataString(classId)}",
+            AdminWorkspaceJsonContext.Default.ClassDetailEnvelope,
+            ct);
+        return res.IsSuccess && res.Data?.Data is not null
+            ? ApiResult<ClassDetailDto>.Success(res.Data.Data)
+            : ApiResult<ClassDetailDto>.Failure(res.ErrorMessage ?? "Could not load class details.", status: res.StatusCode);
     }
 
     public async Task<ApiResult<List<FacultyItemDto>>> GetFacultyAsync(string? query = null, CancellationToken ct = default)

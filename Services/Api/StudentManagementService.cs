@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -6,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Resilience;
 
 namespace KoAkademyDesktop.Services.Api;
 
@@ -33,17 +35,31 @@ public sealed class StudentManagementService
 
     private readonly HttpClient _httpClient;
     private readonly AppSessionContext _session;
+    private readonly LocalResilienceStore _cacheStore;
     private readonly string _localStorageDir;
+
+    // Shared across Transient HttpClient lifetimes so endpoint discovery & TTL caches survive page switches.
+    private static readonly ConcurrentDictionary<string, bool> SupportsRichWorkspaceByHost = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, bool> SupportsRichDetailByHost = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, bool> SupportsOptionsByHost = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (StudentOptionsDto Data, DateTimeOffset ExpiresAt)> OptionsCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (StudentDirectoryWorkspaceDto Data, DateTimeOffset ExpiresAt)> DirectoryCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (StudentDetailDto Data, DateTimeOffset ExpiresAt)> DetailCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly TimeSpan OptionsTtl = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan DirectoryTtl = TimeSpan.FromSeconds(25);
+    private static readonly TimeSpan DetailTtl = TimeSpan.FromSeconds(60);
 
     // Rich stateful preview store so every Student Management workflow works seamlessly in Preview Mode too
     private readonly List<StudentDetailDto> _previewDetails;
     private readonly HashSet<string> _previewArchivedIds = new(StringComparer.OrdinalIgnoreCase);
 
-    public StudentManagementService(HttpClient httpClient, AppSessionContext session)
+    public StudentManagementService(HttpClient httpClient, AppSessionContext session, LocalResilienceStore cacheStore)
     {
         _httpClient = httpClient;
         _httpClient.Timeout = TimeSpan.FromSeconds(25);
         _session = session;
+        _cacheStore = cacheStore;
         _localStorageDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "KoAkademyDesktop");
@@ -52,26 +68,119 @@ public sealed class StudentManagementService
         _previewArchivedIds.Add("7"); // One trashed record in preview so Trashed triage queue is populated
     }
 
+    private string CacheScopeId => _session.ActiveServer?.Id ?? "default";
+    private string SchoolScopeSuffix => _session.Context?.CurrentSchoolId?.ToString(CultureInfo.InvariantCulture) ?? "0";
+
     private bool IsOfflinePreview =>
         _session.IsDemoPreview
         || _session.ActiveServer is null
         || string.IsNullOrWhiteSpace(_session.AccessToken);
 
+    private string HostKey => _session.ActiveServer?.BaseUrl.TrimEnd('/') ?? "preview";
+    private string ScopeKey => $"{HostKey}|{_session.Context?.CurrentSchoolId?.ToString(CultureInfo.InvariantCulture) ?? "0"}";
+
+    public void InvalidateCaches(bool includeOptions = false)
+    {
+        var prefix = $"{ScopeKey}|";
+        foreach (var k in DirectoryCache.Keys)
+        {
+            if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) DirectoryCache.TryRemove(k, out _);
+        }
+        foreach (var k in DetailCache.Keys)
+        {
+            if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) DetailCache.TryRemove(k, out _);
+        }
+        if (includeOptions)
+        {
+            OptionsCache.TryRemove(ScopeKey, out _);
+        }
+    }
+
+    public bool TryGetCachedDirectoryWorkspace(
+        out StudentDirectoryWorkspaceDto? workspace,
+        string? query = null,
+        string triage = "all",
+        string? status = null,
+        string? courseId = null,
+        string? studentType = null,
+        string? yearLevel = null,
+        string? clearance = null,
+        string? currentEnrollment = null,
+        string? scholarshipType = null,
+        string? isIndigenous = null,
+        string sort = "created_at",
+        string direction = "desc",
+        int page = 1,
+        int perPage = 20)
+    {
+        workspace = null;
+        if (IsOfflinePreview) return false;
+        var key = BuildDirectoryCacheKey(query, triage, status, courseId, studentType, yearLevel, clearance, currentEnrollment, scholarshipType, isIndigenous, sort, direction, page, perPage);
+        if (DirectoryCache.TryGetValue(key, out var entry) && entry.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            workspace = entry.Data;
+            return true;
+        }
+        return false;
+    }
+
+    public bool TryGetCachedStudentDetail(string studentId, out StudentDetailDto? detail)
+    {
+        detail = null;
+        if (IsOfflinePreview || string.IsNullOrWhiteSpace(studentId)) return false;
+        var key = $"{ScopeKey}|detail|{studentId}";
+        if (DetailCache.TryGetValue(key, out var entry) && entry.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            detail = entry.Data;
+            return true;
+        }
+        return false;
+    }
+
+    private string BuildDirectoryCacheKey(
+        string? query, string triage, string? status, string? courseId, string? studentType,
+        string? yearLevel, string? clearance, string? currentEnrollment, string? scholarshipType,
+        string? isIndigenous, string sort, string direction, int page, int perPage) =>
+        $"{ScopeKey}|dir|{(query ?? string.Empty).Trim().ToLowerInvariant()}|{triage}|{status ?? "all"}|{courseId ?? "all"}|{studentType ?? "all"}|{yearLevel ?? "all"}|{clearance ?? "all"}|{currentEnrollment ?? "all"}|{scholarshipType ?? "all"}|{isIndigenous ?? "all"}|{sort}|{direction}|{page}|{perPage}";
+
     // ========================================================================
     // Options, Saved Views & Local Intake Draft
     // ========================================================================
 
-    public async Task<ApiResult<StudentOptionsDto>> GetOptionsAsync(CancellationToken ct = default)
+    public async Task<ApiResult<StudentOptionsDto>> GetOptionsAsync(CancellationToken ct = default, bool bypassCache = false)
     {
         if (IsOfflinePreview)
         {
             return ApiResult<StudentOptionsDto>.Success(BuildPreviewOptions());
         }
 
+        if (!bypassCache && OptionsCache.TryGetValue(ScopeKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            return ApiResult<StudentOptionsDto>.Success(cached.Data);
+        }
+
+        if (SupportsOptionsByHost.TryGetValue(HostKey, out var supported) && !supported)
+        {
+            var fallback = EnrichOptionsDefaults(new StudentOptionsDto(null, null, null, null, null));
+            OptionsCache[ScopeKey] = (fallback, DateTimeOffset.UtcNow.Add(OptionsTtl));
+            return ApiResult<StudentOptionsDto>.Success(fallback);
+        }
+
         var res = await SendGetAsync("/api/v1/admin/students/options", StudentManagementJsonContext.Default.StudentOptionsEnvelope, ct);
         if (res.IsSuccess && res.Data?.Data is not null)
         {
-            return ApiResult<StudentOptionsDto>.Success(EnrichOptionsDefaults(res.Data.Data));
+            SupportsOptionsByHost[HostKey] = true;
+            var enriched = EnrichOptionsDefaults(res.Data.Data);
+            OptionsCache[ScopeKey] = (enriched, DateTimeOffset.UtcNow.Add(OptionsTtl));
+            return ApiResult<StudentOptionsDto>.Success(enriched);
+        }
+
+        if (res.StatusCode == HttpStatusCode.NotFound)
+        {
+            SupportsOptionsByHost[HostKey] = false;
+            var fallback = EnrichOptionsDefaults(new StudentOptionsDto(null, null, null, null, null));
+            OptionsCache[ScopeKey] = (fallback, DateTimeOffset.UtcNow.Add(OptionsTtl));
+            return ApiResult<StudentOptionsDto>.Success(fallback);
         }
 
         return ApiResult<StudentOptionsDto>.Failure(res.ErrorMessage ?? "Could not load student options.");
@@ -201,7 +310,8 @@ public sealed class StudentManagementService
         string direction = "desc",
         int page = 1,
         int perPage = 20,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool bypassCache = false)
     {
         if (IsOfflinePreview)
         {
@@ -210,6 +320,12 @@ public sealed class StudentManagementService
                     query, triage, status, courseId, studentType, yearLevel,
                     clearance, currentEnrollment, scholarshipType, isIndigenous,
                     sort, direction, page, perPage));
+        }
+
+        var cacheKey = BuildDirectoryCacheKey(query, triage, status, courseId, studentType, yearLevel, clearance, currentEnrollment, scholarshipType, isIndigenous, sort, direction, page, perPage);
+        if (!bypassCache && DirectoryCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            return ApiResult<StudentDirectoryWorkspaceDto>.Success(cached.Data);
         }
 
         var qs = BuildQuery(
@@ -231,24 +347,83 @@ public sealed class StudentManagementService
             ("page", Math.Max(1, page).ToString(CultureInfo.InvariantCulture)),
             ("per_page", Math.Clamp(perPage, 10, 100).ToString(CultureInfo.InvariantCulture)));
 
-        var rich = await SendGetAsync($"/api/v1/admin/students/workspace{qs}", StudentManagementJsonContext.Default.StudentDirectoryWorkspaceDto, ct);
-        if (rich.IsSuccess && rich.Data?.Data is not null)
+        var tryRich = !SupportsRichWorkspaceByHost.TryGetValue(HostKey, out var supportsRich) || supportsRich;
+        if (tryRich)
         {
-            return rich;
+            var rich = await SendGetAsync($"/api/v1/admin/students/workspace{qs}", StudentManagementJsonContext.Default.StudentDirectoryWorkspaceDto, ct);
+            if (ct.IsCancellationRequested)
+            {
+                return ApiResult<StudentDirectoryWorkspaceDto>.Failure("Cancelled.");
+            }
+            if (rich.IsSuccess && rich.Data?.Data is not null)
+            {
+                SupportsRichWorkspaceByHost[HostKey] = true;
+                StoreDirectoryCache(cacheKey, rich.Data);
+                return rich;
+            }
+            if (rich.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+            {
+                SupportsRichWorkspaceByHost[HostKey] = false;
+            }
         }
 
-        // Graceful fallback to legacy /api/v1/admin/students endpoint
+        // Fast direct call to /api/v1/admin/students endpoint (no repeated 404 penalty!)
         var legacy = await SendGetAsync($"/api/v1/admin/students{qs}", AdminWorkspaceJsonContext.Default.ListEnvelopeStudentItemDto, ct);
-        if (!legacy.IsSuccess)
+        if (ct.IsCancellationRequested)
+        {
+            return ApiResult<StudentDirectoryWorkspaceDto>.Failure("Cancelled.");
+        }
+
+        List<StudentItemDto>? rawStudents = null;
+        PaginationMetaDto? rawMeta = null;
+        var appliedServerQuery = false;
+
+        if (legacy.IsSuccess)
+        {
+            rawStudents = legacy.Data?.Data ?? [];
+            rawMeta = legacy.Data?.Meta;
+            appliedServerQuery = true;
+
+            if (string.IsNullOrWhiteSpace(query) && page == 1 && triage == "all")
+            {
+                _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"students_{SchoolScopeSuffix}", rawStudents, AdminWorkspaceJsonContext.Default.ListStudentItemDto);
+            }
+        }
+        else if (legacy.StatusCode is null)
+        {
+            var (diskCached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"students_{SchoolScopeSuffix}", AdminWorkspaceJsonContext.Default.ListStudentItemDto, ct);
+            if (diskCached is not null)
+            {
+                rawStudents = diskCached;
+                _session.ConnectionState = ConnectionState.Offline;
+                _session.StatusMessage = cachedAt.HasValue
+                    ? $"Showing offline cache from {cachedAt.Value.LocalDateTime:h:mm tt} — server unreachable."
+                    : "Showing offline cached students — server unreachable.";
+            }
+        }
+
+        if (rawStudents is null)
         {
             return ApiResult<StudentDirectoryWorkspaceDto>.Failure(legacy.ErrorMessage ?? "Could not load students.", status: legacy.StatusCode);
         }
 
-        var items = (legacy.Data?.Data ?? []).Select(s => FromLegacyItem(s, triage == "trashed")).ToList();
-        var filtered = ApplyClientSideDirectoryFilters(items, query, triage, status, courseId, studentType, yearLevel, clearance, currentEnrollment, scholarshipType, isIndigenous);
-        var meta = legacy.Data?.Meta ?? new PaginationMetaDto(page, perPage, filtered.Count, Math.Max(1, (int)Math.Ceiling(filtered.Count / (double)perPage)), false);
+        var items = rawStudents.Select(s => FromLegacyItem(s, triage == "trashed")).ToList();
+        // When the server already filtered by `q`, do not re-filter by query client-side (avoids dropping matches on LRN, middle name, phone, or course title).
+        var filtered = ApplyClientSideDirectoryFilters(
+            items,
+            appliedServerQuery ? null : query,
+            triage,
+            status,
+            courseId,
+            studentType,
+            yearLevel,
+            clearance,
+            currentEnrollment,
+            scholarshipType,
+            isIndigenous);
+        var meta = rawMeta ?? new PaginationMetaDto(page, perPage, filtered.Count, Math.Max(1, (int)Math.Ceiling(filtered.Count / (double)Math.Max(1, perPage))), false);
 
-        return ApiResult<StudentDirectoryWorkspaceDto>.Success(new StudentDirectoryWorkspaceDto(
+        var workspace = new StudentDirectoryWorkspaceDto(
             Data: filtered,
             Meta: meta,
             Stats: new StudentDirectoryStatsDto(
@@ -256,7 +431,19 @@ public sealed class StudentManagementService
                 TotalEnrolled: items.Count(x => string.Equals(x.StatusKey, "enrolled", StringComparison.OrdinalIgnoreCase)),
                 TotalApplicants: items.Count(x => string.Equals(x.StatusKey, "applicant", StringComparison.OrdinalIgnoreCase)),
                 TotalGraduated: items.Count(x => string.Equals(x.StatusKey, "graduated", StringComparison.OrdinalIgnoreCase))),
-            TriageCounts: ComputeTriageCounts(items)));
+            TriageCounts: ComputeTriageCounts(items));
+
+        StoreDirectoryCache(cacheKey, workspace);
+        return ApiResult<StudentDirectoryWorkspaceDto>.Success(workspace);
+    }
+
+    private static void StoreDirectoryCache(string key, StudentDirectoryWorkspaceDto data)
+    {
+        if (DirectoryCache.Count > 32)
+        {
+            DirectoryCache.Clear();
+        }
+        DirectoryCache[key] = (data, DateTimeOffset.UtcNow.Add(DirectoryTtl));
     }
 
     public async Task<ApiResult<List<StudentItemDto>>> GetStudentsAsync(
@@ -343,7 +530,7 @@ public sealed class StudentManagementService
     // Full Student Profile Detail & Core CRUD
     // ========================================================================
 
-    public async Task<ApiResult<StudentDetailDto>> GetStudentDetailAsync(string studentId, CancellationToken ct = default)
+    public async Task<ApiResult<StudentDetailDto>> GetStudentDetailAsync(string studentId, CancellationToken ct = default, bool bypassCache = false)
     {
         if (IsOfflinePreview)
         {
@@ -360,12 +547,43 @@ public sealed class StudentManagementService
             });
         }
 
-        var res = await SendGetAsync(
-            $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}",
-            StudentManagementJsonContext.Default.StudentDetailEnvelope,
-            ct);
+        var cacheKey = $"{ScopeKey}|detail|{studentId}";
+        if (!bypassCache && DetailCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            return ApiResult<StudentDetailDto>.Success(cached.Data);
+        }
 
-        if (res.StatusCode == HttpStatusCode.NotFound)
+        ApiResult<StudentDetailEnvelope> res;
+        var tryRich = !SupportsRichDetailByHost.TryGetValue(HostKey, out var supportsRich) || supportsRich;
+        if (tryRich)
+        {
+            res = await SendGetAsync(
+                $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}",
+                StudentManagementJsonContext.Default.StudentDetailEnvelope,
+                ct);
+
+            if (ct.IsCancellationRequested)
+            {
+                return ApiResult<StudentDetailDto>.Failure("Cancelled.");
+            }
+
+            if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed || !res.IsSuccess)
+            {
+                if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+                {
+                    SupportsRichDetailByHost[HostKey] = false;
+                }
+                res = await SendGetAsync(
+                    $"/api/v1/admin/records/students/{Uri.EscapeDataString(studentId)}",
+                    StudentManagementJsonContext.Default.StudentDetailEnvelope,
+                    ct);
+            }
+            else if (res.IsSuccess)
+            {
+                SupportsRichDetailByHost[HostKey] = true;
+            }
+        }
+        else
         {
             res = await SendGetAsync(
                 $"/api/v1/admin/records/students/{Uri.EscapeDataString(studentId)}",
@@ -375,14 +593,122 @@ public sealed class StudentManagementService
 
         if (res.IsSuccess && res.Data?.Data is not null)
         {
-            var d = res.Data.Data;
-            return ApiResult<StudentDetailDto>.Success(d with
+            var enriched = NormalizeStudentDetail(res.Data.Data);
+            if (DetailCache.Count > 48)
             {
-                ProfileCompletion = d.ProfileCompletion ?? ComputeProfileCompletion(d),
-            });
+                DetailCache.Clear();
+            }
+            DetailCache[cacheKey] = (enriched, DateTimeOffset.UtcNow.Add(DetailTtl));
+            return ApiResult<StudentDetailDto>.Success(enriched);
         }
 
         return ApiResult<StudentDetailDto>.Failure(res.ErrorMessage ?? "Could not load student profile.");
+    }
+
+    private static StudentDetailDto NormalizeStudentDetail(StudentDetailDto d)
+    {
+        var normalizedClasses = d.EnrolledClasses?
+            .Select(c => c with
+            {
+                Id = c.EffectiveId,
+                SubjectCode = c.SubjectCode ?? string.Empty,
+                SubjectTitle = c.SubjectTitle ?? string.Empty,
+                Section = c.Section ?? string.Empty,
+                FacultyName = c.FacultyName ?? "TBA",
+                Schedule = string.IsNullOrWhiteSpace(c.EffectiveSchedule)
+                    ? (!string.IsNullOrWhiteSpace(c.RoomName) ? c.RoomName : "Schedule TBA")
+                    : c.EffectiveSchedule,
+            })
+            .ToList();
+
+        var normalizedHolds = d.ActiveHolds?
+            .Select(h => h with
+            {
+                Id = h.Id ?? string.Empty,
+                Title = h.Title ?? "Active Hold",
+                Office = h.Office ?? "Registrar",
+                Severity = h.Severity ?? "blocking",
+            })
+            .ToList();
+
+        var normalizedPayments = d.RecentPayments?
+            .Select(p => p with
+            {
+                Id = p.Id ?? string.Empty,
+                ReceiptNumber = p.ReceiptNumber ?? string.Empty,
+                PaymentMethod = p.PaymentMethod ?? "Cash",
+                PaidAt = p.PaidAt ?? string.Empty,
+            })
+            .ToList();
+
+        var normalizedDocs = d.Documents?
+            .Select(doc => doc with
+            {
+                Id = doc.Id ?? string.Empty,
+                Label = doc.Label ?? "Document",
+                Status = doc.Status ?? "pending_review",
+            })
+            .ToList();
+
+        var safe = d with
+        {
+            Id = d.Id ?? string.Empty,
+            StudentId = d.StudentId ?? "—",
+            Lrn = d.Lrn ?? string.Empty,
+            FirstName = d.FirstName ?? string.Empty,
+            MiddleName = d.MiddleName ?? string.Empty,
+            LastName = d.LastName ?? string.Empty,
+            Suffix = d.Suffix ?? string.Empty,
+            FullName = !string.IsNullOrWhiteSpace(d.FullName)
+                ? d.FullName
+                : string.Join(" ", new[] { d.FirstName, d.LastName }.Where(x => !string.IsNullOrWhiteSpace(x))).Trim() is { Length: > 0 } composed
+                    ? composed
+                    : (d.StudentId ?? "Student"),
+            StudentType = string.IsNullOrWhiteSpace(d.StudentType) ? "college" : d.StudentType,
+            StudentTypeLabel = string.IsNullOrWhiteSpace(d.StudentTypeLabel) ? FormatTypeLabel(d.StudentType ?? "college") : d.StudentTypeLabel,
+            CourseId = d.CourseId ?? string.Empty,
+            Program = d.Program ?? string.Empty,
+            ProgramTitle = d.ProgramTitle ?? d.Program ?? string.Empty,
+            YearLevel = string.IsNullOrWhiteSpace(d.YearLevel) ? FormatYearLabel(d.AcademicYear) : d.YearLevel,
+            StatusKey = string.IsNullOrWhiteSpace(d.StatusKey) ? (d.Status ?? "enrolled").ToLowerInvariant().Replace(' ', '_') : d.StatusKey,
+            Status = string.IsNullOrWhiteSpace(d.Status) ? FormatStatusLabel(d.StatusKey ?? "enrolled") : d.Status,
+            ScholarshipType = d.ScholarshipType ?? string.Empty,
+            ScholarshipDetails = d.ScholarshipDetails ?? string.Empty,
+            Remarks = d.Remarks ?? string.Empty,
+            Email = d.Email ?? string.Empty,
+            Phone = d.Phone ?? string.Empty,
+            BirthDate = d.BirthDate ?? string.Empty,
+            BirthDateLabel = d.BirthDateLabel ?? d.BirthDate ?? string.Empty,
+            Gender = d.Gender ?? string.Empty,
+            CivilStatus = d.CivilStatus ?? string.Empty,
+            Nationality = d.Nationality ?? string.Empty,
+            Religion = d.Religion ?? string.Empty,
+            Address = d.Address ?? string.Empty,
+            EmergencyContactName = d.EmergencyContactName ?? string.Empty,
+            EmergencyContactPhone = d.EmergencyContactPhone ?? string.Empty,
+            EmergencyContactRelationship = d.EmergencyContactRelationship ?? string.Empty,
+            FatherName = d.FatherName ?? string.Empty,
+            FatherContact = d.FatherContact ?? string.Empty,
+            MotherName = d.MotherName ?? string.Empty,
+            MotherContact = d.MotherContact ?? string.Empty,
+            GuardianName = d.GuardianName ?? string.Empty,
+            GuardianRelationship = d.GuardianRelationship ?? string.Empty,
+            GuardianContact = d.GuardianContact ?? string.Empty,
+            SeniorHighSchool = d.SeniorHighSchool ?? string.Empty,
+            CollegeSchool = d.CollegeSchool ?? string.Empty,
+            ElementaryGraduateYear = !string.IsNullOrWhiteSpace(d.ElementaryGraduateYear) ? d.ElementaryGraduateYear : d.ElementaryYearGraduated,
+            JuniorHighGraduateYear = !string.IsNullOrWhiteSpace(d.JuniorHighGraduateYear) ? d.JuniorHighGraduateYear : d.JuniorHighYearGraduated,
+            SeniorHighGraduateYear = !string.IsNullOrWhiteSpace(d.SeniorHighGraduateYear) ? d.SeniorHighGraduateYear : d.SeniorHighYearGraduated,
+            ActiveHolds = normalizedHolds,
+            EnrolledClasses = normalizedClasses,
+            RecentPayments = normalizedPayments,
+            Documents = normalizedDocs,
+        };
+
+        return safe with
+        {
+            ProfileCompletion = safe.ProfileCompletion ?? ComputeProfileCompletion(safe),
+        };
     }
 
     public async Task<ApiResult<(string Message, string? CreatedId)>> CreateStudentWithIdAsync(CreateStudentRequest req, CancellationToken ct = default)
@@ -3163,11 +3489,13 @@ public sealed class StudentManagementService
                 _ => true,
             })
             .Where(s => string.IsNullOrWhiteSpace(query)
-                || s.FullName.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || s.StudentId.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || s.Lrn.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || s.Program.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || s.Email.Contains(query, StringComparison.OrdinalIgnoreCase))
+                || (s.FullName ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (s.StudentId ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (s.Lrn ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (s.Program ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (s.ProgramTitle ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (s.Email ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (s.Phone ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase))
             .ToList();
     }
 
@@ -3215,30 +3543,40 @@ public sealed class StudentManagementService
 
     private static StudentDirectoryItemDto FromLegacyItem(StudentItemDto s, bool isTrashed)
     {
-        var yearNum = 1;
-        if (s.YearLevel.Contains("12")) yearNum = 12;
-        else if (s.YearLevel.Contains("11")) yearNum = 11;
-        else if (s.YearLevel.Contains('5')) yearNum = 5;
-        else if (s.YearLevel.Contains('4')) yearNum = 4;
-        else if (s.YearLevel.Contains('3')) yearNum = 3;
-        else if (s.YearLevel.Contains('2')) yearNum = 2;
+        var yearLevelStr = s.YearLevel ?? string.Empty;
+        var yearNum = s.AcademicYear > 0 ? s.AcademicYear : 1;
+        if (s.AcademicYear <= 0)
+        {
+            if (yearLevelStr.Contains("12", StringComparison.OrdinalIgnoreCase)) yearNum = 12;
+            else if (yearLevelStr.Contains("11", StringComparison.OrdinalIgnoreCase)) yearNum = 11;
+            else if (yearLevelStr.Contains('5')) yearNum = 5;
+            else if (yearLevelStr.Contains('4')) yearNum = 4;
+            else if (yearLevelStr.Contains('3')) yearNum = 3;
+            else if (yearLevelStr.Contains('2')) yearNum = 2;
+        }
+
+        var rawType = !string.IsNullOrWhiteSpace(s.StudentType)
+            ? s.StudentType.ToLowerInvariant()
+            : (yearNum >= 11 ? "shs" : "college");
+        var statusStr = string.IsNullOrWhiteSpace(s.Status) ? "Active" : s.Status;
+        var statusKey = statusStr.ToLowerInvariant().Replace(' ', '_');
 
         return new StudentDirectoryItemDto(
-            Id: s.Id,
-            StudentId: s.StudentId,
-            Lrn: string.Empty,
-            FullName: s.FullName,
-            Email: s.Email,
-            Phone: s.Phone,
-            StudentType: yearNum >= 11 ? "shs" : "college",
-            StudentTypeLabel: yearNum >= 11 ? "Senior High School" : "College Student",
+            Id: s.Id ?? string.Empty,
+            StudentId: string.IsNullOrWhiteSpace(s.StudentId) ? "—" : s.StudentId,
+            Lrn: s.Lrn ?? string.Empty,
+            FullName: string.IsNullOrWhiteSpace(s.FullName) ? (s.StudentId ?? "Student") : s.FullName,
+            Email: s.Email ?? string.Empty,
+            Phone: s.Phone ?? string.Empty,
+            StudentType: rawType,
+            StudentTypeLabel: FormatTypeLabel(rawType),
             AcademicYear: yearNum,
-            YearLevel: s.YearLevel,
-            CourseId: string.Empty,
-            Program: s.Program,
-            ProgramTitle: s.ProgramTitle,
-            StatusKey: s.Status.ToLowerInvariant().Replace(' ', '_'),
-            Status: s.Status,
+            YearLevel: string.IsNullOrWhiteSpace(yearLevelStr) ? FormatYearLabel(yearNum) : yearLevelStr,
+            CourseId: s.CourseId ?? string.Empty,
+            Program: s.Program ?? string.Empty,
+            ProgramTitle: s.ProgramTitle ?? s.Program ?? string.Empty,
+            StatusKey: statusKey,
+            Status: statusStr,
             OverallTuition: s.OverallTuition,
             Balance: s.Balance,
             IsCleared: s.IsCleared,
@@ -3250,7 +3588,7 @@ public sealed class StudentManagementService
             DocsRejectedCount: 0,
             HasPortalAccount: !string.IsNullOrWhiteSpace(s.Email),
             ProfileCompletionPercent: string.IsNullOrWhiteSpace(s.Phone) ? 65 : 90,
-            IsCurrentTermEnrolled: string.Equals(s.Status, "Enrolled", StringComparison.OrdinalIgnoreCase),
+            IsCurrentTermEnrolled: string.Equals(statusStr, "Enrolled", StringComparison.OrdinalIgnoreCase),
             ScholarshipType: string.Empty,
             IsIndigenousPerson: false,
             EmploymentStatus: string.Empty,
@@ -3746,6 +4084,10 @@ public sealed class StudentManagementService
             var data = await JsonSerializer.DeserializeAsync(stream, typeInfo, ct);
             return data is not null ? ApiResult<T>.Success(data, response.StatusCode) : ApiResult<T>.Failure("Empty response.");
         }
+        catch (OperationCanceledException)
+        {
+            return ApiResult<T>.Failure("Cancelled.");
+        }
         catch (Exception ex)
         {
             return ApiResult<T>.Failure(ex.Message);
@@ -3770,6 +4112,10 @@ public sealed class StudentManagementService
             request.Content = new StringContent(JsonSerializer.Serialize(payload, typeInfo), Encoding.UTF8, "application/json");
             using var response = await _httpClient.SendAsync(request, ct);
             var message = await ReadMessageAsync(response, ct);
+            if (response.IsSuccessStatusCode)
+            {
+                InvalidateCaches();
+            }
             return response.IsSuccessStatusCode
                 ? ApiResult<string>.Success(message, response.StatusCode)
                 : ApiResult<string>.Failure(message, status: response.StatusCode);

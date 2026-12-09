@@ -45,22 +45,28 @@ public partial class App : Application
 
         services.AddHttpClient<KoAkademyApiClient>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
-            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<AdminWorkspaceService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
-            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<StudentManagementService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
-            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<EnrollmentManagementService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
-            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<DesktopDocumentService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
-            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<ProfileAccountService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
-            .AddHttpMessageHandler<SecureApiDelegatingHandler>();
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddSingleton<DocumentOcrService>();
         services.AddHttpClient("GitHubUpdates");
         services.AddHttpClient("ServerBranding");

@@ -74,6 +74,9 @@ public sealed partial class StudentsPage : Page
     private StudentDetailDto? _selectedDetail;
     private string? _selectedStudentId;
     private CancellationTokenSource? _searchDebounceCts;
+    private CancellationTokenSource? _directoryFetchCts;
+    private CancellationTokenSource? _detailFetchCts;
+    private readonly Dictionary<string, (Border Wrapper, Border AccentBar)> _rosterRowVisuals = new(StringComparer.OrdinalIgnoreCase);
 
     public StudentsPage()
     {
@@ -108,7 +111,8 @@ public sealed partial class StudentsPage : Page
     private async void AccelRefresh_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         args.Handled = true;
-        await LoadStudentsAsync(_selectedStudentId);
+        _studentService.InvalidateCaches();
+        await LoadStudentsAsync(_selectedStudentId, bypassCache: true);
     }
 
     private async void StudentsPage_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
@@ -282,13 +286,44 @@ public sealed partial class StudentsPage : Page
         ApplyActiveInspectorTab();
         ApplyActiveMasterTab();
 
-        await LoadOptionsAsync();
-        await LoadStudentsAsync();
+        // Instant 0ms paint from in-memory TTL cache if available, then run Options + Directory refresh in parallel!
+        var hadWarmCache = _studentService.TryGetCachedDirectoryWorkspace(
+            out var warmWorkspace,
+            query: _viewMode == "split" ? MasterSearchBox.Text : SearchBox.Text,
+            triage: _activeTriage,
+            status: _selectedStatus,
+            courseId: _selectedCourseId,
+            studentType: _selectedType,
+            yearLevel: _selectedYear,
+            clearance: _selectedClearance,
+            currentEnrollment: _selectedTermEnroll,
+            scholarshipType: _selectedScholarship,
+            isIndigenous: _selectedIndigenous,
+            sort: _sortField,
+            direction: _sortDir,
+            page: _currentPage,
+            perPage: _perPage);
+
+        if (hadWarmCache && warmWorkspace is not null)
+        {
+            ApplyDirectoryWorkspaceData(warmWorkspace);
+            if (_viewMode == "split" && _students.Count > 0)
+            {
+                var match = _students.FirstOrDefault(s => s.Id == _selectedStudentId) ?? _students[0];
+                _ = SelectMasterStudentAsync(match);
+            }
+        }
+
+        await Task.WhenAll(
+            LoadOptionsAsync(),
+            LoadStudentsAsync(isSoftRefresh: hadWarmCache));
     }
 
     private void StudentsPage_Unloaded(object sender, RoutedEventArgs e)
     {
         _searchDebounceCts?.Cancel();
+        _directoryFetchCts?.Cancel();
+        _detailFetchCts?.Cancel();
         _session.ContextChanged -= Session_ContextChanged;
     }
 
@@ -299,8 +334,8 @@ public sealed partial class StudentsPage : Page
             SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
             InspectorSplitView.IsPaneOpen = false;
             _currentPage = 1;
-            await LoadOptionsAsync();
-            await LoadStudentsAsync();
+            _studentService.InvalidateCaches(includeOptions: true);
+            await Task.WhenAll(LoadOptionsAsync(), LoadStudentsAsync(bypassCache: true));
         });
     }
 
@@ -845,8 +880,18 @@ public sealed partial class StudentsPage : Page
     // Data Loading & Rendering (Table View + Card Grid View + Pagination)
     // ========================================================================
 
-    private async Task LoadStudentsAsync(string? refreshDrawerId = null, bool isSoftRefresh = false, CancellationToken ct = default)
+    private async Task LoadStudentsAsync(
+        string? refreshDrawerId = null,
+        bool isSoftRefresh = false,
+        CancellationToken ct = default,
+        bool bypassCache = false,
+        bool isSearchTyping = false)
     {
+        // Cancel any previous overlapping directory fetch so stale responses never race or overwrite newer results
+        _directoryFetchCts?.Cancel();
+        _directoryFetchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var linkedCt = _directoryFetchCts.Token;
+
         if (isSoftRefresh)
         {
             SearchProgressBar.Visibility = Visibility.Visible;
@@ -880,9 +925,10 @@ public sealed partial class StudentsPage : Page
             direction: _sortDir,
             page: _currentPage,
             perPage: _perPage,
-            ct: ct);
+            ct: linkedCt,
+            bypassCache: bypassCache);
 
-        if (ct.IsCancellationRequested)
+        if (linkedCt.IsCancellationRequested)
         {
             return;
         }
@@ -896,25 +942,23 @@ public sealed partial class StudentsPage : Page
 
         if (result.IsSuccess && result.Data is not null)
         {
-            _students = result.Data.Data ?? [];
-            _stats = result.Data.Stats ?? _stats;
-            _triageCounts = result.Data.TriageCounts ?? _triageCounts;
-            _totalCount = result.Data.Meta?.Total ?? _students.Count;
-            _lastPage = Math.Max(1, result.Data.Meta?.LastPage ?? 1);
-            _currentPage = Math.Clamp(result.Data.Meta?.CurrentPage ?? _currentPage, 1, _lastPage);
+            ApplyDirectoryWorkspaceData(result.Data);
         }
         else
         {
             _students = [];
             _totalCount = 0;
             _lastPage = 1;
+            BuildTriageRail();
+            BuildMasterTriageChips();
+            UpdatePaginationFooter();
+            UpdateActiveFilterIndicators();
+            RenderStudents();
+            PageActionInfoBar.Severity = InfoBarSeverity.Error;
+            PageActionInfoBar.Message = result.ErrorMessage ?? "Could not fetch student records from the server.";
+            PageActionInfoBar.IsOpen = true;
         }
 
-        BuildTriageRail();
-        BuildMasterTriageChips();
-        UpdatePaginationFooter();
-        UpdateActiveFilterIndicators();
-        RenderStudents();
         StudentsListView.Opacity = 1.0;
         MasterRosterListView.Opacity = 1.0;
 
@@ -931,7 +975,7 @@ public sealed partial class StudentsPage : Page
             {
                 var targetId = !string.IsNullOrWhiteSpace(refreshDrawerId) ? refreshDrawerId : _selectedStudentId;
                 var match = _students.FirstOrDefault(s => s.Id == targetId) ?? _students[0];
-                await SelectMasterStudentAsync(match);
+                await SelectMasterStudentAsync(match, deferDetailFetch: isSearchTyping, bypassDetailCache: bypassCache);
             }
         }
         else if (!string.IsNullOrWhiteSpace(refreshDrawerId) && InspectorSplitView.IsPaneOpen)
@@ -939,13 +983,29 @@ public sealed partial class StudentsPage : Page
             var match = _students.FirstOrDefault(s => s.Id == refreshDrawerId);
             if (match is not null)
             {
-                await LoadSelectedStudentDetailAsync(match);
+                await LoadSelectedStudentDetailAsync(match, bypassCache: bypassCache);
             }
             else
             {
                 InspectorSplitView.IsPaneOpen = false;
             }
         }
+    }
+
+    private void ApplyDirectoryWorkspaceData(StudentDirectoryWorkspaceDto data)
+    {
+        _students = data.Data ?? [];
+        _stats = data.Stats ?? _stats;
+        _triageCounts = data.TriageCounts ?? _triageCounts;
+        _totalCount = data.Meta?.Total ?? _students.Count;
+        _lastPage = Math.Max(1, data.Meta?.LastPage ?? 1);
+        _currentPage = Math.Clamp(data.Meta?.CurrentPage ?? _currentPage, 1, _lastPage);
+
+        BuildTriageRail();
+        BuildMasterTriageChips();
+        UpdatePaginationFooter();
+        UpdateActiveFilterIndicators();
+        RenderStudents();
     }
 
     private void UpdatePaginationFooter()
@@ -1045,6 +1105,7 @@ public sealed partial class StudentsPage : Page
     {
         _suppressMasterRosterSelection = true;
         MasterRosterListView.Items.Clear();
+        _rosterRowVisuals.Clear();
 
         if (_students.Count == 0)
         {
@@ -1078,6 +1139,23 @@ public sealed partial class StudentsPage : Page
         _suppressMasterRosterSelection = false;
     }
 
+    private void UpdateMasterRosterSelectionVisuals(string? previousId, string? nextId)
+    {
+        var transparent = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        if (!string.IsNullOrWhiteSpace(previousId) && _rosterRowVisuals.TryGetValue(previousId, out var prev))
+        {
+            prev.Wrapper.Background = transparent;
+            prev.Wrapper.BorderBrush = transparent;
+            prev.AccentBar.Background = transparent;
+        }
+        if (!string.IsNullOrWhiteSpace(nextId) && _rosterRowVisuals.TryGetValue(nextId, out var next))
+        {
+            next.Wrapper.Background = BrushOf("KoSurfaceCardBrush");
+            next.Wrapper.BorderBrush = BrushOf("KoHairlineBorderBrush");
+            next.AccentBar.Background = BrushOf("KoBrandAccentBrush");
+        }
+    }
+
     private Border BuildMasterRosterRow(StudentDirectoryItemDto student, string query, FontFamily monoFont, bool isSelected)
     {
         var wrapper = new Border
@@ -1090,6 +1168,7 @@ public sealed partial class StudentsPage : Page
             Tag = student,
             ContextFlyout = BuildStudentContextMenu(student),
         };
+        wrapper.DoubleTapped += (_, _) => NavigateToStudentDetail(student.Id);
 
         var grid = new Grid { ColumnSpacing = 9 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
@@ -1176,6 +1255,7 @@ public sealed partial class StudentsPage : Page
         grid.Children.Add(rightBadge);
 
         wrapper.Child = grid;
+        _rosterRowVisuals[student.Id] = (wrapper, accentBar);
         return wrapper;
     }
 
@@ -1502,7 +1582,21 @@ public sealed partial class StudentsPage : Page
     {
         var captured = student;
         var flyout = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
+        var populated = false;
 
+        // Build menu items lazily on first right-click / open so rendering 40+ rows never allocates hundreds of unused MenuFlyoutItems.
+        flyout.Opening += (_, _) =>
+        {
+            if (populated) return;
+            populated = true;
+            PopulateStudentContextMenu(flyout, captured);
+        };
+
+        return flyout;
+    }
+
+    private void PopulateStudentContextMenu(MenuFlyout flyout, StudentDirectoryItemDto captured)
+    {
         var openProfile = new MenuFlyoutItem { Text = "Open Full Profile", Icon = new FontIcon { Glyph = "\uE8A7" } };
         openProfile.Click += (_, _) => NavigateToStudentDetail(captured.Id);
 
@@ -1551,7 +1645,7 @@ public sealed partial class StudentsPage : Page
                 var nextCleared = !captured.IsCleared;
                 var res = await _studentService.ManageClearanceAsync(captured.Id, nextCleared, nextCleared ? "Cleared via Desktop" : "Marked pending via Desktop");
                 ShowPageActionResult(res);
-                if (res.IsSuccess) await LoadStudentsAsync(captured.Id, isSoftRefresh: true);
+                if (res.IsSuccess) await LoadStudentsAsync(captured.Id, isSoftRefresh: true, bypassCache: true);
             };
             flyout.Items.Add(clearanceItem);
 
@@ -1585,7 +1679,7 @@ public sealed partial class StudentsPage : Page
             {
                 var res = await _studentService.RestoreStudentAsync(captured.Id);
                 ShowPageActionResult(res);
-                if (res.IsSuccess) await LoadStudentsAsync();
+                if (res.IsSuccess) await LoadStudentsAsync(bypassCache: true);
             };
             flyout.Items.Add(restoreItem);
         }
@@ -1599,8 +1693,6 @@ public sealed partial class StudentsPage : Page
         var forceDelItem = new MenuFlyoutItem { Text = "Force Delete Permanently...", Icon = new FontIcon { Glyph = "\uE945" } };
         forceDelItem.Click += async (_, _) => await ConfirmAndForceDeleteStudentAsync(captured.Id, captured.FullName);
         flyout.Items.Add(forceDelItem);
-
-        return flyout;
     }
 
     private Button BuildRowActionsButton(StudentDirectoryItemDto student)
@@ -1790,7 +1882,7 @@ public sealed partial class StudentsPage : Page
         TabPortalPanel.Visibility = _activeInspectorTab == "portal" ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private async Task LoadSelectedStudentDetailAsync(StudentDirectoryItemDto summary)
+    private async Task LoadSelectedStudentDetailAsync(StudentDirectoryItemDto summary, bool bypassCache = false, bool deferMs = false)
     {
         DetailAvatar.DisplayName = summary.FullName;
         DetailNameText.Text = summary.FullName;
@@ -1803,8 +1895,33 @@ public sealed partial class StudentsPage : Page
         DrawerDocStudioButton.IsEnabled = !isTrashed;
         DrawerEnrollStudentButton.IsEnabled = !isTrashed;
 
-        var res = await _studentService.GetStudentDetailAsync(summary.Id);
-        if (_selectedStudentId != summary.Id)
+        _detailFetchCts?.Cancel();
+        _detailFetchCts = new CancellationTokenSource();
+        var ct = _detailFetchCts.Token;
+
+        // Instant 0ms render when this student's detail is already in our 60s memory cache!
+        if (!bypassCache && _studentService.TryGetCachedStudentDetail(summary.Id, out var cachedDetail) && cachedDetail is not null)
+        {
+            _selectedDetail = cachedDetail;
+            RenderDetailInspector(cachedDetail);
+            RenderMasterDossier(cachedDetail);
+            return;
+        }
+
+        if (deferMs)
+        {
+            try
+            {
+                await Task.Delay(160, ct);
+            }
+            catch (TaskCanceledException)
+            {
+                return;
+            }
+        }
+
+        var res = await _studentService.GetStudentDetailAsync(summary.Id, ct: ct, bypassCache: bypassCache);
+        if (ct.IsCancellationRequested || _selectedStudentId != summary.Id)
         {
             return;
         }
@@ -1837,9 +1954,10 @@ public sealed partial class StudentsPage : Page
         await LoadSelectedStudentDetailAsync(summary);
     }
 
-    private async Task SelectMasterStudentAsync(StudentDirectoryItemDto summary, string? tab = null)
+    private async Task SelectMasterStudentAsync(StudentDirectoryItemDto summary, string? tab = null, bool deferDetailFetch = false, bool bypassDetailCache = false)
     {
-        var changed = !string.Equals(_selectedStudentId, summary.Id, StringComparison.OrdinalIgnoreCase);
+        var previousId = _selectedStudentId;
+        var changed = !string.Equals(previousId, summary.Id, StringComparison.OrdinalIgnoreCase);
         _selectedStudentId = summary.Id;
         if (!string.IsNullOrWhiteSpace(tab))
         {
@@ -1852,12 +1970,19 @@ public sealed partial class StudentsPage : Page
 
         if (changed)
         {
-            RenderMasterRoster();
+            UpdateMasterRosterSelectionVisuals(previousId, summary.Id);
+            var idx = _students.FindIndex(s => string.Equals(s.Id, summary.Id, StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0 && MasterRosterListView.SelectedIndex != idx)
+            {
+                _suppressMasterRosterSelection = true;
+                MasterRosterListView.SelectedIndex = idx;
+                _suppressMasterRosterSelection = false;
+            }
         }
         BuildMasterTabStrip();
         ApplyActiveMasterTab();
         RenderMasterSummaryOnly(summary);
-        await LoadSelectedStudentDetailAsync(summary);
+        await LoadSelectedStudentDetailAsync(summary, bypassCache: bypassDetailCache, deferMs: deferDetailFetch);
     }
 
     private async Task StepMasterRosterAsync(int delta)
@@ -4004,16 +4129,20 @@ public sealed partial class StudentsPage : Page
 
         try
         {
-            await Task.Delay(200, ct);
+            await Task.Delay(250, ct);
             _currentPage = 1;
-            await LoadStudentsAsync(isSoftRefresh: true, ct: ct);
+            await LoadStudentsAsync(isSoftRefresh: true, ct: ct, isSearchTyping: true);
         }
         catch (TaskCanceledException)
         {
         }
     }
 
-    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await LoadStudentsAsync(_selectedStudentId);
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        _studentService.InvalidateCaches();
+        await LoadStudentsAsync(_selectedStudentId, bypassCache: true);
+    }
 
     // ========================================================================
     // Shared Utility Helpers

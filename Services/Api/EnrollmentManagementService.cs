@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -16,6 +17,16 @@ public sealed class EnrollmentManagementService
     private readonly HttpClient _http;
     private readonly AppSessionContext _session;
     private readonly LocalResilienceStore _cacheStore;
+
+    // Shared across Transient HttpClient lifetimes so endpoint discovery & TTL caches persist across page switches.
+    private static readonly ConcurrentDictionary<string, bool> SupportsRichWorkspaceByHost = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, bool> SupportsRichDetailByHost = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, bool> SupportsOptionsByHost = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (EnrollmentWorkspaceEnvelope Data, DateTimeOffset ExpiresAt)> WorkspaceCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (EnrollmentOptionsDto Data, DateTimeOffset ExpiresAt)> OptionsCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly TimeSpan OptionsTtl = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan WorkspaceTtl = TimeSpan.FromSeconds(25);
 
     private static List<EnrollmentListItemDto>? _previewStore;
     private static EnrollmentPeriodDto _previewPeriod = new(
@@ -57,6 +68,50 @@ public sealed class EnrollmentManagementService
         || string.IsNullOrWhiteSpace(_session.AccessToken);
 
     private string BaseUrl => _session.ActiveServer!.BaseUrl.TrimEnd('/');
+    private string ScopeKey => $"{BaseUrl}|{SchoolScopeSuffix}";
+
+    public void InvalidateCaches(bool includeOptions = false)
+    {
+        if (IsOfflinePreview) return;
+        var prefix = $"{ScopeKey}|";
+        foreach (var k in WorkspaceCache.Keys)
+        {
+            if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) WorkspaceCache.TryRemove(k, out _);
+        }
+        if (includeOptions)
+        {
+            OptionsCache.TryRemove(ScopeKey, out _);
+        }
+    }
+
+    public bool TryGetCachedWorkspace(
+        out EnrollmentWorkspaceEnvelope? workspace,
+        string? query = null,
+        string? status = null,
+        string? courseId = null,
+        string? payment = null,
+        int page = 1,
+        int perPage = 40)
+    {
+        workspace = null;
+        if (IsOfflinePreview) return false;
+        var key = BuildWorkspaceCacheKey(query, status, courseId, payment, page, perPage);
+        if (WorkspaceCache.TryGetValue(key, out var entry) && entry.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            workspace = entry.Data;
+            return true;
+        }
+        return false;
+    }
+
+    private string BuildWorkspaceCacheKey(string? query, string? status, string? courseId, string? payment, int page, int perPage) =>
+        $"{ScopeKey}|ws|{(query ?? string.Empty).Trim().ToLowerInvariant()}|{status ?? "all"}|{courseId ?? "all"}|{payment ?? "all"}|{Math.Max(1, page)}|{Math.Clamp(perPage, 10, 100)}";
+
+    private static void StoreWorkspaceCache(string key, EnrollmentWorkspaceEnvelope data)
+    {
+        if (WorkspaceCache.Count > 32) WorkspaceCache.Clear();
+        WorkspaceCache[key] = (data, DateTimeOffset.UtcNow.Add(WorkspaceTtl));
+    }
 
     // --- Workspace & Options ---
 
@@ -67,7 +122,8 @@ public sealed class EnrollmentManagementService
         string? payment = null,
         int page = 1,
         int perPage = 40,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool bypassCache = false)
     {
         if (IsOfflinePreview)
         {
@@ -76,14 +132,11 @@ public sealed class EnrollmentManagementService
 
         var safePage = Math.Max(1, page);
         var safePerPage = Math.Clamp(perPage, 10, 100);
-        var parts = new List<string> { $"page={safePage}", $"per_page={safePerPage}" };
-        if (!string.IsNullOrWhiteSpace(query)) parts.Add($"q={Uri.EscapeDataString(query.Trim())}");
-        if (!string.IsNullOrWhiteSpace(status) && status != "all") parts.Add($"status={Uri.EscapeDataString(status)}");
-        if (!string.IsNullOrWhiteSpace(courseId) && courseId != "all") parts.Add($"course_id={Uri.EscapeDataString(courseId)}");
-        if (!string.IsNullOrWhiteSpace(payment) && payment != "all") parts.Add($"payment={Uri.EscapeDataString(payment)}");
-
-        var url = $"{BaseUrl}/api/v1/admin/enrollments?{string.Join("&", parts)}";
-        var res = await SendAsync(HttpMethod.Get, url, EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope, null, null, ct);
+        var cacheKey = BuildWorkspaceCacheKey(query, status, courseId, payment, safePage, safePerPage);
+        if (!bypassCache && WorkspaceCache.TryGetValue(cacheKey, out var cachedWs) && cachedWs.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            return ApiResult<EnrollmentWorkspaceEnvelope>.Success(cachedWs.Data);
+        }
 
         var isDefaultPage = safePage == 1
             && string.IsNullOrWhiteSpace(query)
@@ -91,16 +144,89 @@ public sealed class EnrollmentManagementService
             && (string.IsNullOrWhiteSpace(courseId) || courseId == "all")
             && (string.IsNullOrWhiteSpace(payment) || payment == "all");
 
-        if (res.IsSuccess && res.Data is not null)
+        var tryRich = !SupportsRichWorkspaceByHost.TryGetValue(BaseUrl, out var supportsRich) || supportsRich;
+        ApiResult<EnrollmentWorkspaceEnvelope>? res = null;
+
+        if (tryRich)
         {
-            if (isDefaultPage)
+            var parts = new List<string> { $"page={safePage}", $"per_page={safePerPage}" };
+            if (!string.IsNullOrWhiteSpace(query)) parts.Add($"q={Uri.EscapeDataString(query.Trim())}");
+            if (!string.IsNullOrWhiteSpace(status) && status != "all") parts.Add($"status={Uri.EscapeDataString(status)}");
+            if (!string.IsNullOrWhiteSpace(courseId) && courseId != "all") parts.Add($"course_id={Uri.EscapeDataString(courseId)}");
+            if (!string.IsNullOrWhiteSpace(payment) && payment != "all") parts.Add($"payment={Uri.EscapeDataString(payment)}");
+
+            var url = $"{BaseUrl}/api/v1/admin/enrollments?{string.Join("&", parts)}";
+            res = await SendAsync(HttpMethod.Get, url, EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope, null, null, ct);
+
+            if (ct.IsCancellationRequested)
             {
-                _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", res.Data, EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope);
+                return ApiResult<EnrollmentWorkspaceEnvelope>.Failure("Cancelled.");
             }
-            return res;
+
+            if (res.IsSuccess && res.Data is not null)
+            {
+                SupportsRichWorkspaceByHost[BaseUrl] = true;
+                StoreWorkspaceCache(cacheKey, res.Data);
+                if (isDefaultPage)
+                {
+                    _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", res.Data, EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope);
+                }
+                return res;
+            }
+
+            if (res.StatusCode == HttpStatusCode.NotFound)
+            {
+                SupportsRichWorkspaceByHost[BaseUrl] = false;
+            }
         }
 
-        if (isDefaultPage && res.StatusCode is null)
+        if (!tryRich || res?.StatusCode == HttpStatusCode.NotFound)
+        {
+            var legacyParts = new List<string> { $"page={safePage}", $"per_page={safePerPage}" };
+            if (!string.IsNullOrWhiteSpace(query)) legacyParts.Add($"q={Uri.EscapeDataString(query.Trim())}");
+            if (!string.IsNullOrWhiteSpace(status) && status != "all") legacyParts.Add($"status={Uri.EscapeDataString(status)}");
+            var legacyUrl = $"{BaseUrl}/api/v1/admin/records/enrollments?{string.Join("&", legacyParts)}";
+            var legacyRes = await SendAsync(HttpMethod.Get, legacyUrl, EnrollmentManagementJsonContext.Default.ListEnvelopeEnrollmentItemDto, null, null, ct);
+            if (ct.IsCancellationRequested)
+            {
+                return ApiResult<EnrollmentWorkspaceEnvelope>.Failure("Cancelled.");
+            }
+            if (legacyRes.IsSuccess)
+            {
+                var mapped = (legacyRes.Data?.Data ?? []).Select(e => new EnrollmentListItemDto(
+                    Id: e.Id ?? string.Empty, StudentRecordId: e.Id ?? string.Empty, StudentName: e.StudentName ?? "Student", StudentId: e.StudentId ?? "—", Email: string.Empty,
+                    Program: e.Program ?? string.Empty, ProgramTitle: e.Program ?? string.Empty, CourseId: string.Empty, SchoolYear: e.SchoolYear ?? string.Empty,
+                    Semester: e.Semester, YearLevel: e.YearLevel, Status: e.Status ?? "Pending", TerminalOutcome: string.Empty,
+                    IsCancelled: false, IsTrashed: false, IsCompleted: (e.Status ?? string.Empty).Contains("enroll", StringComparison.OrdinalIgnoreCase),
+                    OverallTuition: 0, TotalPaid: 0, Balance: 0, Downpayment: 0, SubjectsCount: 0, ActiveHoldsCount: 0,
+                    NextStageStatus: string.Empty, NextStageLabel: string.Empty, Remarks: string.Empty, CreatedAt: e.CreatedAt ?? string.Empty)).ToList();
+
+                var envelope = BuildEnvelopeFromItems(mapped, mapped, safePage, safePerPage);
+                StoreWorkspaceCache(cacheKey, envelope);
+                if (isDefaultPage)
+                {
+                    _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", envelope, EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope);
+                }
+                return ApiResult<EnrollmentWorkspaceEnvelope>.Success(envelope);
+            }
+
+            if (isDefaultPage && legacyRes.StatusCode is null)
+            {
+                var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope, ct);
+                if (cached is not null)
+                {
+                    _session.ConnectionState = ConnectionState.Offline;
+                    _session.StatusMessage = cachedAt.HasValue
+                        ? $"Showing offline cache from {cachedAt.Value.LocalDateTime:h:mm tt} — server unreachable."
+                        : "Showing offline cached enrollments — server unreachable.";
+                    return ApiResult<EnrollmentWorkspaceEnvelope>.Success(cached);
+                }
+            }
+
+            return ApiResult<EnrollmentWorkspaceEnvelope>.Failure(legacyRes.ErrorMessage ?? "Could not load enrollments.", status: legacyRes.StatusCode);
+        }
+
+        if (isDefaultPage && res?.StatusCode is null)
         {
             var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope, ct);
             if (cached is not null)
@@ -113,28 +239,7 @@ public sealed class EnrollmentManagementService
             }
         }
 
-        if (res.StatusCode == HttpStatusCode.NotFound)
-        {
-            var legacyParts = new List<string> { $"page={safePage}", $"per_page={safePerPage}" };
-            if (!string.IsNullOrWhiteSpace(query)) legacyParts.Add($"q={Uri.EscapeDataString(query.Trim())}");
-            if (!string.IsNullOrWhiteSpace(status) && status != "all") legacyParts.Add($"status={Uri.EscapeDataString(status)}");
-            var legacyUrl = $"{BaseUrl}/api/v1/admin/records/enrollments?{string.Join("&", legacyParts)}";
-            var legacyRes = await SendAsync(HttpMethod.Get, legacyUrl, EnrollmentManagementJsonContext.Default.ListEnvelopeEnrollmentItemDto, null, null, ct);
-            if (legacyRes.IsSuccess)
-            {
-                var mapped = (legacyRes.Data?.Data ?? []).Select(e => new EnrollmentListItemDto(
-                    Id: e.Id, StudentRecordId: e.Id, StudentName: e.StudentName, StudentId: e.StudentId, Email: string.Empty,
-                    Program: e.Program, ProgramTitle: e.Program, CourseId: string.Empty, SchoolYear: e.SchoolYear,
-                    Semester: e.Semester, YearLevel: e.YearLevel, Status: e.Status, TerminalOutcome: string.Empty,
-                    IsCancelled: false, IsTrashed: false, IsCompleted: e.Status.Contains("enroll", StringComparison.OrdinalIgnoreCase),
-                    OverallTuition: 0, TotalPaid: 0, Balance: 0, Downpayment: 0, SubjectsCount: 0, ActiveHoldsCount: 0,
-                    NextStageStatus: string.Empty, NextStageLabel: string.Empty, Remarks: string.Empty, CreatedAt: e.CreatedAt)).ToList();
-
-                return ApiResult<EnrollmentWorkspaceEnvelope>.Success(BuildEnvelopeFromItems(mapped, mapped, safePage, safePerPage));
-            }
-        }
-
-        return res;
+        return res ?? ApiResult<EnrollmentWorkspaceEnvelope>.Failure("Could not load enrollments.");
     }
 
     public async Task<ApiResult<List<EnrollmentStudentOptionDto>>> SearchIntakeStudentsAsync(string query, CancellationToken ct = default)
@@ -171,7 +276,7 @@ public sealed class EnrollmentManagementService
             : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not queue PDF regeneration.", status: res.StatusCode);
     }
 
-    public async Task<ApiResult<EnrollmentOptionsDto>> GetOptionsAsync(CancellationToken ct = default)
+    public async Task<ApiResult<EnrollmentOptionsDto>> GetOptionsAsync(CancellationToken ct = default, bool bypassCache = false)
     {
         if (IsOfflinePreview)
         {
@@ -221,12 +326,52 @@ public sealed class EnrollmentManagementService
                 EnrollmentPeriod: _previewPeriod));
         }
 
+        if (!bypassCache && OptionsCache.TryGetValue(ScopeKey, out var cachedOpts) && cachedOpts.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            return ApiResult<EnrollmentOptionsDto>.Success(cachedOpts.Data);
+        }
+
+        if (SupportsOptionsByHost.TryGetValue(BaseUrl, out var optsSupported) && !optsSupported)
+        {
+            var fallback = new EnrollmentOptionsDto(
+                SchoolYear: _session.Context?.SchoolYearString ?? "2025 - 2026",
+                Semester: _session.Context?.Semester ?? 1,
+                Courses: [],
+                Students: [],
+                PipelineSteps: DefaultPreviewSteps(),
+                PaymentMethods: [],
+                Discounts: [],
+                HoldOffices: [],
+                EnrollmentPeriod: null);
+            OptionsCache[ScopeKey] = (fallback, DateTimeOffset.UtcNow.Add(OptionsTtl));
+            return ApiResult<EnrollmentOptionsDto>.Success(fallback);
+        }
+
         var url = $"{BaseUrl}/api/v1/admin/enrollments/options";
         var res = await SendAsync(HttpMethod.Get, url, EnrollmentManagementJsonContext.Default.EnrollmentOptionsEnvelope, null, null, ct);
         if (res.IsSuccess && res.Data?.Data is not null)
         {
+            SupportsOptionsByHost[BaseUrl] = true;
+            OptionsCache[ScopeKey] = (res.Data.Data, DateTimeOffset.UtcNow.Add(OptionsTtl));
             _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"enrollments_options_{SchoolScopeSuffix}", res.Data.Data, EnrollmentManagementJsonContext.Default.EnrollmentOptionsDto);
             return ApiResult<EnrollmentOptionsDto>.Success(res.Data.Data);
+        }
+
+        if (res.StatusCode == HttpStatusCode.NotFound)
+        {
+            SupportsOptionsByHost[BaseUrl] = false;
+            var fallback = new EnrollmentOptionsDto(
+                SchoolYear: _session.Context?.SchoolYearString ?? "2025 - 2026",
+                Semester: _session.Context?.Semester ?? 1,
+                Courses: [],
+                Students: [],
+                PipelineSteps: DefaultPreviewSteps(),
+                PaymentMethods: [],
+                Discounts: [],
+                HoldOffices: [],
+                EnrollmentPeriod: null);
+            OptionsCache[ScopeKey] = (fallback, DateTimeOffset.UtcNow.Add(OptionsTtl));
+            return ApiResult<EnrollmentOptionsDto>.Success(fallback);
         }
 
         if (res.StatusCode is null)
@@ -254,11 +399,111 @@ public sealed class EnrollmentManagementService
             return ApiResult<EnrollmentDetailDto>.Success(BuildPreviewDetail(match));
         }
 
+        var tryRich = !SupportsRichDetailByHost.TryGetValue(BaseUrl, out var supportsRich) || supportsRich;
+        if (!tryRich)
+        {
+            var cachedFallback = await TryBuildLegacyEnrollmentDetailAsync(enrollmentId, ct);
+            if (cachedFallback is not null)
+            {
+                return ApiResult<EnrollmentDetailDto>.Success(cachedFallback);
+            }
+        }
+
         var url = $"{BaseUrl}/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId)}";
         var res = await SendAsync(HttpMethod.Get, url, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope, null, null, ct);
-        return res.IsSuccess && res.Data?.Data is not null
-            ? ApiResult<EnrollmentDetailDto>.Success(res.Data.Data)
-            : ApiResult<EnrollmentDetailDto>.Failure(res.ErrorMessage ?? "Unable to load enrollment dossier.", status: res.StatusCode);
+        if (res.IsSuccess && res.Data?.Data is not null)
+        {
+            SupportsRichDetailByHost[BaseUrl] = true;
+            return ApiResult<EnrollmentDetailDto>.Success(res.Data.Data);
+        }
+
+        if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+        {
+            SupportsRichDetailByHost[BaseUrl] = false;
+            var fallback = await TryBuildLegacyEnrollmentDetailAsync(enrollmentId, ct);
+            if (fallback is not null)
+            {
+                return ApiResult<EnrollmentDetailDto>.Success(fallback);
+            }
+        }
+
+        return ApiResult<EnrollmentDetailDto>.Failure(res.ErrorMessage ?? "Unable to load enrollment dossier.", status: res.StatusCode);
+    }
+
+    private async Task<EnrollmentDetailDto?> TryBuildLegacyEnrollmentDetailAsync(string enrollmentId, CancellationToken ct)
+    {
+        EnrollmentListItemDto? match = null;
+        foreach (var entry in WorkspaceCache.Values)
+        {
+            match = entry.Data.Data?.FirstOrDefault(e => string.Equals(e.Id, enrollmentId, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                break;
+            }
+        }
+
+        if (match is null)
+        {
+            var ws = await GetWorkspaceAsync(perPage: 100, ct: ct);
+            match = ws.Data?.Data?.FirstOrDefault(e => string.Equals(e.Id, enrollmentId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (match is null)
+        {
+            return null;
+        }
+
+        var steps = DefaultPreviewSteps();
+        var statusLower = (match.Status ?? string.Empty).ToLowerInvariant();
+        var idx = statusLower.Contains("enroll") ? 2 : (statusLower.Contains("verif") ? 1 : 0);
+
+        return new EnrollmentDetailDto(
+            Id: match.Id,
+            StudentRecordId: match.StudentRecordId,
+            StudentName: match.StudentName,
+            StudentId: match.StudentId,
+            Email: match.Email,
+            Phone: string.Empty,
+            Program: match.Program,
+            ProgramTitle: match.ProgramTitle,
+            CourseId: match.CourseId,
+            SchoolYear: match.SchoolYear,
+            Semester: match.Semester,
+            YearLevel: match.YearLevel,
+            Status: match.Status ?? "Pending",
+            TerminalOutcome: match.TerminalOutcome,
+            IsCancelled: match.IsCancelled,
+            IsTrashed: match.IsTrashed,
+            IsCompleted: match.IsCompleted,
+            StageIndex: idx,
+            StageTotal: steps.Count,
+            NextStageStatus: match.NextStageStatus,
+            NextStageLabel: match.NextStageLabel,
+            PipelineSteps: steps,
+            OverallTuition: match.OverallTuition,
+            TotalPaid: match.TotalPaid,
+            Balance: match.Balance,
+            Downpayment: match.Downpayment,
+            Discount: 0,
+            Remarks: string.IsNullOrWhiteSpace(match.Remarks)
+                ? "Loaded from /api/v1/admin/records/enrollments summary record."
+                : match.Remarks,
+            CreatedAt: match.CreatedAt,
+            Subjects: [],
+            ActiveHolds: [],
+            WorkflowRuntime: match.WorkflowRuntime,
+            AllowsNoReceiptTransition: false,
+            CanUndoAcademic: false,
+            CanUndoCashier: false,
+            MissingClassesCount: 0,
+            AllowedTransitions: [],
+            AdditionalFees: [],
+            Requirements: [],
+            Transactions: [],
+            Timeline:
+            [
+                new("sync-1", "sync", "Enrollment Record Synced", $"{match.StudentName} ({match.StudentId}) · {match.Program} · {match.Status}", match.CreatedAt, "info"),
+            ]);
     }
 
     // --- Authentic Intake Procedure ---
@@ -1227,17 +1472,38 @@ public sealed class EnrollmentManagementService
             }
 
             using var resp = await _http.SendAsync(req, ct);
-            var raw = await resp.Content.ReadAsStringAsync(ct);
 
             if (resp.IsSuccessStatusCode)
             {
-                if (string.IsNullOrWhiteSpace(raw)) return ApiResult<TResponse>.Success(default!);
-                var data = JsonSerializer.Deserialize(raw, responseTypeInfo);
-                return ApiResult<TResponse>.Success(data!);
+                if (method != HttpMethod.Get)
+                {
+                    InvalidateCaches();
+                }
+
+                await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+                if (stream.CanSeek && stream.Length == 0)
+                {
+                    return ApiResult<TResponse>.Success(default!);
+                }
+
+                try
+                {
+                    var data = await JsonSerializer.DeserializeAsync(stream, responseTypeInfo, ct);
+                    return ApiResult<TResponse>.Success(data!);
+                }
+                catch (JsonException)
+                {
+                    return ApiResult<TResponse>.Success(default!);
+                }
             }
 
+            var raw = await resp.Content.ReadAsStringAsync(ct);
             var message = TryExtractError(raw) ?? $"Request failed ({(int)resp.StatusCode}).";
             return ApiResult<TResponse>.Failure(message, status: resp.StatusCode);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return ApiResult<TResponse>.Failure("Cancelled.");
         }
         catch (TaskCanceledException)
         {

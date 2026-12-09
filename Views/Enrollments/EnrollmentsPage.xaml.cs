@@ -35,6 +35,7 @@ public sealed partial class EnrollmentsPage : Page
     private EnrollmentWorkspaceEnvelope? _workspace;
     private List<EnrollmentListItemDto> _items = [];
     private CancellationTokenSource? _searchDebounceCts;
+    private CancellationTokenSource? _fetchCts;
 
     public EnrollmentsPage()
     {
@@ -134,13 +135,30 @@ public sealed partial class EnrollmentsPage : Page
             BoardViewContainer.Visibility = Visibility.Visible;
         }
 
-        await LoadOptionsAsync();
-        await LoadDataAsync();
+        // Instant 0ms paint from in-memory TTL cache if warm, then fetch Options + Workspace in parallel!
+        var hadWarmCache = _enrollmentService.TryGetCachedWorkspace(
+            out var warmWorkspace,
+            query: SearchBox.Text,
+            status: _activeStatus,
+            courseId: _selectedCourseId,
+            payment: _paymentFilter,
+            page: _currentPage,
+            perPage: 40);
+
+        if (hadWarmCache && warmWorkspace is not null)
+        {
+            ApplyWorkspaceResult(warmWorkspace);
+        }
+
+        await Task.WhenAll(
+            LoadOptionsAsync(),
+            LoadDataAsync(isSoftRefresh: hadWarmCache));
     }
 
     private void EnrollmentsPage_Unloaded(object sender, RoutedEventArgs e)
     {
         _searchDebounceCts?.Cancel();
+        _fetchCts?.Cancel();
         _session.ContextChanged -= Session_ContextChanged;
     }
 
@@ -149,8 +167,8 @@ public sealed partial class EnrollmentsPage : Page
         DispatcherQueue.TryEnqueue(async () =>
         {
             SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
-            await LoadOptionsAsync();
-            await LoadDataAsync();
+            _enrollmentService.InvalidateCaches(includeOptions: true);
+            await Task.WhenAll(LoadOptionsAsync(), LoadDataAsync(bypassCache: true));
         });
     }
 
@@ -172,8 +190,13 @@ public sealed partial class EnrollmentsPage : Page
         _suppressProgramChange = false;
     }
 
-    private async Task LoadDataAsync(bool isSoftRefresh = false, CancellationToken ct = default)
+    private async Task LoadDataAsync(bool isSoftRefresh = false, CancellationToken ct = default, bool bypassCache = false)
     {
+        // Cancel any previous overlapping enrollment fetch so stale responses never race or overwrite newer searches
+        _fetchCts?.Cancel();
+        _fetchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var linkedCt = _fetchCts.Token;
+
         if (isSoftRefresh)
         {
             SearchProgressBar.Visibility = Visibility.Visible;
@@ -194,9 +217,10 @@ public sealed partial class EnrollmentsPage : Page
             payment: _paymentFilter,
             page: _currentPage,
             perPage: 40,
-            ct: ct);
+            ct: linkedCt,
+            bypassCache: bypassCache);
 
-        if (ct.IsCancellationRequested)
+        if (linkedCt.IsCancellationRequested)
         {
             return;
         }
@@ -205,7 +229,15 @@ public sealed partial class EnrollmentsPage : Page
         LoadingRing.IsActive = false;
         LoadingRing.Visibility = Visibility.Collapsed;
 
-        _workspace = result.IsSuccess ? result.Data : null;
+        ApplyWorkspaceResult(result.IsSuccess ? result.Data : null);
+
+        EnrollmentsListView.Opacity = 1.0;
+        BoardColumnsGrid.Opacity = 1.0;
+    }
+
+    private void ApplyWorkspaceResult(EnrollmentWorkspaceEnvelope? workspace)
+    {
+        _workspace = workspace;
         _items = _workspace?.Data ?? [];
 
         var meta = _workspace?.Meta;
@@ -236,11 +268,9 @@ public sealed partial class EnrollmentsPage : Page
             ? $"{total:N0} {(total == 1 ? "record" : "records")}"
             : $"{total:N0} {(total == 1 ? "match" : "matches")}";
 
-        RenderTable();
+        // Only build the currently visible view (skip building hidden 40-row table when in Board view!)
         if (_isBoardView) RenderBoard();
-
-        EnrollmentsListView.Opacity = 1.0;
-        BoardColumnsGrid.Opacity = 1.0;
+        else RenderTable();
     }
 
     private void UpdatePeriodBadge()
@@ -922,7 +952,7 @@ public sealed partial class EnrollmentsPage : Page
 
         try
         {
-            await Task.Delay(200, ct);
+            await Task.Delay(250, ct);
             _currentPage = 1;
             await LoadDataAsync(isSoftRefresh: true, ct: ct);
         }
@@ -958,6 +988,7 @@ public sealed partial class EnrollmentsPage : Page
         BoardViewToggle.IsChecked = false;
         TableViewContainer.Visibility = Visibility.Visible;
         BoardViewContainer.Visibility = Visibility.Collapsed;
+        RenderTable();
     }
 
     private void BoardViewToggle_Click(object sender, RoutedEventArgs e)
@@ -971,7 +1002,11 @@ public sealed partial class EnrollmentsPage : Page
         RenderBoard();
     }
 
-    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await LoadDataAsync();
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        _enrollmentService.InvalidateCaches();
+        await LoadDataAsync(bypassCache: true);
+    }
 
     // --- Helpers ---
 

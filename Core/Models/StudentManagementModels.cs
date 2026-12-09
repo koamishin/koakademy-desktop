@@ -202,11 +202,14 @@ public sealed record StudentDetailDto(
     [property: JsonPropertyName("family_address")] string? FamilyAddress = null,
     [property: JsonPropertyName("elementary_school")] string? ElementarySchool = null,
     [property: JsonPropertyName("elementary_graduate_year")] string? ElementaryGraduateYear = null,
+    [property: JsonPropertyName("elementary_year_graduated")] string? ElementaryYearGraduated = null,
     [property: JsonPropertyName("elementary_school_address")] string? ElementarySchoolAddress = null,
     [property: JsonPropertyName("junior_high_school")] string? JuniorHighSchool = null,
     [property: JsonPropertyName("junior_high_graduate_year")] string? JuniorHighGraduateYear = null,
+    [property: JsonPropertyName("junior_high_year_graduated")] string? JuniorHighYearGraduated = null,
     [property: JsonPropertyName("junior_high_address")] string? JuniorHighAddress = null,
     [property: JsonPropertyName("senior_high_graduate_year")] string? SeniorHighGraduateYear = null,
+    [property: JsonPropertyName("senior_high_year_graduated")] string? SeniorHighYearGraduated = null,
     [property: JsonPropertyName("senior_high_address")] string? SeniorHighAddress = null,
     [property: JsonPropertyName("college_course")] string? CollegeCourse = null,
     [property: JsonPropertyName("college_year_graduated")] string? CollegeYearGraduated = null,
@@ -290,14 +293,21 @@ public sealed record StudentClassScheduleSlotDto(
     [property: JsonPropertyName("room")] string? Room = null);
 
 public sealed record StudentEnrolledClassDto(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("subject_code")] string SubjectCode,
-    [property: JsonPropertyName("subject_title")] string SubjectTitle,
-    [property: JsonPropertyName("section")] string? Section,
-    [property: JsonPropertyName("faculty_name")] string? FacultyName,
-    [property: JsonPropertyName("schedule")] string? Schedule,
+    [property: JsonPropertyName("id")] string? Id = null,
+    [property: JsonPropertyName("subject_code")] string SubjectCode = "",
+    [property: JsonPropertyName("subject_title")] string SubjectTitle = "",
+    [property: JsonPropertyName("section")] string? Section = null,
+    [property: JsonPropertyName("faculty_name")] string? FacultyName = null,
+    [property: JsonPropertyName("schedule")] string? Schedule = null,
     [property: JsonPropertyName("units")] double Units = 3,
-    [property: JsonPropertyName("schedules")] List<StudentClassScheduleSlotDto>? Schedules = null);
+    [property: JsonPropertyName("schedules")] List<StudentClassScheduleSlotDto>? Schedules = null,
+    [property: JsonPropertyName("class_id")] string? ClassId = null,
+    [property: JsonPropertyName("room_name")] string? RoomName = null,
+    [property: JsonPropertyName("schedule_summary")] string? ScheduleSummary = null)
+{
+    public string EffectiveId => !string.IsNullOrWhiteSpace(Id) ? Id : (ClassId ?? string.Empty);
+    public string EffectiveSchedule => !string.IsNullOrWhiteSpace(Schedule) ? Schedule : (ScheduleSummary ?? string.Empty);
+}
 
 public sealed record StudentRecentPaymentDto(
     [property: JsonPropertyName("id")] string Id,

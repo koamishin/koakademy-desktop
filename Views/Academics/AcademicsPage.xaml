@@ -140,6 +140,8 @@
                     x:Name="AcademicsListView"
                     Padding="0"
                     AutomationProperties.Name="Academics Table"
+                    IsItemClickEnabled="True"
+                    ItemClick="AcademicsListView_ItemClick"
                     SelectionMode="None">
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem">

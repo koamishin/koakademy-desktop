@@ -2,13 +2,17 @@ using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Students;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Navigation;
 
 namespace KoAkademyDesktop.Views.Academics;
+
+public sealed record AcademicsNavArgs(string? InitialQuery = null, string? OpenClassId = null);
 
 public sealed partial class AcademicsPage : Page
 {
@@ -18,6 +22,8 @@ public sealed partial class AcademicsPage : Page
     private List<ClassItemDto> _classes = [];
     private List<FacultyItemDto> _faculty = [];
     private CancellationTokenSource? _searchDebounceCts;
+    private string? _pendingOpenClassId;
+    private string? _pendingInitialQuery;
 
     public AcademicsPage()
     {
@@ -40,11 +46,42 @@ public sealed partial class AcademicsPage : Page
         RenderTable();
     }
 
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        if (e.Parameter is AcademicsNavArgs args)
+        {
+            _pendingInitialQuery = args.InitialQuery;
+            _pendingOpenClassId = args.OpenClassId;
+            _showingClasses = true;
+            if (AcademicsSelectorBar is not null && ClassesTabItem is not null)
+            {
+                AcademicsSelectorBar.SelectedItem = ClassesTabItem;
+            }
+            if (!string.IsNullOrWhiteSpace(args.InitialQuery) && SearchBox is not null)
+            {
+                SearchBox.Text = args.InitialQuery;
+            }
+        }
+    }
+
     private async void AcademicsPage_Loaded(object sender, RoutedEventArgs e)
     {
         _session.ContextChanged += Session_ContextChanged;
         SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
+        if (!string.IsNullOrWhiteSpace(_pendingInitialQuery))
+        {
+            SearchBox.Text = _pendingInitialQuery;
+            _pendingInitialQuery = null;
+        }
         await LoadDataAsync();
+        if (!string.IsNullOrWhiteSpace(_pendingOpenClassId))
+        {
+            var classIdToOpen = _pendingOpenClassId;
+            _pendingOpenClassId = null;
+            var fallback = _classes.FirstOrDefault(c => string.Equals(c.Id, classIdToOpen, StringComparison.OrdinalIgnoreCase));
+            await OpenClassDetailDialogAsync(classIdToOpen, fallback);
+        }
     }
 
     private void AcademicsPage_Unloaded(object sender, RoutedEventArgs e)
@@ -135,6 +172,7 @@ public sealed partial class AcademicsPage : Page
                     BorderBrush = BrushOf("KoHairlineBorderBrush"),
                     BorderThickness = new Thickness(0, 0, 0, 1),
                     Padding = new Thickness(0, 7, 0, 7),
+                    Tag = cls,
                 };
 
                 var row = new Grid { ColumnSpacing = 16 };
@@ -207,6 +245,7 @@ public sealed partial class AcademicsPage : Page
                     BorderBrush = BrushOf("KoHairlineBorderBrush"),
                     BorderThickness = new Thickness(0, 0, 0, 1),
                     Padding = new Thickness(0, 7, 0, 7),
+                    Tag = fac,
                 };
 
                 var row = new Grid { ColumnSpacing = 16 };
@@ -293,4 +332,207 @@ public sealed partial class AcademicsPage : Page
     }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await LoadDataAsync();
+
+    private async void AcademicsListView_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (!_showingClasses)
+        {
+            return;
+        }
+
+        if (e.ClickedItem is FrameworkElement fe && fe.Tag is ClassItemDto cls)
+        {
+            await OpenClassDetailDialogAsync(cls.Id, cls);
+        }
+    }
+
+    private async Task OpenClassDetailDialogAsync(string classId, ClassItemDto? fallback)
+    {
+        var res = await _workspaceService.GetClassDetailAsync(classId);
+        var detail = res.IsSuccess && res.Data is not null
+            ? res.Data
+            : (fallback is not null
+                ? new ClassDetailDto(
+                    Id: fallback.Id,
+                    SubjectCode: fallback.SubjectCode,
+                    SubjectTitle: fallback.SubjectTitle,
+                    Section: fallback.Section,
+                    FacultyName: fallback.FacultyName,
+                    RoomName: fallback.RoomName,
+                    EnrolledCount: fallback.EnrolledCount,
+                    Capacity: fallback.Capacity,
+                    FillPercent: (int)Math.Round(fallback.FillPercent),
+                    ScheduleSummary: fallback.ScheduleSummary)
+                : null);
+
+        if (detail is null || XamlRoot is null)
+        {
+            return;
+        }
+
+        var root = new StackPanel { Spacing = 14, MinWidth = 460 };
+
+        // Header summary card
+        var summaryCard = new Border
+        {
+            Padding = new Thickness(14, 12, 14, 12),
+            CornerRadius = new CornerRadius(8),
+            Background = BrushOf("KoSurfaceSubtleBrush"),
+            BorderBrush = BrushOf("KoHairlineBorderBrush"),
+            BorderThickness = new Thickness(1),
+        };
+        var summaryStack = new StackPanel { Spacing = 4 };
+        summaryStack.Children.Add(new TextBlock
+        {
+            Text = $"{detail.SubjectCode} — {detail.SubjectTitle}",
+            FontSize = 15,
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var metaParts = new List<string> { detail.Section };
+        if (!string.IsNullOrWhiteSpace(detail.FacultyName)) metaParts.Add(detail.FacultyName);
+        if (!string.IsNullOrWhiteSpace(detail.RoomName)) metaParts.Add(detail.RoomName);
+        if (!string.IsNullOrWhiteSpace(detail.DeliveryMode)) metaParts.Add(detail.DeliveryMode);
+        summaryStack.Children.Add(new TextBlock
+        {
+            Text = string.Join(" · ", metaParts),
+            FontSize = 12,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        summaryStack.Children.Add(new TextBlock
+        {
+            Text = $"Seats: {detail.EnrolledCount} / {detail.Capacity} ({detail.FillPercent}%) · {detail.ScheduleSummary ?? "Schedule TBA"}",
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = BrushOf("KoBrandAccentBrush"),
+        });
+        summaryCard.Child = summaryStack;
+        root.Children.Add(summaryCard);
+
+        // Schedules
+        if (detail.Schedules is { Count: > 0 } slots)
+        {
+            var schedStack = new StackPanel { Spacing = 6 };
+            schedStack.Children.Add(new TextBlock
+            {
+                Text = "CLASS SCHEDULE",
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            });
+            foreach (var s in slots)
+            {
+                schedStack.Children.Add(new TextBlock
+                {
+                    Text = $"{s.Day} · {s.TimeRange} · {s.RoomName ?? "TBA"}" + (string.IsNullOrWhiteSpace(s.DeliveryMode) ? string.Empty : $" ({s.DeliveryMode})"),
+                    FontSize = 12.5,
+                });
+            }
+            root.Children.Add(schedStack);
+        }
+
+        // Enrolled Students Roster (clickable to jump to StudentDetailPage)
+        var rosterHeader = new TextBlock
+        {
+            Text = detail.Roster is { Count: > 0 }
+                ? $"ENROLLED STUDENTS ({detail.Roster.Count}) — Click a student to open profile"
+                : "ENROLLED STUDENTS (0)",
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+        };
+        root.Children.Add(rosterHeader);
+
+        string? navigateStudentId = null;
+        string? navigateStudentName = null;
+        ContentDialog? dialog = null;
+
+        if (detail.Roster is { Count: > 0 } roster)
+        {
+            var rosterList = new StackPanel { Spacing = 4 };
+            foreach (var stu in roster)
+            {
+                var stuBtn = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(10, 7, 10, 7),
+                    CornerRadius = new CornerRadius(6),
+                };
+                var rowGrid = new Grid { ColumnSpacing = 10 };
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var leftInfo = new StackPanel { Spacing = 1 };
+                leftInfo.Children.Add(new TextBlock { Text = stu.FullName, FontSize = 12.5, FontWeight = FontWeights.SemiBold });
+                leftInfo.Children.Add(new TextBlock
+                {
+                    Text = $"{stu.StudentId} · {stu.Program ?? "Student"}",
+                    FontSize = 11,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                });
+                Grid.SetColumn(leftInfo, 0);
+                rowGrid.Children.Add(leftInfo);
+
+                var openHint = new TextBlock
+                {
+                    Text = $"{stu.Status ?? "Active"} ›",
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = BrushOf("KoBrandAccentBrush"),
+                };
+                Grid.SetColumn(openHint, 1);
+                rowGrid.Children.Add(openHint);
+
+                stuBtn.Content = rowGrid;
+                var capturedId = stu.Id;
+                var capturedName = stu.FullName;
+                stuBtn.Click += (_, _) =>
+                {
+                    navigateStudentId = capturedId;
+                    navigateStudentName = capturedName;
+                    dialog?.Hide();
+                };
+                rosterList.Children.Add(stuBtn);
+            }
+
+            root.Children.Add(new ScrollViewer
+            {
+                MaxHeight = 260,
+                Content = rosterList,
+            });
+        }
+        else
+        {
+            root.Children.Add(new TextBlock
+            {
+                Text = "No students enrolled in this class section yet.",
+                FontSize = 12,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            });
+        }
+
+        dialog = new ContentDialog
+        {
+            Title = $"{detail.SubjectCode} · {detail.Section}",
+            Content = root,
+            CloseButtonText = "Close",
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+        };
+
+        await dialog.ShowAsync();
+
+        if (!string.IsNullOrWhiteSpace(navigateStudentId) && App.MainWindowInstance is not null)
+        {
+            var queue = detail.Roster?.Select(r => r.Id).ToList() ?? [];
+            App.MainWindowInstance.OpenPageInTab(
+                "students",
+                typeof(StudentDetailPage),
+                new StudentDetailNavArgs(navigateStudentId, queue),
+                navigateStudentName ?? "Student Profile",
+                "\uE77B");
+        }
+    }
 }

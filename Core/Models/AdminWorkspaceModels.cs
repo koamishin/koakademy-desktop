@@ -48,9 +48,14 @@ public sealed record StudentItemDto(
     [property: JsonPropertyName("balance")] double Balance,
     [property: JsonPropertyName("is_cleared")] bool IsCleared,
     [property: JsonPropertyName("active_holds_count")] int ActiveHoldsCount,
-    [property: JsonPropertyName("active_holds")] List<StudentHoldItemDto>? ActiveHolds = null)
+    [property: JsonPropertyName("active_holds")] List<StudentHoldItemDto>? ActiveHolds = null,
+    [property: JsonPropertyName("lrn")] string? Lrn = null,
+    [property: JsonPropertyName("gender")] string? Gender = null,
+    [property: JsonPropertyName("student_type")] string? StudentType = null,
+    [property: JsonPropertyName("academic_year")] int AcademicYear = 0,
+    [property: JsonPropertyName("course_id")] string? CourseId = null)
 {
-    public string Subtitle => $"{StudentId} · {Program} · {YearLevel}";
+    public string Subtitle => $"{StudentId ?? "—"} · {Program ?? "—"} · {YearLevel ?? "—"}";
     public double PaidAmount => Math.Max(0, OverallTuition - Balance);
     public double PaidPercent => OverallTuition > 0 ? Math.Clamp(PaidAmount / OverallTuition * 100.0, 0, 100) : 100.0;
     public string BalanceFormatted => $"₱{Balance:N2}";
@@ -124,6 +129,43 @@ public sealed record ClassItemDto(
     public string CapacityLabel => $"{EnrolledCount} / {Capacity}";
     public string Subtitle => $"{Section} · {FacultyName} · {RoomName}";
 }
+
+public sealed record ClassDetailEnvelope(
+    [property: JsonPropertyName("data")] ClassDetailDto? Data);
+
+public sealed record ClassDetailDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("subject_code")] string SubjectCode,
+    [property: JsonPropertyName("subject_title")] string SubjectTitle,
+    [property: JsonPropertyName("section")] string Section,
+    [property: JsonPropertyName("school_year")] string? SchoolYear = null,
+    [property: JsonPropertyName("semester")] int Semester = 1,
+    [property: JsonPropertyName("delivery_mode")] string? DeliveryMode = null,
+    [property: JsonPropertyName("faculty_name")] string? FacultyName = null,
+    [property: JsonPropertyName("faculty_email")] string? FacultyEmail = null,
+    [property: JsonPropertyName("room_name")] string? RoomName = null,
+    [property: JsonPropertyName("building")] string? Building = null,
+    [property: JsonPropertyName("enrolled_count")] int EnrolledCount = 0,
+    [property: JsonPropertyName("capacity")] int Capacity = 40,
+    [property: JsonPropertyName("fill_percent")] int FillPercent = 0,
+    [property: JsonPropertyName("schedule_summary")] string? ScheduleSummary = null,
+    [property: JsonPropertyName("schedules")] List<ClassScheduleSlotItemDto>? Schedules = null,
+    [property: JsonPropertyName("roster")] List<ClassRosterStudentDto>? Roster = null);
+
+public sealed record ClassScheduleSlotItemDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("day")] string Day,
+    [property: JsonPropertyName("time_range")] string TimeRange,
+    [property: JsonPropertyName("room_name")] string? RoomName = null,
+    [property: JsonPropertyName("building")] string? Building = null,
+    [property: JsonPropertyName("delivery_mode")] string? DeliveryMode = null);
+
+public sealed record ClassRosterStudentDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("student_id")] string StudentId,
+    [property: JsonPropertyName("full_name")] string FullName,
+    [property: JsonPropertyName("program")] string? Program = null,
+    [property: JsonPropertyName("status")] string? Status = null);
 
 public sealed record FacultyItemDto(
     [property: JsonPropertyName("id")] string Id,
@@ -250,6 +292,10 @@ public sealed record NotificationListEnvelope(
 [JsonSerializable(typeof(ListEnvelope<StudentItemDto>))]
 [JsonSerializable(typeof(ListEnvelope<PaymentItemDto>))]
 [JsonSerializable(typeof(ListEnvelope<ClassItemDto>))]
+[JsonSerializable(typeof(ClassDetailEnvelope))]
+[JsonSerializable(typeof(ClassDetailDto))]
+[JsonSerializable(typeof(ClassScheduleSlotItemDto))]
+[JsonSerializable(typeof(ClassRosterStudentDto))]
 [JsonSerializable(typeof(ListEnvelope<FacultyItemDto>))]
 [JsonSerializable(typeof(ListEnvelope<ManagedUserItemDto>))]
 [JsonSerializable(typeof(List<StudentItemDto>))]
