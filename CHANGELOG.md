@@ -4,6 +4,23 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.1] - 2026-12-09
+
+### Changed
+- **High-Contrast Visual Clarity on Enrollment Create & Edit (`EnrollmentCreatePage`, `EnrollmentEditPage`):**
+  - Added color-coded 32×32 icon tiles to every major section header, solid colored step banner icons, bold active/completed stepper highlights, and semantic status pills across Create and Edit views.
+  - Upgraded subject cards to a spacious 2-line layout with 4px left semantic accent strips, colored monospace subject code pills, full untruncated subject titles, guaranteed warm-amber highlights for **Lab Only / Lec Only / Custom** unit modes, glowing blue **`Modular (+₱2,400)`** buttons, crimson **`Excluded`** pills, and green/amber/red **Section** picker badges.
+  - Enhanced student search rows and identity cards with search-match highlighting, deterministic color-coded **Program badges**, and ID/Year pills.
+  - Added color-coded **Unit Breakdown Chips** (`Lec`, `Lab`, `Modular`, `Excl`), icon-coded fee breakdown rows, highlighted **Estimated Total / Assessment Diff** cards, live tab counters, and boxed **Readiness Checklist** rows (`Ready` / `Review` / `Action Needed`).
+
+### Fixed
+- **Subject Units & Modifiers Dialog Layout (`SubjectUnitEditorDialog`):** Added missing column definitions so the Modular and Exclude switches align cleanly beside their descriptions without overlapping text.
+- **Subject Price Resolution on Older Servers (`EnrollmentManagementService`, `EnrollmentCreatePage`, `EnrollmentEditPage`, `EnrollmentDetailPage`):** Added cached `ProbeCourseRatesAsync` rate derivation via the server's fee calculator so per-subject prices and the Units dialog never default to `₱0.00` when `/options` omits per-unit rates.
+- **Clearer Server Compatibility Feedback (`EnrollmentManagementService`):** Replaced raw Laravel `405 Method Not Allowed` / `404` route errors with a plain-English prompt to deploy the latest KoAkademy enrollment edit API on the target server.
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.11.0` to `0.11.1`.
+
+---
+
 ## [0.11.0] - 2026-12-09
 
 ### Added
