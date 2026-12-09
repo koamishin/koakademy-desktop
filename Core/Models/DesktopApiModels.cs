@@ -68,7 +68,7 @@ public sealed record AppPreferences
 {
     public AppThemePreference Theme { get; init; } = AppThemePreference.System;
     public AppDensityPreference Density { get; init; } = AppDensityPreference.Comfortable;
-    public string AccentPreset { get; init; } = "Amber";
+    public string AccentPreset { get; init; } = "System";
     public string? ActiveServerProfileId { get; init; }
     public string? DefaultServerProfileId { get; init; }
     public bool IsDefaultServerLocked { get; init; }

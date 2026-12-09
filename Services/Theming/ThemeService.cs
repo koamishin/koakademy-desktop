@@ -635,24 +635,9 @@ public sealed class ThemeService
             return BuildRampFromBase(brandBase);
         }
 
-        if (string.Equals(preset, "System", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(preset) || string.Equals(preset, "System", StringComparison.OrdinalIgnoreCase))
         {
-            try
-            {
-                var ui = new UISettings();
-                return new AccentRamp(
-                    Base: ui.GetColorValue(UIColorType.Accent),
-                    Light1: ui.GetColorValue(UIColorType.AccentLight1),
-                    Light2: ui.GetColorValue(UIColorType.AccentLight2),
-                    Light3: ui.GetColorValue(UIColorType.AccentLight3),
-                    Dark1: ui.GetColorValue(UIColorType.AccentDark1),
-                    Dark2: ui.GetColorValue(UIColorType.AccentDark2),
-                    Dark3: ui.GetColorValue(UIColorType.AccentDark3));
-            }
-            catch
-            {
-                return BuildRampFromBase(Color.FromArgb(255, 0, 120, 212));
-            }
+            return ResolveWindowsSystemAccentRamp();
         }
 
         return preset switch
@@ -697,7 +682,7 @@ public sealed class ThemeService
                 Dark1: Color.FromArgb(255, 71, 85, 105),
                 Dark2: Color.FromArgb(255, 51, 65, 85),
                 Dark3: Color.FromArgb(255, 30, 41, 59)),
-            _ => new AccentRamp( // Amber (KoAkademy default)
+            "Amber" => new AccentRamp(
                 Base: Color.FromArgb(255, 245, 158, 11),
                 Light1: Color.FromArgb(255, 248, 174, 34),
                 Light2: Color.FromArgb(255, 245, 158, 11),
@@ -705,7 +690,28 @@ public sealed class ThemeService
                 Dark1: Color.FromArgb(255, 217, 119, 6),
                 Dark2: Color.FromArgb(255, 180, 83, 9),
                 Dark3: Color.FromArgb(255, 146, 64, 14)),
+            _ => ResolveWindowsSystemAccentRamp(),
         };
+    }
+
+    private static AccentRamp ResolveWindowsSystemAccentRamp()
+    {
+        try
+        {
+            var ui = new UISettings();
+            return new AccentRamp(
+                Base: ui.GetColorValue(UIColorType.Accent),
+                Light1: ui.GetColorValue(UIColorType.AccentLight1),
+                Light2: ui.GetColorValue(UIColorType.AccentLight2),
+                Light3: ui.GetColorValue(UIColorType.AccentLight3),
+                Dark1: ui.GetColorValue(UIColorType.AccentDark1),
+                Dark2: ui.GetColorValue(UIColorType.AccentDark2),
+                Dark3: ui.GetColorValue(UIColorType.AccentDark3));
+        }
+        catch
+        {
+            return BuildRampFromBase(Color.FromArgb(255, 0, 120, 212));
+        }
     }
 
     private static AccentRamp BuildRampFromBase(Color baseColor) =>
