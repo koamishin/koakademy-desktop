@@ -54,12 +54,17 @@ public sealed partial class StudentsPage : Page
     private int _lastPage = 1;
     private int _totalCount;
 
-    private string _viewMode = "list";
+    private string _viewMode = "split";
     private string _activeInspectorTab = "overview";
+    private string _activeMasterTab = "summary";
+    private bool _isReady;
     private bool _isMultiSelectMode;
     private bool _suppressFilters;
     private bool _suppressTriageChange;
     private bool _suppressDrawerQuickEdit;
+    private bool _suppressMasterRosterSelection;
+    private bool _suppressMasterClearanceToggle;
+    private bool _suppressSearchSync;
 
     private StudentOptionsDto? _options;
     private StudentTriageCountsDto? _triageCounts;
@@ -73,17 +78,37 @@ public sealed partial class StudentsPage : Page
     public StudentsPage()
     {
         InitializeComponent();
+        _isReady = true;
 
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
         _documentService = App.Services.GetRequiredService<DesktopDocumentService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
 
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(StudentsListView, 170);
+        EnterpriseVisualHelper.AttachSmoothOpacityTransition(MasterRosterListView, 170);
 
         Loaded += StudentsPage_Loaded;
         Unloaded += StudentsPage_Unloaded;
         ActualThemeChanged += StudentsPage_ActualThemeChanged;
         PreviewKeyDown += StudentsPage_PreviewKeyDown;
+    }
+
+    private void AccelNewStudent_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        NavigateToStudentForm(null, isEdit: false);
+    }
+
+    private void AccelQuickAdd_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        QuickAddButton_Click(QuickAddButton, new RoutedEventArgs());
+    }
+
+    private async void AccelRefresh_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        await LoadStudentsAsync(_selectedStudentId);
     }
 
     private async void StudentsPage_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
@@ -100,10 +125,17 @@ public sealed partial class StudentsPage : Page
             return;
         }
 
-        // `/` focuses search box (parity with Inertia index.tsx)
+        // `/` focuses active search box
         if (e.Key == (VirtualKey)191) // OEM_2 '/'
         {
-            SearchBox.Focus(FocusState.Programmatic);
+            if (_viewMode == "split")
+            {
+                MasterSearchBox.Focus(FocusState.Programmatic);
+            }
+            else
+            {
+                SearchBox.Focus(FocusState.Programmatic);
+            }
             e.Handled = true;
             return;
         }
@@ -113,32 +145,61 @@ public sealed partial class StudentsPage : Page
             return;
         }
 
+        // Ctrl+Enter opens selected student in a new workspace tab
+        var ctrlDown = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (ctrlDown && e.Key == VirtualKey.Enter && !string.IsNullOrWhiteSpace(_selectedStudentId))
+        {
+            e.Handled = true;
+            OpenStudentInNewTab(_selectedStudentId, _selectedDetail?.FullName ?? _students.FirstOrDefault(s => s.Id == _selectedStudentId)?.FullName ?? "Student");
+            return;
+        }
+
         switch (e.Key)
         {
             case VirtualKey.J:
-                if (InspectorSplitView.IsPaneOpen)
+            case VirtualKey.Down when _viewMode == "split":
+                if (_viewMode == "split")
+                {
+                    await StepMasterRosterAsync(+1);
+                    e.Handled = true;
+                }
+                else if (InspectorSplitView.IsPaneOpen)
                 {
                     await StepInspectorAsync(+1);
+                    e.Handled = true;
                 }
                 else
                 {
                     KeyboardTriageHelper.MoveListSelection(StudentsListView, _students.Count, +1);
+                    e.Handled = true;
                 }
-                e.Handled = true;
                 break;
             case VirtualKey.K:
-                if (InspectorSplitView.IsPaneOpen)
+            case VirtualKey.Up when _viewMode == "split":
+                if (_viewMode == "split")
+                {
+                    await StepMasterRosterAsync(-1);
+                    e.Handled = true;
+                }
+                else if (InspectorSplitView.IsPaneOpen)
                 {
                     await StepInspectorAsync(-1);
+                    e.Handled = true;
                 }
                 else
                 {
                     KeyboardTriageHelper.MoveListSelection(StudentsListView, _students.Count, -1);
+                    e.Handled = true;
                 }
-                e.Handled = true;
                 break;
             case VirtualKey.Enter:
-                if (!InspectorSplitView.IsPaneOpen && StudentsListView.SelectedIndex >= 0 && StudentsListView.SelectedIndex < _students.Count)
+                if (_viewMode == "split" && !string.IsNullOrWhiteSpace(_selectedStudentId))
+                {
+                    e.Handled = true;
+                    NavigateToStudentDetail(_selectedStudentId);
+                }
+                else if (!InspectorSplitView.IsPaneOpen && StudentsListView.SelectedIndex >= 0 && StudentsListView.SelectedIndex < _students.Count)
                 {
                     e.Handled = true;
                     await OpenStudentDrawerAsync(_students[StudentsListView.SelectedIndex]);
@@ -150,11 +211,14 @@ public sealed partial class StudentsPage : Page
     private void StudentsPage_ActualThemeChanged(FrameworkElement sender, object args)
     {
         BuildTriageRail();
+        BuildMasterTriageChips();
         RenderSavedViews();
         RenderStudents();
+        BuildMasterTabStrip();
         if (_selectedDetail is not null)
         {
             RenderDetailInspector(_selectedDetail);
+            RenderMasterDossier(_selectedDetail);
         }
     }
 
@@ -186,7 +250,14 @@ public sealed partial class StudentsPage : Page
 
         if (_students.Count > 0)
         {
-            await OpenStudentDrawerAsync(_students[0]);
+            if (_viewMode == "split")
+            {
+                await SelectMasterStudentAsync(_students[0], tab: "documents");
+            }
+            else
+            {
+                await OpenStudentDrawerAsync(_students[0]);
+            }
         }
     }
 #endif
@@ -203,9 +274,13 @@ public sealed partial class StudentsPage : Page
         }
 
         _savedViews = _studentService.LoadSavedViews();
+        SyncViewModeButtons();
         RenderSavedViews();
         BuildTriageRail();
+        BuildMasterTriageChips();
+        BuildMasterTabStrip();
         ApplyActiveInspectorTab();
+        ApplyActiveMasterTab();
 
         await LoadOptionsAsync();
         await LoadStudentsAsync();
@@ -253,7 +328,17 @@ public sealed partial class StudentsPage : Page
         PopulateCombo(ScholarshipFilterComboBox, "All Scholarships", (_options.ScholarshipTypes ?? []).Select(s => (s.Value, s.Label)));
         PopulateCombo(IndigenousFilterComboBox, "All", new (string, string)[] { ("yes", "Yes — Indigenous Person"), ("no", "No") });
 
+        PopulateCombo(MasterProgramFilterCombo, "All Programs", (_options.Courses ?? []).Select(c => (c.Id, c.Code)));
+        PopulateCombo(MasterStatusFilterCombo, "All Statuses", (_options.Statuses ?? []).Select(s => (s.Value, s.Label)));
+        PopulateCombo(MasterTypeFilterCombo, "All Categories", (_options.StudentTypes ?? []).Select(t => (t.Value, t.Label)));
+        PopulateCombo(MasterYearFilterCombo, "All Levels", (_options.YearLevels ?? []).Select(y => (y.Value, y.Label)));
+        PopulateCombo(MasterTermFilterCombo, "Any Term Status", new (string, string)[] { ("enrolled", "Enrolled This Term"), ("not_enrolled", "Not Enrolled This Term") });
+        PopulateCombo(MasterClearanceFilterCombo, "Any Clearance", new (string, string)[] { ("cleared", "Cleared"), ("not_cleared", "Pending / Holds") });
+        PopulateCombo(MasterScholarshipFilterCombo, "All Scholarships", (_options.ScholarshipTypes ?? []).Select(s => (s.Value, s.Label)));
+        PopulateCombo(MasterIndigenousFilterCombo, "All", new (string, string)[] { ("yes", "Yes — Indigenous Person"), ("no", "No") });
+
         if (SortComboBox.SelectedIndex < 0) SortComboBox.SelectedIndex = 0;
+        if (MasterSortComboBox.SelectedIndex < 0) MasterSortComboBox.SelectedIndex = 0;
 
         // Populate Bulk Status Flyout
         BulkStatusMenuFlyout.Items.Clear();
@@ -282,17 +367,21 @@ public sealed partial class StudentsPage : Page
             }
         }
 
-        // Populate Drawer Inline Quick Edit Combos
+        // Populate Drawer & Master Inline Quick Edit Combos
         _suppressDrawerQuickEdit = true;
         DrawerQuickStatusCombo.Items.Clear();
+        MasterQuickStatusCombo.Items.Clear();
         foreach (var st in _options.Statuses ?? [])
         {
             DrawerQuickStatusCombo.Items.Add(new ComboBoxItem { Content = st.Label, Tag = st.Value });
+            MasterQuickStatusCombo.Items.Add(new ComboBoxItem { Content = st.Label, Tag = st.Value });
         }
         DrawerQuickYearCombo.Items.Clear();
+        MasterQuickYearCombo.Items.Clear();
         foreach (var yr in _options.YearLevels ?? [])
         {
             DrawerQuickYearCombo.Items.Add(new ComboBoxItem { Content = yr.Label, Tag = yr.Value });
+            MasterQuickYearCombo.Items.Add(new ComboBoxItem { Content = yr.Label, Tag = yr.Value });
         }
         _suppressDrawerQuickEdit = false;
 
@@ -337,6 +426,10 @@ public sealed partial class StudentsPage : Page
         {
             HeaderStatsText.Text = $"{_stats.TotalEnrolled:N0} Enrolled · {_stats.TotalApplicants:N0} Applicants";
         }
+
+        var pendingReview = _triageCounts?.NeedsDocReview ?? 0;
+        HeaderPendingDocsBadge.Visibility = pendingReview > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HeaderPendingDocsCountText.Text = pendingReview.ToString("N0");
 
         var selectedIdx = 0;
         for (var i = 0; i < _triageQueues.Length; i++)
@@ -419,12 +512,153 @@ public sealed partial class StudentsPage : Page
         _suppressTriageChange = false;
     }
 
+    private void BuildMasterTriageChips()
+    {
+        MasterTriageChipsPanel.Children.Clear();
+        var primaryStyle = (Style)Application.Current.Resources["KoPrimaryButtonStyle"];
+
+        int? GetQueueCount(string key) => _triageCounts is null ? null : key switch
+        {
+            "all" => _triageCounts.All,
+            "needs_doc_review" => _triageCounts.NeedsDocReview,
+            "missing_docs" => _triageCounts.MissingDocs,
+            "active_holds" => _triageCounts.ActiveHolds,
+            "no_portal" => _triageCounts.NoPortal,
+            "incomplete_profile" => _triageCounts.IncompleteProfile,
+            "trashed" => _triageCounts.Trashed,
+            _ => null,
+        };
+
+        async Task SelectQueueAsync(string key)
+        {
+            if (_activeTriage == key) return;
+            _activeTriage = key;
+            _currentPage = 1;
+            UpdateBulkBarButtons();
+            UpdateActiveFilterIndicators();
+            InspectorSplitView.IsPaneOpen = false;
+            BuildTriageRail();
+            BuildMasterTriageChips();
+            await LoadStudentsAsync();
+        }
+
+        // Top 3 everyday triage chips directly visible, plus "More ▾" for the remaining 4 queues (fits cleanly in 318px without horizontal scroll)
+        var primaryKeys = new (string Key, string Short)[]
+        {
+            ("all", "All"),
+            ("needs_doc_review", "Review"),
+            ("active_holds", "Holds"),
+        };
+
+        foreach (var (key, shortLabel) in primaryKeys)
+        {
+            var capturedKey = key;
+            var count = GetQueueCount(key);
+            var active = string.Equals(key, _activeTriage, StringComparison.OrdinalIgnoreCase);
+            var chipText = count.HasValue ? $"{shortLabel} ({count.Value})" : shortLabel;
+            var btn = new Button
+            {
+                Height = 26,
+                Padding = new Thickness(9, 0, 9, 0),
+                CornerRadius = new CornerRadius(13),
+                BorderThickness = new Thickness(active ? 0 : 1),
+                BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                Content = new TextBlock
+                {
+                    Text = chipText,
+                    FontSize = 11,
+                    FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                },
+            };
+            if (active)
+            {
+                btn.ClearValue(Button.BackgroundProperty);
+                btn.Style = primaryStyle;
+            }
+            else
+            {
+                btn.Background = BrushOf("KoSurfaceCardBrush");
+            }
+
+            btn.Click += async (_, _) => await SelectQueueAsync(capturedKey);
+            MasterTriageChipsPanel.Children.Add(btn);
+        }
+
+        // Overflow Queues Chip ("More ▾" or active overflow queue label)
+        var overflowQueues = new (string Key, string Label)[]
+        {
+            ("missing_docs", "Missing Required Docs"),
+            ("no_portal", "No Portal Account"),
+            ("incomplete_profile", "Incomplete Profile"),
+            ("trashed", "Trashed"),
+        };
+
+        var activeOverflow = overflowQueues.FirstOrDefault(q => string.Equals(q.Key, _activeTriage, StringComparison.OrdinalIgnoreCase));
+        var isOverflowActive = !string.IsNullOrEmpty(activeOverflow.Key);
+        var overflowLabel = isOverflowActive
+            ? activeOverflow.Key switch
+            {
+                "missing_docs" => $"Missing ({GetQueueCount("missing_docs") ?? 0})",
+                "no_portal" => $"No Portal ({GetQueueCount("no_portal") ?? 0})",
+                "incomplete_profile" => $"Incomplete ({GetQueueCount("incomplete_profile") ?? 0})",
+                "trashed" => $"Trash ({GetQueueCount("trashed") ?? 0})",
+                _ => "More",
+            }
+            : "Queues";
+
+        var overflowFlyout = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
+        foreach (var (okey, olabel) in overflowQueues)
+        {
+            var capOkey = okey;
+            var ocount = GetQueueCount(okey);
+            var item = new MenuFlyoutItem { Text = ocount.HasValue ? $"{olabel} ({ocount.Value})" : olabel };
+            item.Click += async (_, _) => await SelectQueueAsync(capOkey);
+            overflowFlyout.Items.Add(item);
+        }
+
+        var moreChip = new Button
+        {
+            Height = 26,
+            Padding = new Thickness(9, 0, 8, 0),
+            CornerRadius = new CornerRadius(13),
+            BorderThickness = new Thickness(isOverflowActive ? 0 : 1),
+            BorderBrush = BrushOf("KoHairlineBorderBrush"),
+            Flyout = overflowFlyout,
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                Children =
+                {
+                    new TextBlock { Text = overflowLabel, FontSize = 11, FontWeight = isOverflowActive ? FontWeights.SemiBold : FontWeights.Normal },
+                    new FontIcon { Glyph = "\uE70D", FontSize = 8 },
+                },
+            },
+        };
+        if (isOverflowActive)
+        {
+            moreChip.ClearValue(Button.BackgroundProperty);
+            moreChip.Style = primaryStyle;
+        }
+        else
+        {
+            moreChip.Background = BrushOf("KoSurfaceCardBrush");
+        }
+        MasterTriageChipsPanel.Children.Add(moreChip);
+    }
+
     private void RenderSavedViews()
     {
-        SavedViewsPanel.Children.Clear();
+        RenderSavedViewsInto(SavedViewsPanel);
+        RenderSavedViewsInto(MasterSavedViewsPanel);
+    }
+
+    private void RenderSavedViewsInto(StackPanel host)
+    {
+        host.Children.Clear();
         if (_savedViews.Count == 0)
         {
-            SavedViewsPanel.Children.Add(new TextBlock
+            host.Children.Add(new TextBlock
             {
                 Text = "Save any filter combo for 1-click daily access.",
                 Margin = new Thickness(6, 2, 6, 2),
@@ -483,15 +717,45 @@ public sealed partial class StudentsPage : Page
             Grid.SetColumn(delBtn, 1);
             grid.Children.Add(applyBtn);
             grid.Children.Add(delBtn);
-            SavedViewsPanel.Children.Add(grid);
+            host.Children.Add(grid);
         }
+    }
+
+    private void SyncAllFilterControlsFromState()
+    {
+        _suppressFilters = true;
+        SelectComboByTag(ProgramFilterComboBox, _selectedCourseId);
+        SelectComboByTag(StatusFilterComboBox, _selectedStatus);
+        SelectComboByTag(TypeFilterComboBox, _selectedType);
+        SelectComboByTag(YearFilterComboBox, _selectedYear);
+        SelectComboByTag(ClearanceFilterComboBox, _selectedClearance);
+        SelectComboByTag(TermEnrollFilterComboBox, _selectedTermEnroll);
+        SelectComboByTag(ScholarshipFilterComboBox, _selectedScholarship);
+        SelectComboByTag(IndigenousFilterComboBox, _selectedIndigenous);
+
+        SelectComboByTag(MasterProgramFilterCombo, _selectedCourseId);
+        SelectComboByTag(MasterStatusFilterCombo, _selectedStatus);
+        SelectComboByTag(MasterTypeFilterCombo, _selectedType);
+        SelectComboByTag(MasterYearFilterCombo, _selectedYear);
+        SelectComboByTag(MasterClearanceFilterCombo, _selectedClearance);
+        SelectComboByTag(MasterTermFilterCombo, _selectedTermEnroll);
+        SelectComboByTag(MasterScholarshipFilterCombo, _selectedScholarship);
+        SelectComboByTag(MasterIndigenousFilterCombo, _selectedIndigenous);
+
+        var sortTag = $"{_sortField}:{_sortDir}";
+        SelectComboByTag(SortComboBox, sortTag);
+        SelectComboByTag(MasterSortComboBox, sortTag);
+        _suppressFilters = false;
     }
 
     private async Task ApplySavedViewAsync(StudentSavedViewDto sv)
     {
-        _suppressFilters = true;
         _activeTriage = string.IsNullOrWhiteSpace(sv.Triage) ? "all" : sv.Triage;
+        _suppressSearchSync = true;
         SearchBox.Text = sv.Search ?? string.Empty;
+        MasterSearchBox.Text = sv.Search ?? string.Empty;
+        _suppressSearchSync = false;
+
         _selectedCourseId = sv.CourseId ?? "all";
         _selectedStatus = sv.Status ?? "all";
         _selectedType = sv.StudentType ?? "all";
@@ -500,19 +764,13 @@ public sealed partial class StudentsPage : Page
         _selectedTermEnroll = sv.CurrentEnrollment ?? "all";
         _selectedScholarship = sv.ScholarshipType ?? "all";
 
-        SelectComboByTag(ProgramFilterComboBox, _selectedCourseId);
-        SelectComboByTag(StatusFilterComboBox, _selectedStatus);
-        SelectComboByTag(TypeFilterComboBox, _selectedType);
-        SelectComboByTag(YearFilterComboBox, _selectedYear);
-        SelectComboByTag(ClearanceFilterComboBox, _selectedClearance);
-        SelectComboByTag(TermEnrollFilterComboBox, _selectedTermEnroll);
-        SelectComboByTag(ScholarshipFilterComboBox, _selectedScholarship);
-        _suppressFilters = false;
+        SyncAllFilterControlsFromState();
 
         _currentPage = 1;
         UpdateBulkBarButtons();
         UpdateActiveFilterIndicators();
         BuildTriageRail();
+        BuildMasterTriageChips();
         await LoadStudentsAsync(isSoftRefresh: true);
     }
 
@@ -592,17 +850,23 @@ public sealed partial class StudentsPage : Page
         if (isSoftRefresh)
         {
             SearchProgressBar.Visibility = Visibility.Visible;
+            MasterSearchProgressBar.Visibility = Visibility.Visible;
             StudentsListView.Opacity = 0.62;
+            MasterRosterListView.Opacity = 0.62;
         }
         else
         {
             LoadingRing.IsActive = true;
             LoadingRing.Visibility = Visibility.Visible;
+            MasterLoadingRing.IsActive = true;
+            MasterLoadingRing.Visibility = Visibility.Visible;
             EmptyStatePanel.Visibility = Visibility.Collapsed;
+            MasterRosterEmptyPanel.Visibility = Visibility.Collapsed;
         }
 
+        var searchText = _viewMode == "split" ? MasterSearchBox.Text : SearchBox.Text;
         var result = await _studentService.GetDirectoryWorkspaceAsync(
-            query: SearchBox.Text,
+            query: searchText,
             triage: _activeTriage,
             status: _selectedStatus,
             courseId: _selectedCourseId,
@@ -624,8 +888,11 @@ public sealed partial class StudentsPage : Page
         }
 
         SearchProgressBar.Visibility = Visibility.Collapsed;
+        MasterSearchProgressBar.Visibility = Visibility.Collapsed;
         LoadingRing.IsActive = false;
         LoadingRing.Visibility = Visibility.Collapsed;
+        MasterLoadingRing.IsActive = false;
+        MasterLoadingRing.Visibility = Visibility.Collapsed;
 
         if (result.IsSuccess && result.Data is not null)
         {
@@ -644,12 +911,30 @@ public sealed partial class StudentsPage : Page
         }
 
         BuildTriageRail();
+        BuildMasterTriageChips();
         UpdatePaginationFooter();
         UpdateActiveFilterIndicators();
         RenderStudents();
         StudentsListView.Opacity = 1.0;
+        MasterRosterListView.Opacity = 1.0;
 
-        if (!string.IsNullOrWhiteSpace(refreshDrawerId) && InspectorSplitView.IsPaneOpen)
+        if (_viewMode == "split")
+        {
+            if (_students.Count == 0)
+            {
+                _selectedStudentId = null;
+                _selectedDetail = null;
+                MasterDossierContentGrid.Visibility = Visibility.Collapsed;
+                MasterDossierEmptyPanel.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                var targetId = !string.IsNullOrWhiteSpace(refreshDrawerId) ? refreshDrawerId : _selectedStudentId;
+                var match = _students.FirstOrDefault(s => s.Id == targetId) ?? _students[0];
+                await SelectMasterStudentAsync(match);
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(refreshDrawerId) && InspectorSplitView.IsPaneOpen)
         {
             var match = _students.FirstOrDefault(s => s.Id == refreshDrawerId);
             if (match is not null)
@@ -671,9 +956,16 @@ public sealed partial class StudentsPage : Page
             ? "No students"
             : $"Showing {from:N0}–{to:N0} of {_totalCount:N0} students";
 
+        MasterCountText.Text = _totalCount == 0
+            ? "0 students"
+            : $"{from:N0}–{to:N0} of {_totalCount:N0}";
+
         PageIndicatorText.Text = $"{_currentPage} / {_lastPage}";
+        MasterPageIndicatorText.Text = $"{_currentPage} / {_lastPage}";
         PrevPageButton.IsEnabled = _currentPage > 1;
         NextPageButton.IsEnabled = _currentPage < _lastPage;
+        MasterPrevPageButton.IsEnabled = _currentPage > 1;
+        MasterNextPageButton.IsEnabled = _currentPage < _lastPage;
     }
 
     private void UpdateActiveFilterIndicators()
@@ -686,18 +978,36 @@ public sealed partial class StudentsPage : Page
         if (_selectedScholarship != "all") extraCount++;
         if (_selectedIndigenous != "all") extraCount++;
 
+        var totalMasterFilters = extraCount
+            + (_selectedCourseId != "all" ? 1 : 0)
+            + (_selectedStatus != "all" ? 1 : 0);
+
         MoreFiltersLabel.Text = extraCount > 0 ? $"Filters ({extraCount})" : "Filters";
+        MasterFilterBadge.Visibility = totalMasterFilters > 0 ? Visibility.Visible : Visibility.Collapsed;
+        MasterFilterBadgeText.Text = totalMasterFilters.ToString(CultureInfo.InvariantCulture);
+
         var hasAny = !string.IsNullOrWhiteSpace(SearchBox.Text)
+            || !string.IsNullOrWhiteSpace(MasterSearchBox.Text)
             || _activeTriage != "all"
-            || _selectedCourseId != "all"
-            || _selectedStatus != "all"
-            || extraCount > 0;
+            || totalMasterFilters > 0;
         ResetFiltersButton.Visibility = hasAny ? Visibility.Visible : Visibility.Collapsed;
+        MasterResetFiltersButton.Visibility = hasAny ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RenderStudents()
     {
+        var isSplit = _viewMode == "split";
         var isGrid = _viewMode == "grid";
+
+        MasterDetailGrid.Visibility = isSplit ? Visibility.Visible : Visibility.Collapsed;
+        TableCardsWorkbenchGrid.Visibility = isSplit ? Visibility.Collapsed : Visibility.Visible;
+
+        if (isSplit)
+        {
+            RenderMasterRoster();
+            return;
+        }
+
         TableHeaderBar.Visibility = isGrid ? Visibility.Collapsed : Visibility.Visible;
         StudentsListView.Visibility = isGrid ? Visibility.Collapsed : Visibility.Visible;
         StudentsGridScrollViewer.Visibility = isGrid ? Visibility.Visible : Visibility.Collapsed;
@@ -731,6 +1041,144 @@ public sealed partial class StudentsPage : Page
         UpdateBulkSelectionState();
     }
 
+    private void RenderMasterRoster()
+    {
+        _suppressMasterRosterSelection = true;
+        MasterRosterListView.Items.Clear();
+
+        if (_students.Count == 0)
+        {
+            MasterRosterEmptyPanel.Visibility = Visibility.Visible;
+            MasterDossierContentGrid.Visibility = Visibility.Collapsed;
+            MasterDossierEmptyPanel.Visibility = Visibility.Visible;
+            _suppressMasterRosterSelection = false;
+            return;
+        }
+
+        MasterRosterEmptyPanel.Visibility = Visibility.Collapsed;
+        MasterDossierEmptyPanel.Visibility = Visibility.Collapsed;
+        MasterDossierContentGrid.Visibility = Visibility.Visible;
+
+        var query = MasterSearchBox.Text.Trim();
+        var monoFont = new FontFamily("Cascadia Mono, Consolas");
+        var selectedIdx = -1;
+
+        for (var i = 0; i < _students.Count; i++)
+        {
+            var student = _students[i];
+            var isSelected = string.Equals(student.Id, _selectedStudentId, StringComparison.OrdinalIgnoreCase);
+            if (isSelected) selectedIdx = i;
+            MasterRosterListView.Items.Add(BuildMasterRosterRow(student, query, monoFont, isSelected));
+        }
+
+        if (selectedIdx >= 0)
+        {
+            MasterRosterListView.SelectedIndex = selectedIdx;
+        }
+        _suppressMasterRosterSelection = false;
+    }
+
+    private Border BuildMasterRosterRow(StudentDirectoryItemDto student, string query, FontFamily monoFont, bool isSelected)
+    {
+        var wrapper = new Border
+        {
+            Padding = new Thickness(0, 7, 10, 7),
+            CornerRadius = new CornerRadius(6),
+            Background = isSelected ? BrushOf("KoSurfaceCardBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderBrush = isSelected ? BrushOf("KoHairlineBorderBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(1),
+            Tag = student,
+            ContextFlyout = BuildStudentContextMenu(student),
+        };
+
+        var grid = new Grid { ColumnSpacing = 9 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        // Left Windows 11 Selection Accent Bar
+        var accentBar = new Border
+        {
+            Width = 3,
+            Margin = new Thickness(0, 4, 0, 4),
+            CornerRadius = new CornerRadius(2),
+            Background = isSelected ? BrushOf("KoBrandAccentBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+        };
+        Grid.SetColumn(accentBar, 0);
+        grid.Children.Add(accentBar);
+
+        // Avatar
+        var avatar = new PersonPicture
+        {
+            Width = 34,
+            Height = 34,
+            DisplayName = student.FullName,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(avatar, 1);
+        grid.Children.Add(avatar);
+
+        // Name + Status Dot + Monospace ID / Program / Level
+        var textStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        var topRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var statusLabel = student.IsTrashed ? "Trashed" : student.Status;
+        var (_, statusFgKey) = ResolveStatusTone(statusLabel);
+        var statusDot = new Border
+        {
+            Width = 7,
+            Height = 7,
+            CornerRadius = new CornerRadius(4),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = BrushOf(statusFgKey),
+        };
+        ToolTipService.SetToolTip(statusDot, statusLabel);
+        topRow.Children.Add(statusDot);
+        topRow.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(this, student.FullName, query, fontSize: 12.5, baseWeight: FontWeights.SemiBold));
+        textStack.Children.Add(topRow);
+
+        var subLine = $"{student.StudentId} · {student.Program} · {student.YearLevel}";
+        textStack.Children.Add(new TextBlock
+        {
+            Text = subLine,
+            FontFamily = monoFont,
+            FontSize = 10.5,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        Grid.SetColumn(textStack, 2);
+        grid.Children.Add(textStack);
+
+        // Right Compact Status Pill (Hold > Pending Doc Review > Docs Ratio)
+        Border rightBadge;
+        if (student.ActiveHoldsCount > 0)
+        {
+            rightBadge = CreateStatusTag($"{student.ActiveHoldsCount} Hold", "KoDangerSoftBrush", "KoDangerBrush", HorizontalAlignment.Right);
+        }
+        else if (student.DocsPendingReviewCount > 0)
+        {
+            rightBadge = CreateStatusTag("Review", "KoWarningSoftBrush", "KoWarningBrush", HorizontalAlignment.Right);
+        }
+        else if (student.DocsRequiredTotal > 0)
+        {
+            var complete = student.DocsCompliantCount >= student.DocsRequiredTotal;
+            rightBadge = CreateStatusTag(
+                student.DocsBadgeText,
+                complete ? "KoSuccessSoftBrush" : "KoSurfaceSubtleBrush",
+                complete ? "KoSuccessBrush" : "TextFillColorSecondaryBrush",
+                HorizontalAlignment.Right);
+        }
+        else
+        {
+            rightBadge = CreateStatusTag(student.IsCleared ? "Clear" : "Pend", student.IsCleared ? "KoSuccessSoftBrush" : "KoWarningSoftBrush", student.IsCleared ? "KoSuccessBrush" : "KoWarningBrush", HorizontalAlignment.Right);
+        }
+        Grid.SetColumn(rightBadge, 3);
+        grid.Children.Add(rightBadge);
+
+        wrapper.Child = grid;
+        return wrapper;
+    }
+
     private Border BuildStudentTableRow(StudentDirectoryItemDto student, string query, FontFamily monoFont)
     {
         var wrapper = new Border
@@ -739,6 +1187,7 @@ public sealed partial class StudentsPage : Page
             BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(0, 8, 0, 9),
             Tag = student,
+            ContextFlyout = BuildStudentContextMenu(student),
         };
 
         var row = new Grid { ColumnSpacing = 6 };
@@ -981,6 +1430,7 @@ public sealed partial class StudentsPage : Page
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Tag = student,
+            ContextFlyout = BuildStudentContextMenu(student),
         };
 
         var root = new StackPanel { Spacing = 10 };
@@ -1048,7 +1498,7 @@ public sealed partial class StudentsPage : Page
         return card;
     }
 
-    private Button BuildRowActionsButton(StudentDirectoryItemDto student)
+    private MenuFlyout BuildStudentContextMenu(StudentDirectoryItemDto student)
     {
         var captured = student;
         var flyout = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
@@ -1056,24 +1506,77 @@ public sealed partial class StudentsPage : Page
         var openProfile = new MenuFlyoutItem { Text = "Open Full Profile", Icon = new FontIcon { Glyph = "\uE8A7" } };
         openProfile.Click += (_, _) => NavigateToStudentDetail(captured.Id);
 
-        var inspectItem = new MenuFlyoutItem { Text = "Quick Inspect Drawer", Icon = new FontIcon { Glyph = "\uE7B3" } };
-        inspectItem.Click += async (_, _) => await OpenStudentDrawerAsync(captured);
+        var openNewTab = new MenuFlyoutItem { Text = "Open in New Tab", Icon = new FontIcon { Glyph = "\uE737" } };
+        openNewTab.Click += (_, _) => OpenStudentInNewTab(captured.Id, captured.FullName);
 
-        var editItem = new MenuFlyoutItem { Text = "Edit Student", Icon = new FontIcon { Glyph = "\uE70F" }, IsEnabled = !captured.IsTrashed };
+        var editItem = new MenuFlyoutItem { Text = "Edit Student (Full Studio)", Icon = new FontIcon { Glyph = "\uE70F" }, IsEnabled = !captured.IsTrashed };
         editItem.Click += (_, _) => NavigateToStudentForm(captured.Id, isEdit: true);
 
-        var docsItem = new MenuFlyoutItem { Text = "Manage Documents", Icon = new FontIcon { Glyph = "\uE8A5" }, IsEnabled = !captured.IsTrashed };
+        var docsItem = new MenuFlyoutItem { Text = "Open Document Studio", Icon = new FontIcon { Glyph = "\uE8A5" }, IsEnabled = !captured.IsTrashed };
         docsItem.Click += (_, _) => NavigateToStudentDocuments(captured.Id);
 
         var copyIdItem = new MenuFlyoutItem { Text = $"Copy ID ({captured.StudentId})", Icon = new FontIcon { Glyph = "\uE8C8" } };
         copyIdItem.Click += (_, _) => CopyToClipboard(captured.StudentId, $"Copied Student ID {captured.StudentId}");
 
         flyout.Items.Add(openProfile);
-        flyout.Items.Add(inspectItem);
+        flyout.Items.Add(openNewTab);
+        if (_viewMode != "split")
+        {
+            var inspectItem = new MenuFlyoutItem { Text = "Quick Inspect Drawer", Icon = new FontIcon { Glyph = "\uE7B3" } };
+            inspectItem.Click += async (_, _) => await OpenStudentDrawerAsync(captured);
+            flyout.Items.Add(inspectItem);
+        }
         flyout.Items.Add(editItem);
         flyout.Items.Add(docsItem);
         flyout.Items.Add(copyIdItem);
         flyout.Items.Add(new MenuFlyoutSeparator());
+
+        if (!captured.IsTrashed)
+        {
+            var statusItem = new MenuFlyoutItem { Text = "Change Status...", Icon = new FontIcon { Glyph = "\uE7BA" } };
+            statusItem.Click += async (_, _) =>
+            {
+                await EnsureDetailLoadedForActionAsync(captured);
+                MenuChangeStatus_Click(this, new RoutedEventArgs());
+            };
+            flyout.Items.Add(statusItem);
+
+            var clearanceItem = new MenuFlyoutItem
+            {
+                Text = captured.IsCleared ? "Mark Term Clearance Pending" : "Mark Term Cleared",
+                Icon = new FontIcon { Glyph = "\uE73E" },
+            };
+            clearanceItem.Click += async (_, _) =>
+            {
+                var nextCleared = !captured.IsCleared;
+                var res = await _studentService.ManageClearanceAsync(captured.Id, nextCleared, nextCleared ? "Cleared via Desktop" : "Marked pending via Desktop");
+                ShowPageActionResult(res);
+                if (res.IsSuccess) await LoadStudentsAsync(captured.Id, isSoftRefresh: true);
+            };
+            flyout.Items.Add(clearanceItem);
+
+            var holdItem = new MenuFlyoutItem { Text = "Place Hold...", Icon = new FontIcon { Glyph = "\uE730" } };
+            holdItem.Click += async (_, _) =>
+            {
+                await EnsureDetailLoadedForActionAsync(captured);
+                MenuPlaceHold_Click(this, new RoutedEventArgs());
+            };
+            flyout.Items.Add(holdItem);
+
+            var printSub = new MenuFlyoutSubItem { Text = "Print Official Document", Icon = new FontIcon { Glyph = "\uE749" } };
+            var soaItem = new MenuFlyoutItem { Text = "Statement of Account (SOA)" };
+            soaItem.Click += async (_, _) => { await EnsureDetailLoadedForActionAsync(captured); await PrintOfficialDocumentAsync("soa"); };
+            var torItem = new MenuFlyoutItem { Text = "Transcript of Records (TOR)" };
+            torItem.Click += async (_, _) => { await EnsureDetailLoadedForActionAsync(captured); await PrintOfficialDocumentAsync("tor"); };
+            var schedItem = new MenuFlyoutItem { Text = "Study Schedule" };
+            schedItem.Click += async (_, _) => { await EnsureDetailLoadedForActionAsync(captured); await PrintOfficialDocumentAsync("schedule"); };
+            printSub.Items.Add(soaItem);
+            printSub.Items.Add(torItem);
+            printSub.Items.Add(schedItem);
+            flyout.Items.Add(printSub);
+
+            flyout.Items.Add(new MenuFlyoutSeparator());
+        }
 
         if (captured.IsTrashed)
         {
@@ -1097,6 +1600,11 @@ public sealed partial class StudentsPage : Page
         forceDelItem.Click += async (_, _) => await ConfirmAndForceDeleteStudentAsync(captured.Id, captured.FullName);
         flyout.Items.Add(forceDelItem);
 
+        return flyout;
+    }
+
+    private Button BuildRowActionsButton(StudentDirectoryItemDto student)
+    {
         var btn = new Button
         {
             Width = 28,
@@ -1105,7 +1613,7 @@ public sealed partial class StudentsPage : Page
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Center,
-            Flyout = flyout,
+            Flyout = BuildStudentContextMenu(student),
             Content = new FontIcon { Glyph = "\uE712", FontSize = 13 },
         };
         ToolTipService.SetToolTip(btn, "Student actions");
@@ -1159,6 +1667,24 @@ public sealed partial class StudentsPage : Page
     {
         var queueIds = _students.Select(s => s.Id).ToList();
         Frame?.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs(studentId, queueIds, initialTab));
+    }
+
+    private void OpenStudentInNewTab(string studentId, string fullName)
+    {
+        var queueIds = _students.Select(s => s.Id).ToList();
+        if (App.MainWindowInstance is not null)
+        {
+            App.MainWindowInstance.OpenPageInTab(
+                "students",
+                typeof(StudentDetailPage),
+                new StudentDetailNavArgs(studentId, queueIds),
+                string.IsNullOrWhiteSpace(fullName) ? "Student Profile" : fullName,
+                "\uE77B");
+        }
+        else
+        {
+            NavigateToStudentDetail(studentId);
+        }
     }
 
     private void NavigateToStudentForm(string? studentId = null, bool isEdit = false)
@@ -1287,11 +1813,590 @@ public sealed partial class StudentsPage : Page
         {
             _selectedDetail = res.Data;
             RenderDetailInspector(res.Data);
+            RenderMasterDossier(res.Data);
         }
         else
         {
             RenderSummaryOnlyInspector(summary);
+            RenderMasterSummaryOnly(summary);
         }
+    }
+
+    // ========================================================================
+    // Master-Detail Live Student Dossier Engine (Milestone 2 Native Hub)
+    // ========================================================================
+
+    private async Task EnsureDetailLoadedForActionAsync(StudentDirectoryItemDto summary)
+    {
+        if (string.Equals(_selectedStudentId, summary.Id, StringComparison.OrdinalIgnoreCase) && _selectedDetail is not null)
+        {
+            return;
+        }
+
+        _selectedStudentId = summary.Id;
+        await LoadSelectedStudentDetailAsync(summary);
+    }
+
+    private async Task SelectMasterStudentAsync(StudentDirectoryItemDto summary, string? tab = null)
+    {
+        var changed = !string.Equals(_selectedStudentId, summary.Id, StringComparison.OrdinalIgnoreCase);
+        _selectedStudentId = summary.Id;
+        if (!string.IsNullOrWhiteSpace(tab))
+        {
+            _activeMasterTab = tab;
+        }
+
+        MasterDossierEmptyPanel.Visibility = Visibility.Collapsed;
+        MasterDossierContentGrid.Visibility = Visibility.Visible;
+        MasterActionInfoBar.IsOpen = false;
+
+        if (changed)
+        {
+            RenderMasterRoster();
+        }
+        BuildMasterTabStrip();
+        ApplyActiveMasterTab();
+        RenderMasterSummaryOnly(summary);
+        await LoadSelectedStudentDetailAsync(summary);
+    }
+
+    private async Task StepMasterRosterAsync(int delta)
+    {
+        if (_students.Count == 0) return;
+        var idx = _students.FindIndex(s => s.Id == _selectedStudentId);
+        var next = idx < 0 ? 0 : Math.Clamp(idx + delta, 0, _students.Count - 1);
+        if (next != idx)
+        {
+            await SelectMasterStudentAsync(_students[next]);
+            if (next >= 0 && next < MasterRosterListView.Items.Count)
+            {
+                MasterRosterListView.ScrollIntoView(MasterRosterListView.Items[next]);
+            }
+        }
+    }
+
+    private async void MasterRosterListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isReady || _suppressMasterRosterSelection)
+        {
+            return;
+        }
+
+        if (MasterRosterListView.SelectedItem is FrameworkElement fe && fe.Tag is StudentDirectoryItemDto student)
+        {
+            await SelectMasterStudentAsync(student);
+        }
+    }
+
+    private void BuildMasterTabStrip()
+    {
+        MasterTabStrip.Children.Clear();
+        var dossier = _selectedDetail?.Dossier;
+        var docsLabel = dossier is not null && dossier.Summary.RequiredTotal > 0
+            ? $"Docs ({dossier.Summary.CompliantCount}/{dossier.Summary.RequiredTotal})"
+            : "Docs";
+        var holdsCount = _selectedDetail?.ActiveHolds?.Count ?? 0;
+        var holdsLabel = holdsCount > 0 ? $"Holds ({holdsCount})" : "Holds";
+
+        var tabs = new (string Key, string Label)[]
+        {
+            ("summary", "Summary"),
+            ("documents", docsLabel),
+            ("holds", holdsLabel),
+            ("portal", "Portal"),
+            ("tuition", "Tuition"),
+            ("profile", "Profile"),
+        };
+
+        foreach (var (key, label) in tabs)
+        {
+            var captured = key;
+            var active = string.Equals(_activeMasterTab, key, StringComparison.OrdinalIgnoreCase);
+
+            var content = new StackPanel { Spacing = 0 };
+            content.Children.Add(new TextBlock
+            {
+                Text = label,
+                Margin = new Thickness(10, 9, 10, 8),
+                FontSize = 12.5,
+                FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = BrushOf(active ? "KoBrandAccentTextBrush" : "TextFillColorSecondaryBrush"),
+            });
+            content.Children.Add(new Border
+            {
+                Height = 2.5,
+                CornerRadius = new CornerRadius(1.5),
+                Background = active ? BrushOf("KoBrandAccentBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            });
+
+            var btn = new Button
+            {
+                Padding = new Thickness(0),
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(4),
+                Content = content,
+            };
+            btn.Click += (_, _) =>
+            {
+                _activeMasterTab = captured;
+                BuildMasterTabStrip();
+                ApplyActiveMasterTab();
+            };
+
+            MasterTabStrip.Children.Add(btn);
+        }
+    }
+
+    private void ApplyActiveMasterTab()
+    {
+        MasterTabSummaryPanel.Visibility = _activeMasterTab == "summary" ? Visibility.Visible : Visibility.Collapsed;
+        MasterTabDocumentsPanel.Visibility = _activeMasterTab == "documents" ? Visibility.Visible : Visibility.Collapsed;
+        MasterTabHoldsPanel.Visibility = _activeMasterTab == "holds" ? Visibility.Visible : Visibility.Collapsed;
+        MasterTabPortalPanel.Visibility = _activeMasterTab == "portal" ? Visibility.Visible : Visibility.Collapsed;
+        MasterTabTuitionPanel.Visibility = _activeMasterTab == "tuition" ? Visibility.Visible : Visibility.Collapsed;
+        MasterTabProfilePanel.Visibility = _activeMasterTab == "profile" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void MasterKpiDocs_Click(object sender, RoutedEventArgs e)
+    {
+        _activeMasterTab = "documents";
+        BuildMasterTabStrip();
+        ApplyActiveMasterTab();
+    }
+
+    private void MasterKpiTuition_Click(object sender, RoutedEventArgs e)
+    {
+        _activeMasterTab = "tuition";
+        BuildMasterTabStrip();
+        ApplyActiveMasterTab();
+    }
+
+    private void MasterKpiProfile_Click(object sender, RoutedEventArgs e)
+    {
+        _activeMasterTab = "profile";
+        BuildMasterTabStrip();
+        ApplyActiveMasterTab();
+    }
+
+    private void RenderMasterSummaryOnly(StudentDirectoryItemDto s)
+    {
+        MasterDetailAvatar.DisplayName = s.FullName;
+        MasterDetailNameText.Text = s.FullName;
+        MasterDetailIdPillText.Text = s.StudentId;
+        MasterDetailMetaText.Text = $"{s.Program} · {s.YearLevel}";
+
+        var statusLabel = s.IsTrashed ? "Trashed" : s.Status;
+        var (sbg, sfg) = ResolveStatusTone(statusLabel);
+        MasterDetailStatusBadge.Background = BrushOf(sbg);
+        MasterDetailStatusText.Foreground = BrushOf(sfg);
+        MasterDetailStatusText.Text = statusLabel;
+
+        ApplyMasterClearanceVisual(s.IsCleared && s.ActiveHoldsCount == 0, s.ActiveHoldsCount);
+
+        var isTrashed = s.IsTrashed || _activeTriage == "trashed";
+        MasterMenuArchiveItem.Visibility = isTrashed ? Visibility.Collapsed : Visibility.Visible;
+        MasterMenuRestoreItem.Visibility = isTrashed ? Visibility.Visible : Visibility.Collapsed;
+        MasterEditButton.IsEnabled = !isTrashed;
+        MasterQuickEditStudioBtn.IsEnabled = !isTrashed;
+        MasterQuickDocStudioBtn.IsEnabled = !isTrashed;
+        MasterQuickEnrollBtn.IsEnabled = !isTrashed;
+
+        MasterKpiDocsValue.Text = s.DocsRequiredTotal > 0 ? s.DocsBadgeText : "—";
+        MasterKpiDocsSub.Text = s.DocsPendingReviewCount > 0
+            ? $"{s.DocsPendingReviewCount} awaiting review"
+            : "Required checklist";
+        MasterKpiBalanceValue.Text = s.Balance > 0 ? s.BalanceFormatted : "₱0.00";
+        MasterKpiBalanceSub.Text = s.Balance > 0 ? $"{s.PaidPercent}% paid" : "Fully settled";
+        MasterKpiProfileValue.Text = $"{s.ProfileCompletionPercent}%";
+        MasterKpiProfileSub.Text = s.ProfileCompletionPercent >= 85 ? "Ready for records" : "Needs profile details";
+
+        MasterPlacementCodeText.Text = Fallback(s.Program);
+        MasterPlacementTitleText.Text = Fallback(s.ProgramTitle);
+        MasterEmailText.Text = Fallback(s.Email);
+        MasterPhoneText.Text = Fallback(s.Phone);
+        MasterCategoryLrnText.Text = JoinNonEmpty(" · ", s.StudentType, string.IsNullOrWhiteSpace(s.Lrn) ? null : $"LRN {s.Lrn}");
+        MasterScholarshipText.Text = string.IsNullOrWhiteSpace(s.ScholarshipType) ? "None" : s.ScholarshipType;
+
+        _suppressMasterClearanceToggle = true;
+        MasterClearanceToggle.IsOn = s.IsCleared;
+        MasterClearanceToggle.IsEnabled = !isTrashed;
+        _suppressMasterClearanceToggle = false;
+    }
+
+    private void RenderMasterDossier(StudentDetailDto d)
+    {
+        MasterDetailAvatar.DisplayName = d.FullName;
+        MasterDetailNameText.Text = d.FullName;
+        MasterDetailIdPillText.Text = d.StudentId;
+        MasterDetailMetaText.Text = $"{d.Program} · {d.YearLevel}";
+
+        var statusLabel = d.IsTrashed ? "Trashed" : d.Status;
+        var (sbg, sfg) = ResolveStatusTone(statusLabel);
+        MasterDetailStatusBadge.Background = BrushOf(sbg);
+        MasterDetailStatusText.Foreground = BrushOf(sfg);
+        MasterDetailStatusText.Text = statusLabel;
+
+        var holdsCount = d.ActiveHolds?.Count ?? 0;
+        ApplyMasterClearanceVisual(d.IsCleared && holdsCount == 0, holdsCount);
+
+        var isTrashed = d.IsTrashed || _activeTriage == "trashed";
+        MasterMenuArchiveItem.Visibility = isTrashed ? Visibility.Collapsed : Visibility.Visible;
+        MasterMenuRestoreItem.Visibility = isTrashed ? Visibility.Visible : Visibility.Collapsed;
+        MasterEditButton.IsEnabled = !isTrashed;
+        MasterQuickEditStudioBtn.IsEnabled = !isTrashed;
+        MasterQuickDocStudioBtn.IsEnabled = !isTrashed;
+        MasterQuickEnrollBtn.IsEnabled = !isTrashed;
+
+        BuildMasterTabStrip();
+
+        // KPI Tiles
+        var dossier = d.Dossier;
+        if (dossier is not null && dossier.Summary.RequiredTotal > 0)
+        {
+            MasterKpiDocsValue.Text = $"{dossier.Summary.CompliantCount} / {dossier.Summary.RequiredTotal}";
+            MasterKpiDocsSub.Text = dossier.Summary.PendingReviewCount > 0
+                ? $"{dossier.Summary.PendingReviewCount} pending review"
+                : $"{dossier.Summary.CompliancePercent}% compliant";
+        }
+        else
+        {
+            MasterKpiDocsValue.Text = "—";
+            MasterKpiDocsSub.Text = "No required slots";
+        }
+
+        MasterKpiBalanceValue.Text = d.Balance > 0 ? $"₱{d.Balance:N2}" : "₱0.00";
+        MasterKpiBalanceSub.Text = d.Balance > 0 ? $"{d.CollectionPercent}% collected" : "Fully settled";
+
+        var pct = d.ProfileCompletion?.Percentage ?? 0;
+        MasterKpiProfileValue.Text = d.ProfileCompletion is not null ? $"{pct}%" : "—";
+        MasterKpiProfileSub.Text = pct >= 85 ? "Complete profile" : "Click to inspect fields";
+
+        // Guided Quick Edit Row
+        _suppressDrawerQuickEdit = true;
+        SelectComboByTag(MasterQuickStatusCombo, d.StatusKey);
+        SelectComboByTag(MasterQuickYearCombo, d.AcademicYear.ToString(CultureInfo.InvariantCulture));
+        MasterQuickSaveButton.IsEnabled = false;
+        MasterQuickStatusCombo.IsEnabled = !isTrashed;
+        MasterQuickYearCombo.IsEnabled = !isTrashed;
+        _suppressDrawerQuickEdit = false;
+
+        // Guided Term Clearance Row
+        _suppressMasterClearanceToggle = true;
+        MasterClearanceToggle.IsOn = d.IsCleared;
+        MasterClearanceToggle.IsEnabled = !isTrashed;
+        _suppressMasterClearanceToggle = false;
+        MasterClearanceHintText.Text = d.IsCleared
+            ? (holdsCount > 0 ? $"Cleared, but {holdsCount} active hold(s) still restrict actions." : "Cleared for enrollment and official grade release.")
+            : "Pending — student is blocked from grade release until cleared.";
+
+        // Placement & Contact Snapshot
+        MasterPlacementCodeText.Text = Fallback(d.Program);
+        MasterPlacementTitleText.Text = Fallback(d.ProgramTitle);
+        MasterEmailText.Text = Fallback(d.Email);
+        MasterPhoneText.Text = Fallback(d.Phone);
+        MasterCategoryLrnText.Text = JoinNonEmpty(" · ", d.StudentTypeLabel, string.IsNullOrWhiteSpace(d.Lrn) ? null : $"LRN {d.Lrn}");
+        MasterScholarshipText.Text = string.IsNullOrWhiteSpace(d.ScholarshipType)
+            ? "None"
+            : (string.IsNullOrWhiteSpace(d.ScholarshipDetails) ? d.ScholarshipType : $"{d.ScholarshipType} ({d.ScholarshipDetails})");
+
+        // Tab 2: Documents
+        RenderDocumentsInto(d, MasterDocsReadinessText, MasterDocsProgressBar, MasterDocumentsListPanel);
+
+        // Tab 3: Holds
+        RenderHoldsInto(d.Id, d.ActiveHolds ?? [], MasterHoldsListPanel);
+
+        // Tab 4: Portal
+        if (d.LinkedUser is not null)
+        {
+            MasterPortalBadgeBorder.Background = BrushOf(d.LinkedUser.IsSuspended ? "KoDangerSoftBrush" : "KoSuccessSoftBrush");
+            MasterPortalBadgeText.Foreground = BrushOf(d.LinkedUser.IsSuspended ? "KoDangerBrush" : "KoSuccessBrush");
+            MasterPortalBadgeText.Text = d.LinkedUser.IsSuspended ? "Suspended" : "Linked";
+            MasterPortalStatusText.Text = $"UID #{d.LinkedUser.Id} · {d.LinkedUser.Email}";
+            MasterProvisionPortalButton.Content = "Resync & Send Reset Link";
+            MasterProvisionPortalButton.IsEnabled = !isTrashed;
+        }
+        else
+        {
+            MasterPortalBadgeBorder.Background = BrushOf("KoSurfaceSubtleBrush");
+            MasterPortalBadgeText.Foreground = BrushOf("TextFillColorSecondaryBrush");
+            MasterPortalBadgeText.Text = "Not Provisioned";
+            MasterPortalStatusText.Text = string.IsNullOrWhiteSpace(d.Email)
+                ? "Add an email address to this student before provisioning a portal login."
+                : $"Ready to create student portal login for {d.Email}.";
+            MasterProvisionPortalButton.Content = "Provision Portal Account";
+            MasterProvisionPortalButton.IsEnabled = !isTrashed && !string.IsNullOrWhiteSpace(d.Email);
+        }
+
+        // Tab 5: Tuition
+        MasterTuitionBar.Value = d.OverallTuition > 0 ? d.CollectionPercent : 100;
+        MasterTuitionPercentText.Text = d.OverallTuition > 0 ? $"{d.CollectionPercent}% collected this term" : "No assessed tuition";
+        MasterTotalTuitionText.Text = $"₱{d.OverallTuition:N2}";
+        MasterPaidText.Text = $"₱{d.TotalPaid:N2}";
+        MasterBalanceText.Text = d.Balance > 0 ? $"₱{d.Balance:N2}" : "₱0.00";
+        RenderMasterRecentPayments(d.RecentPayments ?? []);
+
+        // Tab 6: Profile
+        RenderMasterProfileSnapshot(d);
+    }
+
+    private void ApplyMasterClearanceVisual(bool isCleared, int holdsCount)
+    {
+        if (holdsCount > 0)
+        {
+            MasterDetailClearanceBadge.Background = BrushOf("KoDangerSoftBrush");
+            MasterDetailClearanceText.Foreground = BrushOf("KoDangerBrush");
+            MasterDetailClearanceText.Text = $"{holdsCount} Hold{(holdsCount == 1 ? "" : "s")}";
+        }
+        else
+        {
+            MasterDetailClearanceBadge.Background = BrushOf(isCleared ? "KoSuccessSoftBrush" : "KoWarningSoftBrush");
+            MasterDetailClearanceText.Foreground = BrushOf(isCleared ? "KoSuccessBrush" : "KoWarningBrush");
+            MasterDetailClearanceText.Text = isCleared ? "Cleared" : "Pending";
+        }
+    }
+
+    private void RenderMasterRecentPayments(List<StudentRecentPaymentDto> payments)
+    {
+        MasterRecentPaymentsPanel.Children.Clear();
+        if (payments.Count == 0)
+        {
+            MasterRecentPaymentsPanel.Children.Add(CreateMutedLabel("No recorded tuition payments for this student yet."));
+            return;
+        }
+
+        var monoFont = new FontFamily("Cascadia Mono, Consolas");
+        foreach (var p in payments.Take(6))
+        {
+            var row = new Grid
+            {
+                Padding = new Thickness(10, 7, 10, 7),
+                Background = BrushOf("KoSurfaceSubtleBrush"),
+                CornerRadius = new CornerRadius(6),
+                ColumnSpacing = 10,
+            };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var left = new StackPanel { Spacing = 1 };
+            left.Children.Add(new TextBlock { Text = JoinNonEmpty(" · ", p.ReceiptNumber, p.PaymentMethod), FontSize = 12, FontWeight = FontWeights.SemiBold });
+            left.Children.Add(new TextBlock { Text = Fallback(p.PaidAt), FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush") });
+
+            var amt = new TextBlock
+            {
+                Text = $"₱{p.Amount:N2}",
+                FontFamily = monoFont,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = BrushOf("KoSuccessBrush"),
+            };
+
+            Grid.SetColumn(left, 0);
+            Grid.SetColumn(amt, 1);
+            row.Children.Add(left);
+            row.Children.Add(amt);
+            MasterRecentPaymentsPanel.Children.Add(row);
+        }
+    }
+
+    private void RenderMasterProfileSnapshot(StudentDetailDto d)
+    {
+        MasterProfileDetailsPanel.Children.Clear();
+        var rows = new (string Label, string Value)[]
+        {
+            ("Date of Birth & Gender", JoinNonEmpty(" · ", d.BirthDateLabel, d.Gender)),
+            ("Civil Status & Nationality", JoinNonEmpty(" · ", d.CivilStatus, d.Nationality, d.Religion)),
+            ("Current Address", Fallback(string.IsNullOrWhiteSpace(d.CurrentAddress) ? d.Address : d.CurrentAddress)),
+            ("Permanent Address", Fallback(d.PermanentAddress)),
+            ("Emergency Contact", JoinNonEmpty(" · ", d.EmergencyContactName, d.EmergencyContactRelationship, d.EmergencyContactPhone)),
+            ("Parents / Guardian", JoinNonEmpty(" · ",
+                string.IsNullOrWhiteSpace(d.FatherName) ? null : $"Father: {d.FatherName}",
+                string.IsNullOrWhiteSpace(d.MotherName) ? null : $"Mother: {d.MotherName}",
+                string.IsNullOrWhiteSpace(d.GuardianName) ? null : $"Guardian: {d.GuardianName}")),
+            ("Prior School", JoinNonEmpty(" · ", d.SeniorHighSchool, d.CollegeSchool)),
+            ("Remarks", Fallback(d.Remarks)),
+        };
+
+        foreach (var (label, val) in rows)
+        {
+            var g = new Grid { ColumnSpacing = 14 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(165) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock { Text = label, FontSize = 12, Foreground = BrushOf("TextFillColorSecondaryBrush") };
+            var v = new TextBlock { Text = val, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(v, 1);
+            g.Children.Add(lbl);
+            g.Children.Add(v);
+            MasterProfileDetailsPanel.Children.Add(g);
+        }
+    }
+
+    private void MasterQuickEdit_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isReady || _suppressDrawerQuickEdit || _selectedDetail is null)
+        {
+            return;
+        }
+
+        var nextStatus = MasterQuickStatusCombo.SelectedItem is ComboBoxItem si ? si.Tag?.ToString() : _selectedDetail.StatusKey;
+        var nextYrStr = MasterQuickYearCombo.SelectedItem is ComboBoxItem yi ? yi.Tag?.ToString() : _selectedDetail.AcademicYear.ToString(CultureInfo.InvariantCulture);
+        MasterQuickSaveButton.IsEnabled = !string.Equals(nextStatus, _selectedDetail.StatusKey, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(nextYrStr, _selectedDetail.AcademicYear.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async void MasterQuickSaveButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedDetail is null) return;
+
+        var nextStatus = MasterQuickStatusCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? _selectedDetail.StatusKey) : _selectedDetail.StatusKey;
+        var nextYear = MasterQuickYearCombo.SelectedItem is ComboBoxItem yi && int.TryParse(yi.Tag?.ToString(), out var y) ? y : _selectedDetail.AcademicYear;
+
+        MasterQuickSaveButton.IsEnabled = false;
+        var res = await _studentService.QuickUpdateStudentAsync(_selectedDetail.Id, nextStatus, nextYear);
+        ShowActionResult(res);
+        if (res.IsSuccess)
+        {
+            await LoadStudentsAsync(_selectedDetail.Id, isSoftRefresh: true);
+        }
+    }
+
+    private async void MasterClearanceToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady || _suppressMasterClearanceToggle || _selectedDetail is null)
+        {
+            return;
+        }
+
+        var nextCleared = MasterClearanceToggle.IsOn;
+        if (nextCleared == _selectedDetail.IsCleared)
+        {
+            return;
+        }
+
+        MasterClearanceToggle.IsEnabled = false;
+        var res = await _studentService.ManageClearanceAsync(
+            _selectedDetail.Id,
+            nextCleared,
+            nextCleared ? "Cleared via Desktop" : "Marked pending via Desktop");
+        MasterClearanceToggle.IsEnabled = true;
+        ShowActionResult(res);
+        if (res.IsSuccess)
+        {
+            await LoadStudentsAsync(_selectedDetail.Id, isSoftRefresh: true);
+        }
+        else
+        {
+            _suppressMasterClearanceToggle = true;
+            MasterClearanceToggle.IsOn = _selectedDetail.IsCleared;
+            _suppressMasterClearanceToggle = false;
+        }
+    }
+
+    private async void MasterProvisionPortal_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedDetail is null) return;
+        var mode = _selectedDetail.LinkedUser is null ? "create" : "repair";
+        var res = await _studentService.ProvisionPortalAccountAsync(_selectedDetail.Id, _selectedDetail.Email, mode, MasterPortalSendResetToggle.IsOn);
+        ShowActionResult(res);
+        if (res.IsSuccess) await LoadStudentsAsync(_selectedDetail.Id, isSoftRefresh: true);
+    }
+
+    private void MasterCopyIdButton_Click(object sender, RoutedEventArgs e)
+    {
+        var idText = MasterDetailIdPillText.Text;
+        if (!string.IsNullOrWhiteSpace(idText) && idText != "—")
+        {
+            CopyToClipboard(idText, $"Copied Student ID {idText}");
+        }
+    }
+
+    private void MasterOpenInNewTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_selectedStudentId))
+        {
+            InspectorSplitView.IsPaneOpen = false;
+            OpenStudentInNewTab(_selectedStudentId, _selectedDetail?.FullName ?? MasterDetailNameText.Text);
+        }
+    }
+
+    private async void MasterPrintSoa_Click(object sender, RoutedEventArgs e) => await PrintOfficialDocumentAsync("soa");
+    private async void MasterPrintTor_Click(object sender, RoutedEventArgs e) => await PrintOfficialDocumentAsync("tor");
+    private async void MasterPrintSchedule_Click(object sender, RoutedEventArgs e) => await PrintOfficialDocumentAsync("schedule");
+
+    private async Task PrintOfficialDocumentAsync(string kind)
+    {
+        if (_selectedDetail is null) return;
+        var d = _selectedDetail;
+        string apiPath;
+        string fileName;
+        string title;
+        List<string> lines;
+
+        switch (kind)
+        {
+            case "tor":
+                apiPath = $"/api/v1/admin/students/{d.Id}/tor";
+                fileName = $"TOR_{d.StudentId}.pdf";
+                title = $"Transcript of Records — {d.FullName}";
+                lines =
+                [
+                    "OFFICIAL TRANSCRIPT OF RECORDS (TOR)",
+                    $"Student: {d.FullName} · ID: {d.StudentId} · LRN: {Fallback(d.Lrn)}",
+                    $"Program: {d.Program} — {d.ProgramTitle} · {d.YearLevel}",
+                    "----------------------------------------------------------------------",
+                ];
+                foreach (var subj in (d.Checklist ?? []).SelectMany(y => y.Semesters).SelectMany(s => s.Subjects).Where(s => s.IsEnrolled).Take(20))
+                {
+                    lines.Add($"{subj.Code,-10} {subj.Title,-34} {subj.Units,4:0.#}u  Grade: {subj.Grade ?? "IP"}");
+                }
+                break;
+
+            case "schedule":
+                apiPath = $"/api/v1/admin/students/{d.Id}/schedule";
+                fileName = $"Schedule_{d.StudentId}.pdf";
+                title = $"Study Schedule — {d.FullName}";
+                lines =
+                [
+                    "STUDENT STUDY SCHEDULE & CLASS LOAD",
+                    $"Student: {d.FullName} · ID: {d.StudentId}",
+                    $"Program: {d.Program} · {d.YearLevel}",
+                    "----------------------------------------------------------------------",
+                ];
+                foreach (var c in d.EnrolledClasses ?? [])
+                {
+                    lines.Add($"{c.SubjectCode,-10} {c.SubjectTitle,-30} ({c.Units:0.#}u) · {c.Section ?? "TBA"} · {c.Schedule ?? "TBA"}");
+                }
+                break;
+
+            default:
+                apiPath = $"/api/v1/admin/students/{d.Id}/soa";
+                fileName = $"SOA_{d.StudentId}.pdf";
+                title = $"Statement of Account — {d.FullName}";
+                lines =
+                [
+                    "STATEMENT OF ACCOUNT (SOA)",
+                    $"Student: {d.FullName} · ID: {d.StudentId}",
+                    $"Program: {d.Program} · {d.YearLevel}",
+                    "----------------------------------------------------------------------",
+                    $"Overall Assessment:  PHP {d.OverallTuition:N2}",
+                    $"Total Paid:          PHP {d.TotalPaid:N2}",
+                    $"Balance Due:         PHP {d.Balance:N2}",
+                ];
+                break;
+        }
+
+        var fetched = await _documentService.FetchDocumentAsync(apiPath, fileName, title, previewLines: lines);
+        if (!fetched.IsSuccess)
+        {
+            ShowActionResult(ApiResult<string>.Failure(fetched.ErrorMessage ?? "Could not generate document preview."));
+            return;
+        }
+
+        var dlg = new DocumentPreviewDialog(fetched) { XamlRoot = XamlRoot };
+        await dlg.ShowAsync();
     }
 
     private void RenderSummaryOnlyInspector(StudentDirectoryItemDto s)
@@ -1395,28 +2500,31 @@ public sealed partial class StudentsPage : Page
         DetailClearanceText.Text = isCleared ? "Cleared" : "Not Cleared";
     }
 
-    private void RenderDrawerDocuments(StudentDetailDto d)
+    private void RenderDrawerDocuments(StudentDetailDto d) =>
+        RenderDocumentsInto(d, DrawerDocsReadinessText, DrawerDocsProgressBar, DocumentsListPanel);
+
+    private void RenderDocumentsInto(StudentDetailDto d, TextBlock readinessText, ProgressBar progressBar, StackPanel hostPanel)
     {
-        DocumentsListPanel.Children.Clear();
+        hostPanel.Children.Clear();
         if (d.IsTrashed)
         {
-            DrawerDocsReadinessText.Text = "Record is in Trash";
-            DrawerDocsProgressBar.Value = 0;
-            DocumentsListPanel.Children.Add(CreateMutedLabel("Restore this student first to manage their documents."));
+            readinessText.Text = "Record is in Trash";
+            progressBar.Value = 0;
+            hostPanel.Children.Add(CreateMutedLabel("Restore this student first to manage their documents."));
             return;
         }
 
         var dossier = d.Dossier;
         if (dossier is null || dossier.Slots.Count == 0)
         {
-            DrawerDocsReadinessText.Text = "Checklist Readiness";
-            DrawerDocsProgressBar.Value = 0;
-            DocumentsListPanel.Children.Add(CreateMutedLabel("No document slots configured."));
+            readinessText.Text = "Checklist Readiness";
+            progressBar.Value = 0;
+            hostPanel.Children.Add(CreateMutedLabel("No document slots configured."));
             return;
         }
 
-        DrawerDocsReadinessText.Text = $"Checklist Readiness ({dossier.Summary.CompliantCount}/{dossier.Summary.RequiredTotal} · {dossier.Summary.CompliancePercent}%)";
-        DrawerDocsProgressBar.Value = dossier.Summary.CompliancePercent;
+        readinessText.Text = $"Checklist Readiness ({dossier.Summary.CompliantCount}/{dossier.Summary.RequiredTotal} · {dossier.Summary.CompliancePercent}%)";
+        progressBar.Value = dossier.Summary.CompliancePercent;
 
         foreach (var slot in dossier.Slots)
         {
@@ -1487,7 +2595,7 @@ public sealed partial class StudentsPage : Page
                 {
                     var res = await _studentService.ReviewDocumentSlotAsync(d.Id, capturedSlot.Key, "verify");
                     ShowActionResult(res.IsSuccess ? ApiResult<string>.Success($"Verified {capturedSlot.Label}.") : ApiResult<string>.Failure(res.ErrorMessage ?? "Failed."));
-                    if (res.IsSuccess) await LoadStudentsAsync(d.Id);
+                    if (res.IsSuccess) await LoadStudentsAsync(d.Id, isSoftRefresh: true);
                 };
                 actions.Children.Add(verBtn);
             }
@@ -1504,7 +2612,7 @@ public sealed partial class StudentsPage : Page
                 {
                     var res = await _studentService.ReviewDocumentSlotAsync(d.Id, capturedSlot.Key, "physical");
                     ShowActionResult(res.IsSuccess ? ApiResult<string>.Success($"Marked {capturedSlot.Label} as physical copy on file.") : ApiResult<string>.Failure(res.ErrorMessage ?? "Failed."));
-                    if (res.IsSuccess) await LoadStudentsAsync(d.Id);
+                    if (res.IsSuccess) await LoadStudentsAsync(d.Id, isSoftRefresh: true);
                 };
                 actions.Children.Add(physBtn);
             }
@@ -1514,16 +2622,19 @@ public sealed partial class StudentsPage : Page
 
             stack.Children.Add(actions);
             card.Child = stack;
-            DocumentsListPanel.Children.Add(card);
+            hostPanel.Children.Add(card);
         }
     }
 
-    private void RenderHolds(string studentId, List<StudentHoldDetailDto> holds)
+    private void RenderHolds(string studentId, List<StudentHoldDetailDto> holds) =>
+        RenderHoldsInto(studentId, holds, HoldsListPanel);
+
+    private void RenderHoldsInto(string studentId, List<StudentHoldDetailDto> holds, StackPanel hostPanel)
     {
-        HoldsListPanel.Children.Clear();
+        hostPanel.Children.Clear();
         if (holds.Count == 0)
         {
-            HoldsListPanel.Children.Add(CreateMutedLabel("No active holds on this student record."));
+            hostPanel.Children.Add(CreateMutedLabel("No active holds — student is in good standing."));
             return;
         }
 
@@ -1580,7 +2691,7 @@ public sealed partial class StudentsPage : Page
                 releaseBtn.IsEnabled = false;
                 var res = await _studentService.ReleaseHoldAsync(studentId, holdId, "Released via KoAkademy Desktop");
                 ShowActionResult(res);
-                if (res.IsSuccess) await LoadStudentsAsync(studentId);
+                if (res.IsSuccess) await LoadStudentsAsync(studentId, isSoftRefresh: true);
             };
 
             Grid.SetColumn(left, 0);
@@ -1588,7 +2699,7 @@ public sealed partial class StudentsPage : Page
             grid.Children.Add(left);
             grid.Children.Add(releaseBtn);
             card.Child = grid;
-            HoldsListPanel.Children.Add(card);
+            hostPanel.Children.Add(card);
         }
     }
 
@@ -2692,7 +3803,7 @@ public sealed partial class StudentsPage : Page
 
     private async void FilterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressFilters) return;
+        if (!_isReady || _suppressFilters) return;
 
         _selectedCourseId = ProgramFilterComboBox.SelectedItem is ComboBoxItem c ? (c.Tag?.ToString() ?? "all") : "all";
         _selectedStatus = StatusFilterComboBox.SelectedItem is ComboBoxItem st ? (st.Tag?.ToString() ?? "all") : "all";
@@ -2703,62 +3814,130 @@ public sealed partial class StudentsPage : Page
         _selectedScholarship = ScholarshipFilterComboBox.SelectedItem is ComboBoxItem sc ? (sc.Tag?.ToString() ?? "all") : "all";
         _selectedIndigenous = IndigenousFilterComboBox.SelectedItem is ComboBoxItem ip ? (ip.Tag?.ToString() ?? "all") : "all";
 
+        SyncAllFilterControlsFromState();
+        _currentPage = 1;
+        await LoadStudentsAsync(isSoftRefresh: true);
+    }
+
+    private async void MasterFilterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isReady || _suppressFilters) return;
+
+        _selectedCourseId = MasterProgramFilterCombo.SelectedItem is ComboBoxItem c ? (c.Tag?.ToString() ?? "all") : "all";
+        _selectedStatus = MasterStatusFilterCombo.SelectedItem is ComboBoxItem st ? (st.Tag?.ToString() ?? "all") : "all";
+        _selectedType = MasterTypeFilterCombo.SelectedItem is ComboBoxItem tp ? (tp.Tag?.ToString() ?? "all") : "all";
+        _selectedYear = MasterYearFilterCombo.SelectedItem is ComboBoxItem yr ? (yr.Tag?.ToString() ?? "all") : "all";
+        _selectedTermEnroll = MasterTermFilterCombo.SelectedItem is ComboBoxItem te ? (te.Tag?.ToString() ?? "all") : "all";
+        _selectedClearance = MasterClearanceFilterCombo.SelectedItem is ComboBoxItem cl ? (cl.Tag?.ToString() ?? "all") : "all";
+        _selectedScholarship = MasterScholarshipFilterCombo.SelectedItem is ComboBoxItem sc ? (sc.Tag?.ToString() ?? "all") : "all";
+        _selectedIndigenous = MasterIndigenousFilterCombo.SelectedItem is ComboBoxItem ip ? (ip.Tag?.ToString() ?? "all") : "all";
+
+        SyncAllFilterControlsFromState();
         _currentPage = 1;
         await LoadStudentsAsync(isSoftRefresh: true);
     }
 
     private async void SortComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressFilters) return;
+        if (!_isReady || _suppressFilters) return;
         if (SortComboBox.SelectedItem is ComboBoxItem item && item.Tag is string raw)
         {
             var parts = raw.Split(':');
             _sortField = parts[0];
             _sortDir = parts.Length > 1 ? parts[1] : "desc";
+            SyncAllFilterControlsFromState();
             _currentPage = 1;
             await LoadStudentsAsync(isSoftRefresh: true);
+        }
+    }
+
+    private async void MasterSortComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isReady || _suppressFilters) return;
+        if (MasterSortComboBox.SelectedItem is ComboBoxItem item && item.Tag is string raw)
+        {
+            var parts = raw.Split(':');
+            _sortField = parts[0];
+            _sortDir = parts.Length > 1 ? parts[1] : "desc";
+            SyncAllFilterControlsFromState();
+            _currentPage = 1;
+            await LoadStudentsAsync(isSoftRefresh: true);
+        }
+    }
+
+    private void SyncViewModeButtons()
+    {
+        var primaryStyle = (Style)Application.Current.Resources["KoPrimaryButtonStyle"];
+        void ApplyPill(Button btn, bool active)
+        {
+            if (active)
+            {
+                btn.ClearValue(Button.BackgroundProperty);
+                btn.Style = primaryStyle;
+            }
+            else
+            {
+                btn.Style = null;
+                btn.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            }
+        }
+
+        ApplyPill(SplitViewModeButton, _viewMode == "split");
+        ApplyPill(TableViewModeButton, _viewMode == "list");
+        ApplyPill(CardsViewModeButton, _viewMode == "grid");
+        ListViewModeToggle.IsChecked = _viewMode == "list";
+        GridViewModeToggle.IsChecked = _viewMode == "grid";
+    }
+
+    private async void SplitViewModeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewMode == "split") return;
+        _viewMode = "split";
+        InspectorSplitView.IsPaneOpen = false;
+        if (_isMultiSelectMode)
+        {
+            SelectModeToggle.IsChecked = false;
+        }
+        SyncViewModeButtons();
+        RenderStudents();
+        if (_students.Count > 0)
+        {
+            var match = _students.FirstOrDefault(s => s.Id == _selectedStudentId) ?? _students[0];
+            await SelectMasterStudentAsync(match);
         }
     }
 
     private void ListViewModeToggle_Click(object sender, RoutedEventArgs e)
     {
         _viewMode = "list";
-        ListViewModeToggle.IsChecked = true;
-        GridViewModeToggle.IsChecked = false;
+        SyncViewModeButtons();
         RenderStudents();
     }
 
     private void GridViewModeToggle_Click(object sender, RoutedEventArgs e)
     {
         _viewMode = "grid";
-        ListViewModeToggle.IsChecked = false;
-        GridViewModeToggle.IsChecked = true;
+        SyncViewModeButtons();
         RenderStudents();
     }
 
     private async void ResetFiltersButton_Click(object sender, RoutedEventArgs e)
     {
-        _suppressFilters = true;
         _activeTriage = "all";
+        _suppressSearchSync = true;
         SearchBox.Text = string.Empty;
+        MasterSearchBox.Text = string.Empty;
+        _suppressSearchSync = false;
+
         _selectedCourseId = _selectedStatus = _selectedType = _selectedYear = _selectedTermEnroll = _selectedClearance = _selectedScholarship = _selectedIndigenous = "all";
         _sortField = "created_at";
         _sortDir = "desc";
         _currentPage = 1;
 
-        SelectComboByTag(ProgramFilterComboBox, "all");
-        SelectComboByTag(StatusFilterComboBox, "all");
-        SelectComboByTag(TypeFilterComboBox, "all");
-        SelectComboByTag(YearFilterComboBox, "all");
-        SelectComboByTag(TermEnrollFilterComboBox, "all");
-        SelectComboByTag(ClearanceFilterComboBox, "all");
-        SelectComboByTag(ScholarshipFilterComboBox, "all");
-        SelectComboByTag(IndigenousFilterComboBox, "all");
-        SortComboBox.SelectedIndex = 0;
-        _suppressFilters = false;
-
+        SyncAllFilterControlsFromState();
         UpdateBulkBarButtons();
         BuildTriageRail();
+        BuildMasterTriageChips();
         await LoadStudentsAsync(isSoftRefresh: true);
     }
 
@@ -2793,11 +3972,32 @@ public sealed partial class StudentsPage : Page
 
     private async void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+        if (!_isReady || _suppressSearchSync || args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
         {
             return;
         }
 
+        _suppressSearchSync = true;
+        MasterSearchBox.Text = sender.Text;
+        _suppressSearchSync = false;
+        await TriggerDebouncedSearchAsync();
+    }
+
+    private async void MasterSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (!_isReady || _suppressSearchSync || args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+        {
+            return;
+        }
+
+        _suppressSearchSync = true;
+        SearchBox.Text = sender.Text;
+        _suppressSearchSync = false;
+        await TriggerDebouncedSearchAsync();
+    }
+
+    private async Task TriggerDebouncedSearchAsync()
+    {
         _searchDebounceCts?.Cancel();
         _searchDebounceCts = new CancellationTokenSource();
         var ct = _searchDebounceCts.Token;
@@ -2835,9 +4035,21 @@ public sealed partial class StudentsPage : Page
 
     private void ShowActionResult(ApiResult<string> result)
     {
-        ActionInfoBar.Severity = result.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
-        ActionInfoBar.Message = result.IsSuccess ? (result.Data ?? "Saved.") : (result.ErrorMessage ?? "Action failed.");
-        ActionInfoBar.IsOpen = true;
+        var severity = result.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
+        var message = result.IsSuccess ? (result.Data ?? "Saved.") : (result.ErrorMessage ?? "Action failed.");
+
+        if (_viewMode == "split")
+        {
+            MasterActionInfoBar.Severity = severity;
+            MasterActionInfoBar.Message = message;
+            MasterActionInfoBar.IsOpen = true;
+        }
+        else
+        {
+            ActionInfoBar.Severity = severity;
+            ActionInfoBar.Message = message;
+            ActionInfoBar.IsOpen = true;
+        }
     }
 
     private void ShowPageActionResult(ApiResult<string> result)
