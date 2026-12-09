@@ -1182,7 +1182,7 @@ public sealed partial class StudentDocumentsHubPage : Page
     private async Task PreviewSlotAsync(StudentDocumentMatrixRowDto student, StudentDocumentSlotDto slot)
     {
         var fetched = await _documentService.FetchDocumentAsync(
-            slot.PreviewUrl ?? $"/api/v1/admin/students/{student.Id}/documents/fixed/{slot.Key}",
+            slot.PreviewUrl ?? StudentManagementService.BuildFixedDocumentPreviewUrl(student.Id, slot.Key, preview: true),
             slot.FileName ?? $"{slot.Key}.pdf",
             $"{slot.Label} — {student.FullName}",
             previewLines:

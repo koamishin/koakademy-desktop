@@ -39,12 +39,32 @@ public sealed class StudentManagementService
     private readonly string _localStorageDir;
 
     // Shared across Transient HttpClient lifetimes so endpoint discovery & TTL caches survive page switches.
-    private static readonly ConcurrentDictionary<string, bool> SupportsRichWorkspaceByHost = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly ConcurrentDictionary<string, bool> SupportsRichDetailByHost = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, bool> SupportsOptionsByHost = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, bool> SupportsDossierEndpointByHost = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, bool> SupportsDocumentsHubEndpointByHost = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, bool> SupportsDuplicatesEndpointByHost = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (StudentOptionsDto Data, DateTimeOffset ExpiresAt)> OptionsCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (StudentDirectoryWorkspaceDto Data, DateTimeOffset ExpiresAt)> DirectoryCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (StudentDetailDto Data, DateTimeOffset ExpiresAt)> DetailCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public static string MapSlotKeyToBackendDocumentType(string slotKey) => (slotKey ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "psa_birth_cert" or "psa" or "birth_cert" or "birth_certificate" => "birth_certificate",
+        "good_moral" or "good_moral_cert" => "good_moral_cert",
+        "form_138" => "form_138",
+        "form_137" => "form_137",
+        "picture_1x1" or "id_photo" => "picture_1x1",
+        "transfer_credentials" or "tor" or "honorable_dismissal" => "transfer_credentials",
+        "transcript_records" => "transcript_records",
+        var other => other,
+    };
+
+    public static string BuildFixedDocumentPreviewUrl(string studentId, string slotKey, bool preview = true)
+    {
+        var docType = MapSlotKeyToBackendDocumentType(slotKey);
+        var suffix = preview ? "?preview=1" : string.Empty;
+        return $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}/documents/fixed/{Uri.EscapeDataString(docType)}/file{suffix}";
+    }
 
     private static readonly TimeSpan OptionsTtl = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan DirectoryTtl = TimeSpan.FromSeconds(25);
@@ -175,7 +195,7 @@ public sealed class StudentManagementService
             return ApiResult<StudentOptionsDto>.Success(enriched);
         }
 
-        if (res.StatusCode == HttpStatusCode.NotFound)
+        if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
         {
             SupportsOptionsByHost[HostKey] = false;
             var fallback = EnrichOptionsDefaults(new StudentOptionsDto(null, null, null, null, null));
@@ -197,13 +217,17 @@ public sealed class StudentManagementService
             return $"{prefix}-{Random.Shared.Next(1000, 9999)}";
         }
 
-        var res = await SendGetAsync(
-            $"/api/v1/admin/students/generate-id?student_type={Uri.EscapeDataString(studentType)}",
-            StudentManagementJsonContext.Default.SimpleMessageResponse,
-            ct);
-        if (res.IsSuccess && !string.IsNullOrWhiteSpace(res.Data?.Id))
+        // KoAkademy returns `suggested_student_id` from GET /api/v1/admin/students/options?student_type=...
+        if (!SupportsOptionsByHost.TryGetValue(HostKey, out var supportsOpts) || supportsOpts)
         {
-            return res.Data.Id;
+            var res = await SendGetAsync(
+                $"/api/v1/admin/students/options?student_type={Uri.EscapeDataString(studentType)}",
+                StudentManagementJsonContext.Default.StudentOptionsEnvelope,
+                ct);
+            if (res.IsSuccess && !string.IsNullOrWhiteSpace(res.Data?.Data?.SuggestedStudentId))
+            {
+                return res.Data.Data.SuggestedStudentId;
+            }
         }
 
         return $"{prefix}-{Random.Shared.Next(1000, 9999)}";
@@ -347,27 +371,7 @@ public sealed class StudentManagementService
             ("page", Math.Max(1, page).ToString(CultureInfo.InvariantCulture)),
             ("per_page", Math.Clamp(perPage, 10, 100).ToString(CultureInfo.InvariantCulture)));
 
-        var tryRich = !SupportsRichWorkspaceByHost.TryGetValue(HostKey, out var supportsRich) || supportsRich;
-        if (tryRich)
-        {
-            var rich = await SendGetAsync($"/api/v1/admin/students/workspace{qs}", StudentManagementJsonContext.Default.StudentDirectoryWorkspaceDto, ct);
-            if (ct.IsCancellationRequested)
-            {
-                return ApiResult<StudentDirectoryWorkspaceDto>.Failure("Cancelled.");
-            }
-            if (rich.IsSuccess && rich.Data?.Data is not null)
-            {
-                SupportsRichWorkspaceByHost[HostKey] = true;
-                StoreDirectoryCache(cacheKey, rich.Data);
-                return rich;
-            }
-            if (rich.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
-            {
-                SupportsRichWorkspaceByHost[HostKey] = false;
-            }
-        }
-
-        // Fast direct call to /api/v1/admin/students endpoint (no repeated 404 penalty!)
+        // Direct call to KoAkademy's GET /api/v1/admin/students endpoint (zero 404/405 probe penalty)
         var legacy = await SendGetAsync($"/api/v1/admin/students{qs}", AdminWorkspaceJsonContext.Default.ListEnvelopeStudentItemDto, ct);
         if (ct.IsCancellationRequested)
         {
@@ -553,47 +557,25 @@ public sealed class StudentManagementService
             return ApiResult<StudentDetailDto>.Success(cached.Data);
         }
 
-        ApiResult<StudentDetailEnvelope> res;
-        var tryRich = !SupportsRichDetailByHost.TryGetValue(HostKey, out var supportsRich) || supportsRich;
-        if (tryRich)
-        {
-            res = await SendGetAsync(
-                $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}",
-                StudentManagementJsonContext.Default.StudentDetailEnvelope,
-                ct);
+        // KoAkademy serves student detail on GET /api/v1/admin/records/students/{student}
+        // (/api/v1/admin/students/{student} only accepts DELETE and returns 405 for GET).
+        var res = await SendGetAsync(
+            $"/api/v1/admin/records/students/{Uri.EscapeDataString(studentId)}",
+            StudentManagementJsonContext.Default.StudentDetailEnvelope,
+            ct);
 
-            if (ct.IsCancellationRequested)
-            {
-                return ApiResult<StudentDetailDto>.Failure("Cancelled.");
-            }
-
-            if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed || !res.IsSuccess)
-            {
-                if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
-                {
-                    SupportsRichDetailByHost[HostKey] = false;
-                }
-                res = await SendGetAsync(
-                    $"/api/v1/admin/records/students/{Uri.EscapeDataString(studentId)}",
-                    StudentManagementJsonContext.Default.StudentDetailEnvelope,
-                    ct);
-            }
-            else if (res.IsSuccess)
-            {
-                SupportsRichDetailByHost[HostKey] = true;
-            }
-        }
-        else
+        if (ct.IsCancellationRequested)
         {
-            res = await SendGetAsync(
-                $"/api/v1/admin/records/students/{Uri.EscapeDataString(studentId)}",
-                StudentManagementJsonContext.Default.StudentDetailEnvelope,
-                ct);
+            return ApiResult<StudentDetailDto>.Failure("Cancelled.");
         }
 
         if (res.IsSuccess && res.Data?.Data is not null)
         {
             var enriched = NormalizeStudentDetail(res.Data.Data);
+            if (enriched.Checklist is null or { Count: 0 })
+            {
+                enriched = await HydrateLiveChecklistAsync(enriched, ct);
+            }
             if (DetailCache.Count > 48)
             {
                 DetailCache.Clear();
@@ -602,7 +584,7 @@ public sealed class StudentManagementService
             return ApiResult<StudentDetailDto>.Success(enriched);
         }
 
-        return ApiResult<StudentDetailDto>.Failure(res.ErrorMessage ?? "Could not load student profile.");
+        return ApiResult<StudentDetailDto>.Failure(res.ErrorMessage ?? "Could not load student profile.", status: res.StatusCode);
     }
 
     private static StudentDetailDto NormalizeStudentDetail(StudentDetailDto d)
@@ -708,7 +690,1041 @@ public sealed class StudentManagementService
         return safe with
         {
             ProfileCompletion = safe.ProfileCompletion ?? ComputeProfileCompletion(safe),
+            Dossier = safe.Dossier ?? SynthesizeLiveDossier(safe),
         };
+    }
+
+    private sealed record LiveSubjectEnrollmentRow(
+        string Id,
+        string? SubjectId,
+        string? ClassId,
+        string? SchoolYear,
+        int? Semester,
+        int? AcademicYear,
+        string? SubjectCode,
+        string? SubjectTitle,
+        double Units,
+        string? Section,
+        string? FacultyName);
+
+    private sealed record LiveTermEnrollmentRow(
+        string Id,
+        string? Status,
+        string? SchoolYear,
+        int? Semester,
+        int? AcademicYear,
+        string? CourseId,
+        List<LiveSubjectEnrollmentRow> SubjectsEnrolled);
+
+    private sealed record LiveClassEnrollmentRow(
+        string Id,
+        string? ClassId,
+        bool IsActive,
+        string? Remarks,
+        string? PrelimGrade,
+        string? MidtermGrade,
+        string? FinalsGrade,
+        string? TotalAverage,
+        string? GradeSymbol,
+        string? GradeOutcome,
+        string? GradeQualityPoints,
+        bool? IsPassing,
+        bool IsGradesFinalized,
+        bool IsGradesVerified,
+        string? SubjectCode,
+        string? SubjectTitle,
+        string? Section,
+        string? FacultyName,
+        string? CreatedAt);
+
+    private async Task<StudentDetailDto> HydrateLiveChecklistAsync(StudentDetailDto detail, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(detail.Id))
+        {
+            return detail;
+        }
+
+        var encodedStudentId = Uri.EscapeDataString(detail.Id);
+
+        var intakeTask = !string.IsNullOrWhiteSpace(detail.CourseId)
+            ? SendGetAsync(
+                $"/api/v1/admin/enrollments/intake/subjects?course_id={Uri.EscapeDataString(detail.CourseId)}&student_id={encodedStudentId}",
+                EnrollmentManagementJsonContext.Default.IntakeSubjectsEnvelope,
+                ct)
+            : Task.FromResult(ApiResult<IntakeSubjectsEnvelope>.Failure("No course assigned."));
+
+        var termEnrollmentsTask = SendGetJsonAsync(
+            $"/api/enrollments?student_id={encodedStudentId}&per_page=100",
+            ct);
+
+        var classEnrollmentsTask = SendGetJsonAsync(
+            $"/api/class-enrollments?student_id={encodedStudentId}&per_page=100",
+            ct);
+
+        await Task.WhenAll(intakeTask, termEnrollmentsTask, classEnrollmentsTask);
+
+        var intakeSubjects = intakeTask.Result.IsSuccess && intakeTask.Result.Data?.Data is { Count: > 0 } fetchedIntake
+            ? fetchedIntake
+            : [];
+
+        List<LiveTermEnrollmentRow> termEnrollments;
+        using (var termDoc = termEnrollmentsTask.Result)
+        {
+            termEnrollments = ParseLiveTermEnrollments(termDoc);
+        }
+
+        List<LiveClassEnrollmentRow> classEnrollments;
+        using (var classDoc = classEnrollmentsTask.Result)
+        {
+            classEnrollments = ParseLiveClassEnrollments(classDoc);
+        }
+
+        // If the student detail omitted CourseId but a term enrollment has one, fetch the curriculum now.
+        if (intakeSubjects.Count == 0 && string.IsNullOrWhiteSpace(detail.CourseId))
+        {
+            var fallbackCourseId = termEnrollments
+                .Select(t => t.CourseId)
+                .FirstOrDefault(cid => !string.IsNullOrWhiteSpace(cid));
+            if (!string.IsNullOrWhiteSpace(fallbackCourseId))
+            {
+                var retryIntake = await SendGetAsync(
+                    $"/api/v1/admin/enrollments/intake/subjects?course_id={Uri.EscapeDataString(fallbackCourseId)}&student_id={encodedStudentId}",
+                    EnrollmentManagementJsonContext.Default.IntakeSubjectsEnvelope,
+                    ct);
+                if (retryIntake.IsSuccess && retryIntake.Data?.Data is { Count: > 0 } retryData)
+                {
+                    intakeSubjects = retryData;
+                    detail = detail with { CourseId = fallbackCourseId };
+                }
+            }
+        }
+
+        // Hydrate active term enrollment metadata when omitted by /api/v1/admin/records/students/{id}
+        var latestTerm = termEnrollments
+            .OrderByDescending(t => !string.Equals(t.Status, "cancelled", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(t.Status, "rejected", StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(t => int.TryParse(t.Id, out var tid) ? tid : 0)
+            .FirstOrDefault();
+
+        if (latestTerm is not null)
+        {
+            detail = detail with
+            {
+                CurrentEnrollmentId = !string.IsNullOrWhiteSpace(detail.CurrentEnrollmentId) ? detail.CurrentEnrollmentId : latestTerm.Id,
+                CurrentEnrollmentStatus = !string.IsNullOrWhiteSpace(detail.CurrentEnrollmentStatus) ? detail.CurrentEnrollmentStatus : latestTerm.Status,
+                CurrentSchoolYear = !string.IsNullOrWhiteSpace(detail.CurrentSchoolYear) ? detail.CurrentSchoolYear : latestTerm.SchoolYear,
+                CurrentSemester = detail.CurrentSemester > 0
+                    ? detail.CurrentSemester
+                    : (latestTerm.Semester is > 0 ? latestTerm.Semester.Value : 1),
+            };
+        }
+
+        var allSubjectEnrollments = termEnrollments
+            .SelectMany(t => t.SubjectsEnrolled)
+            .ToList();
+
+        var subjectEnrollmentsBySubjectId = allSubjectEnrollments
+            .Where(s => !string.IsNullOrWhiteSpace(s.SubjectId))
+            .GroupBy(s => s.SubjectId!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+        var subjectEnrollmentsByCode = new Dictionary<string, List<LiveSubjectEnrollmentRow>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var se in allSubjectEnrollments)
+        {
+            foreach (var token in ExtractSubjectCodeTokens(se.SubjectCode))
+            {
+                if (!subjectEnrollmentsByCode.TryGetValue(token, out var bucket))
+                {
+                    bucket = [];
+                    subjectEnrollmentsByCode[token] = bucket;
+                }
+                bucket.Add(se);
+            }
+        }
+
+        var classEnrollmentsByClassId = classEnrollments
+            .Where(c => !string.IsNullOrWhiteSpace(c.ClassId))
+            .GroupBy(c => c.ClassId!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+        var classEnrollmentsByCode = new Dictionary<string, List<LiveClassEnrollmentRow>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var ce in classEnrollments)
+        {
+            foreach (var token in ExtractSubjectCodeTokens(ce.SubjectCode))
+            {
+                if (!classEnrollmentsByCode.TryGetValue(token, out var bucket))
+                {
+                    bucket = [];
+                    classEnrollmentsByCode[token] = bucket;
+                }
+                bucket.Add(ce);
+            }
+        }
+
+        var activeClassesByCode = new Dictionary<string, StudentEnrolledClassDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (var ac in detail.EnrolledClasses ?? [])
+        {
+            foreach (var token in ExtractSubjectCodeTokens(ac.SubjectCode))
+            {
+                activeClassesByCode.TryAdd(token, ac);
+            }
+        }
+
+        var hasBlockingHold = (detail.ActiveHolds ?? []).Any(h => h.BlocksGradeRelease);
+        var builtSubjects = new List<(int Year, int Semester, StudentChecklistSubjectDto Subject)>();
+        var consumedSubjectIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var consumedCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var consumedClassEnrollmentIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in intakeSubjects)
+        {
+            var year = item.AcademicYear > 0 ? item.AcademicYear : 1;
+            var sem = item.Semester > 0 ? item.Semester : 1;
+            var codeKey = NormalizeSubjectCode(item.Code);
+            if (!string.IsNullOrWhiteSpace(item.Id)) consumedSubjectIds.Add(item.Id);
+            if (!string.IsNullOrWhiteSpace(codeKey)) consumedCodes.Add(codeKey);
+
+            var matchedSe = new List<LiveSubjectEnrollmentRow>();
+            if (!string.IsNullOrWhiteSpace(item.Id) && subjectEnrollmentsBySubjectId.TryGetValue(item.Id, out var byId))
+            {
+                matchedSe.AddRange(byId);
+            }
+            if (!string.IsNullOrWhiteSpace(codeKey) && subjectEnrollmentsByCode.TryGetValue(codeKey, out var byCode))
+            {
+                foreach (var row in byCode)
+                {
+                    if (matchedSe.All(existing => !string.Equals(existing.Id, row.Id, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        matchedSe.Add(row);
+                    }
+                }
+            }
+
+            activeClassesByCode.TryGetValue(codeKey, out var activeClass);
+
+            var matchedCe = new List<LiveClassEnrollmentRow>();
+            foreach (var se in matchedSe)
+            {
+                if (!string.IsNullOrWhiteSpace(se.ClassId) && classEnrollmentsByClassId.TryGetValue(se.ClassId, out var ceByClass))
+                {
+                    foreach (var ce in ceByClass)
+                    {
+                        if (matchedCe.All(x => !string.Equals(x.Id, ce.Id, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            matchedCe.Add(ce);
+                        }
+                    }
+                }
+            }
+            if (activeClass is not null && !string.IsNullOrWhiteSpace(activeClass.EffectiveId)
+                && classEnrollmentsByClassId.TryGetValue(activeClass.EffectiveId, out var ceByActiveClass))
+            {
+                foreach (var ce in ceByActiveClass)
+                {
+                    if (matchedCe.All(x => !string.Equals(x.Id, ce.Id, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        matchedCe.Add(ce);
+                    }
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(codeKey) && classEnrollmentsByCode.TryGetValue(codeKey, out var ceByCode))
+            {
+                foreach (var ce in ceByCode)
+                {
+                    if (matchedCe.All(x => !string.Equals(x.Id, ce.Id, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        matchedCe.Add(ce);
+                    }
+                }
+            }
+
+            foreach (var ce in matchedCe)
+            {
+                consumedClassEnrollmentIds.Add(ce.Id);
+            }
+
+            var subjDto = BuildHydratedChecklistSubject(
+                id: item.Id,
+                code: item.Code,
+                title: item.Title,
+                units: item.Units > 0 ? item.Units : (item.Lecture + item.Laboratory),
+                year: year,
+                semester: sem,
+                alreadyPassed: item.AlreadyPassed,
+                isFailedRetake: item.IsFailedRetake,
+                prerequisiteSatisfied: item.PrerequisiteSatisfied,
+                missingPrerequisite: item.MissingPrerequisite,
+                recommended: item.Recommended,
+                matchedSubjectEnrollments: matchedSe,
+                matchedClassEnrollments: matchedCe,
+                activeClass: activeClass,
+                detail: detail,
+                hasBlockingHold: hasBlockingHold);
+
+            builtSubjects.Add((year, sem, subjDto));
+        }
+
+        // Fallback / extra rows (supports SHS students without College CourseId, shifted subjects, or active classes)
+        foreach (var se in allSubjectEnrollments)
+        {
+            var codeKey = NormalizeSubjectCode(se.SubjectCode);
+            if ((!string.IsNullOrWhiteSpace(se.SubjectId) && consumedSubjectIds.Contains(se.SubjectId))
+                || (!string.IsNullOrWhiteSpace(codeKey) && consumedCodes.Contains(codeKey)))
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(se.SubjectId)) consumedSubjectIds.Add(se.SubjectId);
+            if (!string.IsNullOrWhiteSpace(codeKey)) consumedCodes.Add(codeKey);
+
+            var year = se.AcademicYear is > 0 ? se.AcademicYear.Value : (detail.AcademicYear > 0 ? detail.AcademicYear : 1);
+            var sem = se.Semester is > 0 ? se.Semester.Value : (detail.CurrentSemester > 0 ? detail.CurrentSemester : 1);
+
+            var matchedCe = new List<LiveClassEnrollmentRow>();
+            if (!string.IsNullOrWhiteSpace(se.ClassId) && classEnrollmentsByClassId.TryGetValue(se.ClassId, out var ceByClass))
+            {
+                matchedCe.AddRange(ceByClass);
+            }
+            else if (!string.IsNullOrWhiteSpace(codeKey) && classEnrollmentsByCode.TryGetValue(codeKey, out var ceByCode))
+            {
+                matchedCe.AddRange(ceByCode);
+            }
+            foreach (var ce in matchedCe) consumedClassEnrollmentIds.Add(ce.Id);
+
+            activeClassesByCode.TryGetValue(codeKey, out var activeClass);
+
+            var subjDto = BuildHydratedChecklistSubject(
+                id: se.SubjectId ?? se.Id,
+                code: string.IsNullOrWhiteSpace(se.SubjectCode) ? $"SUBJ-{se.Id}" : se.SubjectCode,
+                title: string.IsNullOrWhiteSpace(se.SubjectTitle) ? (se.SubjectCode ?? "Enrolled Subject") : se.SubjectTitle,
+                units: se.Units > 0 ? se.Units : 3,
+                year: year,
+                semester: sem,
+                alreadyPassed: false,
+                isFailedRetake: false,
+                prerequisiteSatisfied: true,
+                missingPrerequisite: string.Empty,
+                recommended: false,
+                matchedSubjectEnrollments: [se],
+                matchedClassEnrollments: matchedCe,
+                activeClass: activeClass,
+                detail: detail,
+                hasBlockingHold: hasBlockingHold);
+
+            builtSubjects.Add((year, sem, subjDto));
+        }
+
+        foreach (var ce in classEnrollments)
+        {
+            if (consumedClassEnrollmentIds.Contains(ce.Id))
+            {
+                continue;
+            }
+
+            var codeKey = NormalizeSubjectCode(ce.SubjectCode);
+            if (!string.IsNullOrWhiteSpace(codeKey) && consumedCodes.Contains(codeKey))
+            {
+                continue;
+            }
+
+            consumedClassEnrollmentIds.Add(ce.Id);
+            if (!string.IsNullOrWhiteSpace(codeKey)) consumedCodes.Add(codeKey);
+
+            var year = detail.AcademicYear > 0 ? detail.AcademicYear : 1;
+            var sem = detail.CurrentSemester > 0 ? detail.CurrentSemester : 1;
+            activeClassesByCode.TryGetValue(codeKey, out var activeClass);
+
+            var subjDto = BuildHydratedChecklistSubject(
+                id: !string.IsNullOrWhiteSpace(ce.ClassId) ? $"CLS-{ce.ClassId}" : $"CE-{ce.Id}",
+                code: string.IsNullOrWhiteSpace(ce.SubjectCode) ? $"CLASS-{ce.ClassId ?? ce.Id}" : ce.SubjectCode,
+                title: string.IsNullOrWhiteSpace(ce.SubjectTitle) ? (ce.SubjectCode ?? "Enrolled Class") : ce.SubjectTitle,
+                units: activeClass?.Units is > 0 ? activeClass.Units : 3,
+                year: year,
+                semester: sem,
+                alreadyPassed: false,
+                isFailedRetake: false,
+                prerequisiteSatisfied: true,
+                missingPrerequisite: string.Empty,
+                recommended: false,
+                matchedSubjectEnrollments: [],
+                matchedClassEnrollments: [ce],
+                activeClass: activeClass,
+                detail: detail,
+                hasBlockingHold: hasBlockingHold);
+
+            builtSubjects.Add((year, sem, subjDto));
+        }
+
+        foreach (var ac in detail.EnrolledClasses ?? [])
+        {
+            var codeKey = NormalizeSubjectCode(ac.SubjectCode);
+            if (string.IsNullOrWhiteSpace(codeKey) || consumedCodes.Contains(codeKey))
+            {
+                continue;
+            }
+
+            consumedCodes.Add(codeKey);
+            var year = detail.AcademicYear > 0 ? detail.AcademicYear : 1;
+            var sem = detail.CurrentSemester > 0 ? detail.CurrentSemester : 1;
+
+            var subjDto = BuildHydratedChecklistSubject(
+                id: !string.IsNullOrWhiteSpace(ac.EffectiveId) ? $"CLS-{ac.EffectiveId}" : codeKey,
+                code: ac.SubjectCode,
+                title: string.IsNullOrWhiteSpace(ac.SubjectTitle) ? ac.SubjectCode : ac.SubjectTitle,
+                units: ac.Units > 0 ? ac.Units : 3,
+                year: year,
+                semester: sem,
+                alreadyPassed: false,
+                isFailedRetake: false,
+                prerequisiteSatisfied: true,
+                missingPrerequisite: string.Empty,
+                recommended: false,
+                matchedSubjectEnrollments: [],
+                matchedClassEnrollments: [],
+                activeClass: ac,
+                detail: detail,
+                hasBlockingHold: hasBlockingHold);
+
+            builtSubjects.Add((year, sem, subjDto));
+        }
+
+        if (builtSubjects.Count == 0)
+        {
+            return detail;
+        }
+
+        var checklist = builtSubjects
+            .GroupBy(x => x.Year)
+            .OrderBy(g => g.Key)
+            .Select(yg => new StudentChecklistYearGroupDto(
+                Year: yg.Key,
+                Semesters: yg
+                    .GroupBy(x => x.Semester)
+                    .OrderBy(sg => sg.Key)
+                    .Select(sg => new StudentChecklistSemesterGroupDto(
+                        Semester: sg.Key,
+                        Subjects: sg
+                            .OrderBy(x => x.Subject.Code, StringComparer.OrdinalIgnoreCase)
+                            .Select(x => x.Subject)
+                            .ToList()))
+                    .ToList()))
+            .ToList();
+
+        var updated = detail with { Checklist = checklist };
+
+        if (updated.GradeReleasePeriods is null or { Count: 0 })
+        {
+            updated = updated with
+            {
+                GradeReleasePeriods = BuildLiveGradeReleasePeriods(updated, termEnrollments),
+            };
+        }
+
+        return updated;
+    }
+
+    private static StudentChecklistSubjectDto BuildHydratedChecklistSubject(
+        string id,
+        string code,
+        string title,
+        double units,
+        int year,
+        int semester,
+        bool alreadyPassed,
+        bool isFailedRetake,
+        bool prerequisiteSatisfied,
+        string missingPrerequisite,
+        bool recommended,
+        List<LiveSubjectEnrollmentRow> matchedSubjectEnrollments,
+        List<LiveClassEnrollmentRow> matchedClassEnrollments,
+        StudentEnrolledClassDto? activeClass,
+        StudentDetailDto detail,
+        bool hasBlockingHold)
+    {
+        var bestCe = matchedClassEnrollments
+            .OrderByDescending(c => !string.IsNullOrWhiteSpace(ResolveClassEnrollmentGrade(c)))
+            .ThenByDescending(c => c.IsGradesVerified)
+            .ThenByDescending(c => c.IsGradesFinalized)
+            .ThenByDescending(c => int.TryParse(c.Id, out var cid) ? cid : 0)
+            .FirstOrDefault();
+
+        var latestSe = matchedSubjectEnrollments
+            .OrderByDescending(s => s.SchoolYear ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+            .ThenByDescending(s => s.Semester ?? 0)
+            .ThenByDescending(s => int.TryParse(s.Id, out var sid) ? sid : 0)
+            .FirstOrDefault();
+
+        var classGrade = bestCe is not null ? ResolveClassEnrollmentGrade(bestCe) : null;
+        var finalGrade = !string.IsNullOrWhiteSpace(classGrade)
+            ? classGrade
+            : alreadyPassed
+                ? "Passed"
+                : isFailedRetake
+                    ? "Failed"
+                    : null;
+
+        var isEnrolled = alreadyPassed
+            || isFailedRetake
+            || matchedSubjectEnrollments.Count > 0
+            || matchedClassEnrollments.Count > 0
+            || activeClass is not null;
+
+        var isPassed = alreadyPassed
+            || bestCe?.IsPassing == true
+            || string.Equals(bestCe?.GradeOutcome, "pass", StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(finalGrade) && IsPassingGrade(finalGrade));
+
+        var isFailed = !isPassed && (
+            isFailedRetake
+            || bestCe?.IsPassing == false
+            || string.Equals(bestCe?.GradeOutcome, "fail", StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(finalGrade) && !IsPassingGrade(finalGrade)));
+
+        var status = isPassed
+            ? "Completed"
+            : isFailed
+                ? "Failed"
+                : isEnrolled
+                    ? "In Progress"
+                    : "Not Completed";
+
+        string? remarks = !string.IsNullOrWhiteSpace(bestCe?.Remarks) ? bestCe.Remarks.Trim() : null;
+        if (string.IsNullOrWhiteSpace(remarks) && bestCe is not null && string.IsNullOrWhiteSpace(classGrade))
+        {
+            var partials = new List<string>();
+            if (!string.IsNullOrWhiteSpace(bestCe.PrelimGrade)) partials.Add($"Prelim {bestCe.PrelimGrade}");
+            if (!string.IsNullOrWhiteSpace(bestCe.MidtermGrade)) partials.Add($"Midterm {bestCe.MidtermGrade}");
+            if (partials.Count > 0)
+            {
+                remarks = string.Join(" · ", partials);
+            }
+        }
+        if (string.IsNullOrWhiteSpace(remarks))
+        {
+            if (status == "In Progress" && activeClass is not null)
+            {
+                var sectionPart = string.IsNullOrWhiteSpace(activeClass.Section) ? "Enrolled" : activeClass.Section;
+                var facultyPart = string.IsNullOrWhiteSpace(activeClass.FacultyName) || activeClass.FacultyName == "TBA"
+                    ? string.Empty
+                    : $" · {activeClass.FacultyName}";
+                remarks = $"Currently enrolled ({sectionPart}{facultyPart})";
+            }
+            else if (status == "In Progress" && latestSe is not null && !string.IsNullOrWhiteSpace(latestSe.SchoolYear))
+            {
+                remarks = $"Enrolled ({latestSe.SchoolYear} · Sem {latestSe.Semester ?? semester})";
+            }
+            else if (isFailed)
+            {
+                remarks = "Failed — retake required";
+            }
+            else if (!isEnrolled && !prerequisiteSatisfied && !string.IsNullOrWhiteSpace(missingPrerequisite))
+            {
+                remarks = $"Prerequisite required: {missingPrerequisite}";
+            }
+            else if (!isEnrolled && recommended)
+            {
+                remarks = "Recommended for current term";
+            }
+        }
+
+        var resolvedOutcome = !string.IsNullOrWhiteSpace(bestCe?.GradeOutcome)
+            ? bestCe.GradeOutcome.Trim().ToLowerInvariant()
+            : isPassed
+                ? "pass"
+                : isFailed
+                    ? "fail"
+                    : null;
+
+        StudentSubjectVisibilityDto visibility;
+        if (!string.IsNullOrWhiteSpace(finalGrade))
+        {
+            if (hasBlockingHold)
+            {
+                visibility = new StudentSubjectVisibilityDto(
+                    "blocked_by_hold",
+                    false,
+                    null,
+                    null,
+                    "Grade hidden on student portal due to an active grade-release hold.");
+            }
+            else if (bestCe is not null && !bestCe.IsGradesVerified && !bestCe.IsGradesFinalized && !alreadyPassed && !isFailedRetake)
+            {
+                visibility = new StudentSubjectVisibilityDto(
+                    "draft",
+                    false,
+                    null,
+                    null,
+                    "Grade recorded by faculty; awaiting finalization and publish.");
+            }
+            else if (!detail.IsCleared)
+            {
+                visibility = new StudentSubjectVisibilityDto(
+                    "awaiting_clearance",
+                    false,
+                    null,
+                    null,
+                    "Grade recorded; awaiting term clearance for student visibility.");
+            }
+            else if (isFailed)
+            {
+                visibility = new StudentSubjectVisibilityDto(
+                    "visible",
+                    true,
+                    finalGrade,
+                    remarks,
+                    "Failed grade visible on student checklist — retake required.",
+                    bestCe?.GradeSymbol,
+                    resolvedOutcome);
+            }
+            else
+            {
+                visibility = new StudentSubjectVisibilityDto(
+                    "visible",
+                    true,
+                    finalGrade,
+                    remarks,
+                    "Completed and visible on the student checklist.",
+                    bestCe?.GradeSymbol,
+                    resolvedOutcome);
+            }
+        }
+        else if (isEnrolled)
+        {
+            visibility = new StudentSubjectVisibilityDto(
+                "no_grade",
+                false,
+                null,
+                null,
+                "Currently enrolled — final grade has not been submitted yet.");
+        }
+        else
+        {
+            var reason = !prerequisiteSatisfied && !string.IsNullOrWhiteSpace(missingPrerequisite)
+                ? $"Prerequisite required: {missingPrerequisite}"
+                : recommended
+                    ? "Recommended for the current academic term."
+                    : "Subject not yet taken.";
+            visibility = new StudentSubjectVisibilityDto("not_enrolled", false, null, null, reason);
+        }
+
+        var history = new List<StudentChecklistHistoryDto>();
+        if (matchedSubjectEnrollments.Count > 0)
+        {
+            foreach (var se in matchedSubjectEnrollments.OrderByDescending(s => s.SchoolYear ?? string.Empty).ThenByDescending(s => s.Semester ?? 0))
+            {
+                var ceForTake = !string.IsNullOrWhiteSpace(se.ClassId)
+                    ? matchedClassEnrollments.FirstOrDefault(c => string.Equals(c.ClassId, se.ClassId, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                var takeGrade = ceForTake is not null ? ResolveClassEnrollmentGrade(ceForTake) : (matchedSubjectEnrollments.Count == 1 ? finalGrade : null);
+                history.Add(new StudentChecklistHistoryDto(
+                    Id: se.Id,
+                    Grade: takeGrade,
+                    Remarks: ceForTake?.Remarks ?? remarks,
+                    Classification: "internal",
+                    SchoolName: null,
+                    ExternalSubjectCode: null,
+                    ExternalSubjectTitle: null,
+                    ExternalSubjectUnits: null,
+                    SchoolYear: se.SchoolYear ?? detail.CurrentSchoolYear,
+                    Semester: se.Semester ?? semester,
+                    AcademicYear: se.AcademicYear ?? year,
+                    Visibility: visibility));
+            }
+        }
+        else if (matchedClassEnrollments.Count > 0)
+        {
+            foreach (var ce in matchedClassEnrollments.OrderByDescending(c => int.TryParse(c.Id, out var cid) ? cid : 0))
+            {
+                history.Add(new StudentChecklistHistoryDto(
+                    Id: $"CE-{ce.Id}",
+                    Grade: ResolveClassEnrollmentGrade(ce) ?? finalGrade,
+                    Remarks: ce.Remarks ?? remarks,
+                    Classification: "internal",
+                    SchoolName: null,
+                    ExternalSubjectCode: null,
+                    ExternalSubjectTitle: null,
+                    ExternalSubjectUnits: null,
+                    SchoolYear: detail.CurrentSchoolYear,
+                    Semester: semester,
+                    AcademicYear: year,
+                    Visibility: visibility));
+            }
+        }
+        else if (isEnrolled)
+        {
+            history.Add(new StudentChecklistHistoryDto(
+                Id: activeClass is not null && !string.IsNullOrWhiteSpace(activeClass.EffectiveId) ? $"CLS-{activeClass.EffectiveId}" : $"CHK-{id}",
+                Grade: finalGrade,
+                Remarks: remarks,
+                Classification: "internal",
+                SchoolName: null,
+                ExternalSubjectCode: null,
+                ExternalSubjectTitle: null,
+                ExternalSubjectUnits: null,
+                SchoolYear: detail.CurrentSchoolYear,
+                Semester: semester,
+                AcademicYear: year,
+                Visibility: visibility));
+        }
+
+        return new StudentChecklistSubjectDto(
+            Id: id,
+            EnrollmentId: latestSe?.Id ?? history.FirstOrDefault()?.Id,
+            IsEnrolled: isEnrolled,
+            Code: code,
+            Title: title,
+            Units: units > 0 ? units : 3,
+            Classification: isEnrolled ? "internal" : null,
+            Status: status,
+            Grade: finalGrade,
+            Remarks: remarks,
+            Visibility: visibility,
+            History: history,
+            SchoolYear: latestSe?.SchoolYear ?? (activeClass is not null ? detail.CurrentSchoolYear : null),
+            Semester: latestSe?.Semester ?? semester,
+            AcademicYear: latestSe?.AcademicYear ?? year,
+            GradeSymbol: bestCe?.GradeSymbol,
+            GradeOutcome: resolvedOutcome);
+    }
+
+    private static List<StudentGradeReleasePeriodDto> BuildLiveGradeReleasePeriods(
+        StudentDetailDto detail,
+        List<LiveTermEnrollmentRow> termEnrollments)
+    {
+        var enrolledSubjects = (detail.Checklist ?? [])
+            .SelectMany(y => y.Semesters)
+            .SelectMany(s => s.Subjects)
+            .Where(s => s.IsEnrolled)
+            .ToList();
+
+        var termKeys = new List<(string SchoolYear, int Semester)>();
+        foreach (var te in termEnrollments)
+        {
+            if (!string.IsNullOrWhiteSpace(te.SchoolYear))
+            {
+                var sem = te.Semester is > 0 ? te.Semester.Value : 1;
+                if (!termKeys.Any(k => string.Equals(k.SchoolYear, te.SchoolYear, StringComparison.OrdinalIgnoreCase) && k.Semester == sem))
+                {
+                    termKeys.Add((te.SchoolYear, sem));
+                }
+            }
+        }
+
+        foreach (var sub in enrolledSubjects)
+        {
+            if (!string.IsNullOrWhiteSpace(sub.SchoolYear))
+            {
+                var sem = sub.Semester is > 0 ? sub.Semester.Value : 1;
+                if (!termKeys.Any(k => string.Equals(k.SchoolYear, sub.SchoolYear, StringComparison.OrdinalIgnoreCase) && k.Semester == sem))
+                {
+                    termKeys.Add((sub.SchoolYear, sem));
+                }
+            }
+        }
+
+        if (termKeys.Count == 0)
+        {
+            return [];
+        }
+
+        var blockedByHold = (detail.ActiveHolds ?? []).Any(h => h.BlocksGradeRelease);
+        var currentSy = detail.CurrentSchoolYear ?? termKeys[0].SchoolYear;
+        var currentSem = detail.CurrentSemester > 0 ? detail.CurrentSemester : termKeys[0].Semester;
+
+        return termKeys
+            .OrderByDescending(k => k.SchoolYear, StringComparer.OrdinalIgnoreCase)
+            .ThenByDescending(k => k.Semester)
+            .Select(k =>
+            {
+                var subjectsForTerm = enrolledSubjects
+                    .Where(s => string.Equals(s.SchoolYear, k.SchoolYear, StringComparison.OrdinalIgnoreCase) && (s.Semester ?? 1) == k.Semester)
+                    .ToList();
+                var gradedCount = subjectsForTerm.Count(s => !string.IsNullOrWhiteSpace(s.Grade));
+                var visibleCount = subjectsForTerm.Count(s => s.Visibility?.IsVisibleToStudent == true);
+                var missingItems = subjectsForTerm.Where(s => string.IsNullOrWhiteSpace(s.Grade)).Select(s => s.Code).ToList();
+                var isCurrent = string.Equals(k.SchoolYear, currentSy, StringComparison.OrdinalIgnoreCase) && k.Semester == currentSem;
+
+                return new StudentGradeReleasePeriodDto(
+                    SchoolYear: k.SchoolYear,
+                    Semester: k.Semester,
+                    IsCurrent: isCurrent,
+                    ClearanceRequired: true,
+                    BlockedByHold: blockedByHold,
+                    Clearance: new StudentGradeClearanceRecordDto(
+                        detail.IsCleared,
+                        detail.IsCleared ? "Cleared for term" : "Pending clearance",
+                        null,
+                        null),
+                    Total: subjectsForTerm.Count,
+                    Graded: gradedCount,
+                    Missing: missingItems.Count,
+                    MissingItems: missingItems,
+                    PublishedAt: visibleCount > 0 ? "Visible" : null,
+                    Revision: visibleCount > 0 ? 1 : null,
+                    NeedsCorrectionReason: false,
+                    HasChanges: subjectsForTerm.Any(s => s.Visibility?.State == "draft"),
+                    PendingChanges: [],
+                    IsPartialRelease: visibleCount > 0 && missingItems.Count > 0,
+                    PublishedGradedCount: visibleCount,
+                    NotificationSummary: null,
+                    Events: []);
+            })
+            .ToList();
+    }
+
+    private static List<LiveTermEnrollmentRow> ParseLiveTermEnrollments(JsonDocument? doc)
+    {
+        var result = new List<LiveTermEnrollmentRow>();
+        if (doc is null || doc.RootElement.ValueKind != JsonValueKind.Object
+            || !doc.RootElement.TryGetProperty("data", out var dataEl)
+            || dataEl.ValueKind != JsonValueKind.Array)
+        {
+            return result;
+        }
+
+        foreach (var item in dataEl.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+
+            var id = ReadJsonString(item, "id");
+            if (string.IsNullOrWhiteSpace(id)) continue;
+
+            var schoolYear = ReadJsonString(item, "school_year");
+            var semester = ReadJsonInt(item, "semester");
+            var academicYear = ReadJsonInt(item, "academic_year");
+            var status = ReadJsonString(item, "status");
+            var courseId = ReadJsonString(item, "course_id");
+            if (string.IsNullOrWhiteSpace(courseId) && item.TryGetProperty("course", out var courseObj) && courseObj.ValueKind == JsonValueKind.Object)
+            {
+                courseId = ReadJsonString(courseObj, "id");
+            }
+
+            var subjects = new List<LiveSubjectEnrollmentRow>();
+            if (item.TryGetProperty("subjects_enrolled", out var seArr) && seArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var se in seArr.EnumerateArray())
+                {
+                    if (se.ValueKind != JsonValueKind.Object) continue;
+                    var seId = ReadJsonString(se, "id");
+                    if (string.IsNullOrWhiteSpace(seId)) continue;
+
+                    string? subCode = null;
+                    string? subTitle = null;
+                    double subUnits = 0;
+                    if (se.TryGetProperty("subject", out var subObj) && subObj.ValueKind == JsonValueKind.Object)
+                    {
+                        subCode = ReadJsonString(subObj, "code");
+                        subTitle = ReadJsonString(subObj, "title");
+                        subUnits = ReadJsonDouble(subObj, "units")
+                            ?? ((ReadJsonDouble(subObj, "lecture") ?? 0) + (ReadJsonDouble(subObj, "laboratory") ?? 0));
+                    }
+
+                    string? section = null;
+                    string? facultyName = null;
+                    if (se.TryGetProperty("class", out var clsObj) && clsObj.ValueKind == JsonValueKind.Object)
+                    {
+                        section = ReadJsonString(clsObj, "section");
+                        if (clsObj.TryGetProperty("faculty", out var facObj) && facObj.ValueKind == JsonValueKind.Object)
+                        {
+                            facultyName = ReadJsonString(facObj, "full_name");
+                        }
+                    }
+
+                    subjects.Add(new LiveSubjectEnrollmentRow(
+                        Id: seId,
+                        SubjectId: ReadJsonString(se, "subject_id"),
+                        ClassId: ReadJsonString(se, "class_id"),
+                        SchoolYear: ReadJsonString(se, "school_year") ?? schoolYear,
+                        Semester: ReadJsonInt(se, "semester") ?? semester,
+                        AcademicYear: ReadJsonInt(se, "academic_year") ?? academicYear,
+                        SubjectCode: subCode,
+                        SubjectTitle: subTitle,
+                        Units: subUnits > 0 ? subUnits : 3,
+                        Section: section,
+                        FacultyName: facultyName));
+                }
+            }
+
+            result.Add(new LiveTermEnrollmentRow(id, status, schoolYear, semester, academicYear, courseId, subjects));
+        }
+
+        return result;
+    }
+
+    private static List<LiveClassEnrollmentRow> ParseLiveClassEnrollments(JsonDocument? doc)
+    {
+        var result = new List<LiveClassEnrollmentRow>();
+        if (doc is null || doc.RootElement.ValueKind != JsonValueKind.Object
+            || !doc.RootElement.TryGetProperty("data", out var dataEl)
+            || dataEl.ValueKind != JsonValueKind.Array)
+        {
+            return result;
+        }
+
+        foreach (var item in dataEl.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+
+            var id = ReadJsonString(item, "id");
+            if (string.IsNullOrWhiteSpace(id)) continue;
+
+            string? subjectCode = null;
+            string? subjectTitle = null;
+            string? section = null;
+            string? facultyName = null;
+            if (item.TryGetProperty("class", out var clsObj) && clsObj.ValueKind == JsonValueKind.Object)
+            {
+                subjectCode = ReadJsonString(clsObj, "subject_code");
+                subjectTitle = ReadJsonString(clsObj, "subject_title");
+                section = ReadJsonString(clsObj, "section");
+                facultyName = ReadJsonString(clsObj, "faculty");
+            }
+
+            result.Add(new LiveClassEnrollmentRow(
+                Id: id,
+                ClassId: ReadJsonString(item, "class_id"),
+                IsActive: ReadJsonBool(item, "status") ?? true,
+                Remarks: ReadJsonString(item, "remarks"),
+                PrelimGrade: ReadJsonString(item, "prelim_grade"),
+                MidtermGrade: ReadJsonString(item, "midterm_grade"),
+                FinalsGrade: ReadJsonString(item, "finals_grade"),
+                TotalAverage: ReadJsonString(item, "total_average"),
+                GradeSymbol: ReadJsonString(item, "grade_symbol") ?? ReadJsonString(item, "letter_grade"),
+                GradeOutcome: ReadJsonString(item, "grade_outcome"),
+                GradeQualityPoints: ReadJsonString(item, "grade_quality_points") ?? ReadJsonString(item, "grade_point"),
+                IsPassing: ReadJsonBool(item, "is_passing"),
+                IsGradesFinalized: ReadJsonBool(item, "is_grades_finalized") ?? false,
+                IsGradesVerified: ReadJsonBool(item, "is_grades_verified") ?? false,
+                SubjectCode: subjectCode,
+                SubjectTitle: subjectTitle,
+                Section: section,
+                FacultyName: facultyName,
+                CreatedAt: ReadJsonString(item, "created_at")));
+        }
+
+        return result;
+    }
+
+    private static string? ResolveClassEnrollmentGrade(LiveClassEnrollmentRow ce)
+    {
+        if (!string.IsNullOrWhiteSpace(ce.GradeSymbol))
+        {
+            var sym = ce.GradeSymbol.Trim();
+            if (sym != "-" && sym != "—")
+            {
+                return sym;
+            }
+        }
+
+        foreach (var raw in new[] { ce.TotalAverage, ce.FinalsGrade, ce.GradeQualityPoints })
+        {
+            if (!string.IsNullOrWhiteSpace(raw)
+                && double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var val)
+                && val > 0)
+            {
+                return val.ToString("0.00", CultureInfo.InvariantCulture);
+            }
+        }
+
+        return null;
+    }
+
+    private static string NormalizeSubjectCode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        return string.Join(" ", raw.Trim().ToUpperInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static IEnumerable<string> ExtractSubjectCodeTokens(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) yield break;
+        var full = NormalizeSubjectCode(raw);
+        if (!string.IsNullOrWhiteSpace(full)) yield return full;
+
+        var parts = raw.Split([',', ';', '/'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length > 1)
+        {
+            foreach (var p in parts)
+            {
+                var norm = NormalizeSubjectCode(p);
+                if (!string.IsNullOrWhiteSpace(norm) && !string.Equals(norm, full, StringComparison.OrdinalIgnoreCase))
+                {
+                    yield return norm;
+                }
+            }
+        }
+    }
+
+    private static string? ReadJsonString(JsonElement obj, string prop)
+    {
+        if (!obj.TryGetProperty(prop, out var el)) return null;
+        return el.ValueKind switch
+        {
+            JsonValueKind.String => el.GetString(),
+            JsonValueKind.Number => el.GetRawText(),
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            _ => null,
+        };
+    }
+
+    private static int? ReadJsonInt(JsonElement obj, string prop)
+    {
+        if (!obj.TryGetProperty(prop, out var el)) return null;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var i)) return i;
+        if (el.ValueKind == JsonValueKind.String && int.TryParse(el.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)) return parsed;
+        return null;
+    }
+
+    private static double? ReadJsonDouble(JsonElement obj, string prop)
+    {
+        if (!obj.TryGetProperty(prop, out var el)) return null;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetDouble(out var d)) return d;
+        if (el.ValueKind == JsonValueKind.String && double.TryParse(el.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)) return parsed;
+        return null;
+    }
+
+    private static bool? ReadJsonBool(JsonElement obj, string prop)
+    {
+        if (!obj.TryGetProperty(prop, out var el)) return null;
+        return el.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Number => el.TryGetInt32(out var n) ? n != 0 : null,
+            JsonValueKind.String => el.GetString()?.Trim().ToLowerInvariant() switch
+            {
+                "true" or "1" or "yes" => true,
+                "false" or "0" or "no" => false,
+                _ => null,
+            },
+            _ => null,
+        };
+    }
+
+    private async Task<JsonDocument?> SendGetJsonAsync(string relativePath, CancellationToken ct)
+    {
+        if (_session.ActiveServer is null || string.IsNullOrWhiteSpace(_session.AccessToken))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var request = CreateRequest(HttpMethod.Get, relativePath);
+            using var response = await _httpClient.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            return await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public async Task<ApiResult<(string Message, string? CreatedId)>> CreateStudentWithIdAsync(CreateStudentRequest req, CancellationToken ct = default)
@@ -862,6 +1878,7 @@ public sealed class StudentManagementService
 
             if (response.IsSuccessStatusCode)
             {
+                InvalidateCaches();
                 return ApiResult<(string, string?)>.Success((parsed?.Message ?? "Student created successfully.", parsed?.Id), response.StatusCode);
             }
 
@@ -1010,24 +2027,7 @@ public sealed class StudentManagementService
 
     public async Task<ApiResult<string>> QuickUpdateStudentAsync(string id, string status, int academicYear, CancellationToken ct = default)
     {
-        if (IsOfflinePreview)
-        {
-            return await UpdateStudentAsync(id, new UpdateStudentRequest(Status: status, AcademicYear: academicYear), ct);
-        }
-
-        var res = await SendMutationAsync(
-            HttpMethod.Patch,
-            $"/api/v1/admin/students/{Uri.EscapeDataString(id)}/quick-update",
-            new QuickUpdateStudentRequest(status, academicYear),
-            StudentManagementJsonContext.Default.QuickUpdateStudentRequest,
-            ct);
-
-        if (res.StatusCode == HttpStatusCode.NotFound)
-        {
-            return await UpdateStudentAsync(id, new UpdateStudentRequest(Status: status, AcademicYear: academicYear), ct);
-        }
-
-        return res;
+        return await UpdateStudentAsync(id, new UpdateStudentRequest(Status: status, AcademicYear: academicYear), ct);
     }
 
     // ========================================================================
@@ -1112,19 +2112,7 @@ public sealed class StudentManagementService
             return ApiResult<string>.Success($"Student ID updated to {trimmed}.");
         }
 
-        var res = await SendMutationAsync(
-            HttpMethod.Patch,
-            $"/api/v1/admin/students/{Uri.EscapeDataString(id)}/update-id",
-            new UpdateStudentIdRequest(trimmed, true),
-            StudentManagementJsonContext.Default.UpdateStudentIdRequest,
-            ct);
-
-        if (res.StatusCode == HttpStatusCode.NotFound)
-        {
-            return await UpdateStudentAsync(id, new UpdateStudentRequest(StudentId: trimmed), ct);
-        }
-
-        return res;
+        return await UpdateStudentAsync(id, new UpdateStudentRequest(StudentId: trimmed), ct);
     }
 
     public async Task<ApiResult<string>> UndoStudentIdChangeAsync(string id, string changeLogId, CancellationToken ct = default)
@@ -1182,6 +2170,38 @@ public sealed class StudentManagementService
             $"/api/v1/admin/students/courses/{Uri.EscapeDataString(courseId)}/subjects",
             StudentManagementJsonContext.Default.CourseCurriculumEnvelope,
             ct);
+        if (res.IsSuccess && res.Data?.Data is { Count: > 0 } directCurriculum)
+        {
+            return ApiResult<List<CourseCurriculumYearDto>>.Success(directCurriculum);
+        }
+
+        var intakeRes = await SendGetAsync(
+            $"/api/v1/admin/enrollments/intake/subjects?course_id={Uri.EscapeDataString(courseId)}",
+            EnrollmentManagementJsonContext.Default.IntakeSubjectsEnvelope,
+            ct);
+        if (intakeRes.IsSuccess && intakeRes.Data?.Data is { Count: > 0 } intakeList)
+        {
+            var grouped = intakeList
+                .GroupBy(s => s.AcademicYear > 0 ? s.AcademicYear : 1)
+                .OrderBy(g => g.Key)
+                .Select(yg => new CourseCurriculumYearDto(
+                    yg.Key,
+                    yg.GroupBy(s => s.Semester > 0 ? s.Semester : 1)
+                        .OrderBy(sg => sg.Key)
+                        .Select(sg => new CourseCurriculumSemesterDto(
+                            sg.Key,
+                            sg.OrderBy(s => s.Code, StringComparer.OrdinalIgnoreCase)
+                                .Select(s => new CourseCurriculumSubjectDto(
+                                    s.Id,
+                                    s.Code,
+                                    s.Title,
+                                    s.Units > 0 ? s.Units : (s.Lecture + s.Laboratory)))
+                                .ToList()))
+                        .ToList()))
+                .ToList();
+            return ApiResult<List<CourseCurriculumYearDto>>.Success(grouped);
+        }
+
         return res.IsSuccess
             ? ApiResult<List<CourseCurriculumYearDto>>.Success(res.Data?.Data ?? [])
             : ApiResult<List<CourseCurriculumYearDto>>.Failure(res.ErrorMessage ?? "Could not load target curriculum.");
@@ -1409,12 +2429,20 @@ public sealed class StudentManagementService
                 : "Subject grade saved as draft. Publish the semester for the student to see changes.");
         }
 
-        return await SendMutationAsync(
+        var saveRes = await SendMutationAsync(
             HttpMethod.Patch,
             $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}/subjects/{Uri.EscapeDataString(subjectId)}",
             req,
             StudentManagementJsonContext.Default.SaveSubjectGradeRequest,
             ct);
+        if (!saveRes.IsSuccess && saveRes.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+        {
+            return ApiResult<string>.Failure(
+                "Editing curriculum checklist records is not yet enabled on this server API. Use the web portal to update historical checklist grades.",
+                status: saveRes.StatusCode);
+        }
+
+        return saveRes;
     }
 
     public async Task<ApiResult<string>> RemoveSubjectEnrollmentAsync(string studentId, string subjectEnrollmentId, CancellationToken ct = default)
@@ -1478,10 +2506,18 @@ public sealed class StudentManagementService
             return ApiResult<string>.Success("Subject enrollment record removed.");
         }
 
-        return await SendEmptyMutationAsync(
+        var delRes = await SendEmptyMutationAsync(
             HttpMethod.Delete,
             $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}/subjects/{Uri.EscapeDataString(subjectEnrollmentId)}",
             ct);
+        if (!delRes.IsSuccess && delRes.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+        {
+            return ApiResult<string>.Failure(
+                "Removing curriculum subject records is not yet enabled on this server API. Use the web portal to modify checklist history.",
+                status: delRes.StatusCode);
+        }
+
+        return delRes;
     }
 
     public async Task<ApiResult<string>> ManageClearanceAsync(
@@ -2100,14 +3136,111 @@ public sealed class StudentManagementService
             return ApiResult<StudentDocumentDossierDto>.Success(dossier);
         }
 
-        var res = await SendGetAsync(
-            $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}/documents/dossier",
-            StudentManagementJsonContext.Default.StudentDocumentDossierEnvelope,
-            ct);
-        var payload = res.Data?.Dossier ?? res.Data?.Data;
-        return res.IsSuccess && payload is not null
-            ? ApiResult<StudentDocumentDossierDto>.Success(payload)
-            : ApiResult<StudentDocumentDossierDto>.Failure(res.ErrorMessage ?? "Could not load document dossier.");
+        var tryEndpoint = !SupportsDossierEndpointByHost.TryGetValue(HostKey, out var supported) || supported;
+        if (tryEndpoint)
+        {
+            var res = await SendGetAsync(
+                $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}/documents/dossier",
+                StudentManagementJsonContext.Default.StudentDocumentDossierEnvelope,
+                ct);
+            var payload = res.Data?.Dossier ?? res.Data?.Data;
+            if (res.IsSuccess && payload is not null)
+            {
+                SupportsDossierEndpointByHost[HostKey] = true;
+                return ApiResult<StudentDocumentDossierDto>.Success(payload);
+            }
+
+            if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+            {
+                SupportsDossierEndpointByHost[HostKey] = false;
+            }
+            else if (!res.IsSuccess)
+            {
+                return ApiResult<StudentDocumentDossierDto>.Failure(res.ErrorMessage ?? "Could not load document dossier.", status: res.StatusCode);
+            }
+        }
+
+        // Synthesize live dossier from GET /api/v1/admin/records/students/{student} + real fixed document routes
+        var detailRes = await GetStudentDetailAsync(studentId, ct);
+        if (!detailRes.IsSuccess || detailRes.Data is null)
+        {
+            return ApiResult<StudentDocumentDossierDto>.Failure(detailRes.ErrorMessage ?? "Could not load document dossier.", status: detailRes.StatusCode);
+        }
+
+        return ApiResult<StudentDocumentDossierDto>.Success(SynthesizeLiveDossier(detailRes.Data));
+    }
+
+    private static StudentDocumentDossierDto SynthesizeLiveDossier(StudentDetailDto detail)
+    {
+        var docsBySlot = new Dictionary<string, StudentDocumentItemDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (var doc in detail.Documents ?? [])
+        {
+            var mappedKey = NormalizeDocumentSlotKey(doc.Label);
+            if (!string.IsNullOrWhiteSpace(mappedKey) && !docsBySlot.ContainsKey(mappedKey))
+            {
+                docsBySlot[mappedKey] = doc;
+            }
+        }
+
+        StudentDocumentSlotDto MakeLiveSlot(string key, string label, string shortLabel, string desc, bool required)
+        {
+            docsBySlot.TryGetValue(key, out var rec);
+            var status = string.IsNullOrWhiteSpace(rec?.Status) ? "missing" : rec.Status.Trim().ToLowerInvariant();
+            var hasFile = rec is not null && status is not "missing" and not "waived" and not "physical_on_file";
+            var isCompliant = status is "verified" or "physical_on_file" or "waived";
+            return new StudentDocumentSlotDto(
+                Key: key,
+                Label: label,
+                ShortLabel: shortLabel,
+                Description: desc,
+                Accepted: key == "picture_1x1" ? "JPG, PNG (max 5 MB)" : "PDF, JPG, PNG (max 10 MB)",
+                Required: required,
+                Status: status,
+                IsCompliant: isCompliant,
+                HasFile: hasFile,
+                FileName: hasFile ? $"{shortLabel.Replace(" ", "_").Replace("/", "")}_{detail.StudentId}.pdf" : null,
+                MimeType: hasFile ? (key == "picture_1x1" ? "image/jpeg" : "application/pdf") : null,
+                FileSize: null,
+                UploadedAtLabel: null,
+                VerifiedAtLabel: null,
+                VerifierName: null,
+                RejectionReason: null,
+                WaiverReason: null,
+                PreviewUrl: BuildFixedDocumentPreviewUrl(detail.Id, key, preview: true),
+                DownloadUrl: BuildFixedDocumentPreviewUrl(detail.Id, key, preview: false),
+                History: []);
+        }
+
+        var slots = new List<StudentDocumentSlotDto>
+        {
+            MakeLiveSlot("form_138", "Form 138 / Report Card", "Form 138", "Official high school report card or SF9.", true),
+            MakeLiveSlot("psa_birth_cert", "PSA Birth Certificate", "PSA Birth", "Authenticated PSA/NSO birth certificate.", true),
+            MakeLiveSlot("good_moral", "Certificate of Good Moral", "Good Moral", "Issued by previous school's guidance office.", true),
+            MakeLiveSlot("picture_1x1", "2x2 / 1x1 ID Photo", "ID Photo", "Recent studio photo on white background.", true),
+            MakeLiveSlot("transfer_credentials", "Honorable Dismissal / TOR", "TOR / HD", "Required for transferees & returning students.", false),
+        };
+
+        var official = new List<StudentOfficialDocumentDto>
+        {
+            new("export_zip", "Student Documents Archive (ZIP)", "Download all verified and uploaded student documents as a ZIP archive.", $"/api/v1/admin/students/{Uri.EscapeDataString(detail.Id)}/documents/export-zip"),
+        };
+
+        return RebuildDossierSummary(new StudentDocumentDossierDto(
+            Slots: slots,
+            DynamicDocuments: [],
+            OfficialDocuments: official,
+            Summary: new StudentDocumentSummaryDto(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false)));
+    }
+
+    private static string NormalizeDocumentSlotKey(string? raw)
+    {
+        var s = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        if (s.Contains("138") || s.Contains("report card") || s.Contains("sf9")) return "form_138";
+        if (s.Contains("birth") || s.Contains("psa") || s.Contains("nso")) return "psa_birth_cert";
+        if (s.Contains("good moral") || s.Contains("good_moral")) return "good_moral";
+        if (s.Contains("1x1") || s.Contains("2x2") || s.Contains("photo") || s.Contains("picture")) return "picture_1x1";
+        if (s.Contains("transfer") || s.Contains("transcript") || s.Contains("tor") || s.Contains("dismissal")) return "transfer_credentials";
+        return string.Empty;
     }
 
     public async Task<ApiResult<string>> DecideDocumentAsync(string studentId, string docId, string decision, string? reason = null, CancellationToken ct = default)
@@ -2196,7 +3329,7 @@ public sealed class StudentManagementService
                 "application/json");
             using var response = await _httpClient.SendAsync(request, ct);
 
-            if (response.StatusCode == HttpStatusCode.NotFound && action is "verify" or "reject")
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed && action is "verify" or "reject")
             {
                 var legacy = await SendMutationAsync(
                     HttpMethod.Post,
@@ -2208,6 +3341,7 @@ public sealed class StudentManagementService
                 {
                     return ApiResult<StudentDocumentDossierDto>.Failure(legacy.ErrorMessage ?? "Could not review document.");
                 }
+                InvalidateCaches();
                 return await GetDocumentDossierAsync(studentId, ct);
             }
 
@@ -2215,6 +3349,8 @@ public sealed class StudentManagementService
             {
                 return ApiResult<StudentDocumentDossierDto>.Failure(await ReadMessageAsync(response, ct), status: response.StatusCode);
             }
+
+            InvalidateCaches();
 
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             var env = await JsonSerializer.DeserializeAsync(stream, StudentManagementJsonContext.Default.StudentDocumentDossierEnvelope, ct);
@@ -2489,10 +3625,154 @@ public sealed class StudentManagementService
             ("page", Math.Max(1, page).ToString(CultureInfo.InvariantCulture)),
             ("per_page", Math.Clamp(perPage, 10, 100).ToString(CultureInfo.InvariantCulture)));
 
-        var res = await SendGetAsync($"/api/v1/admin/students/documents/hub{qs}", StudentManagementJsonContext.Default.StudentDocumentsHubEnvelope, ct);
-        return res.IsSuccess && res.Data?.Data is not null
-            ? ApiResult<StudentDocumentsHubDto>.Success(res.Data.Data)
-            : ApiResult<StudentDocumentsHubDto>.Failure(res.ErrorMessage ?? "Could not load Documents Compliance Hub.");
+        var tryHub = !SupportsDocumentsHubEndpointByHost.TryGetValue(HostKey, out var hubSupported) || hubSupported;
+        if (tryHub)
+        {
+            var res = await SendGetAsync($"/api/v1/admin/students/documents/hub{qs}", StudentManagementJsonContext.Default.StudentDocumentsHubEnvelope, ct);
+            if (res.IsSuccess && res.Data?.Data is not null)
+            {
+                SupportsDocumentsHubEndpointByHost[HostKey] = true;
+                return ApiResult<StudentDocumentsHubDto>.Success(res.Data.Data);
+            }
+
+            if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+            {
+                SupportsDocumentsHubEndpointByHost[HostKey] = false;
+            }
+            else if (!res.IsSuccess)
+            {
+                return ApiResult<StudentDocumentsHubDto>.Failure(res.ErrorMessage ?? "Could not load Documents Compliance Hub.", status: res.StatusCode);
+            }
+        }
+
+        return await BuildLiveDocumentsHubFallbackAsync(search, compliance, missingDoc, studentType, courseId, yearLevel, page, perPage, ct);
+    }
+
+    private async Task<ApiResult<StudentDocumentsHubDto>> BuildLiveDocumentsHubFallbackAsync(
+        string? search,
+        string compliance,
+        string? missingDoc,
+        string? studentType,
+        string? courseId,
+        string? yearLevel,
+        int page,
+        int perPage,
+        CancellationToken ct)
+    {
+        var stuTask = GetDirectoryWorkspaceAsync(
+            query: search,
+            courseId: courseId,
+            studentType: studentType,
+            yearLevel: yearLevel,
+            page: page,
+            perPage: perPage,
+            ct: ct);
+        var docsQs = BuildQuery(("q", search), ("per_page", "100"));
+        var docsTask = SendGetAsync($"/api/v1/admin/records/documents{docsQs}", StudentManagementJsonContext.Default.StudentRecordDocumentsEnvelope, ct);
+        await Task.WhenAll(stuTask, docsTask);
+
+        if (!stuTask.Result.IsSuccess || stuTask.Result.Data is null)
+        {
+            return ApiResult<StudentDocumentsHubDto>.Failure(stuTask.Result.ErrorMessage ?? "Could not load Documents Compliance Hub.");
+        }
+
+        var ws = stuTask.Result.Data;
+        var wsStudents = ws.Data ?? [];
+        var wsMeta = ws.Meta ?? new PaginationMetaDto(page, perPage, wsStudents.Count, 1, false);
+        var docRecords = docsTask.Result.IsSuccess ? (docsTask.Result.Data?.Data ?? []) : [];
+        var docsByStudentCode = docRecords
+            .GroupBy(d => (d.StudentId ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+        var templateSlots = BuildDefaultDossier("0", "college", true).Slots;
+        var columns = templateSlots.Select(s => new StudentMatrixColumnDto(s.Key, s.Label, s.ShortLabel, s.Required)).ToList();
+
+        var allRows = new List<StudentDocumentMatrixRowDto>();
+        foreach (var stu in wsStudents)
+        {
+            var studentCode = stu.StudentId ?? string.Empty;
+            docsByStudentCode.TryGetValue(studentCode.Trim(), out var stuDocs);
+            stuDocs ??= [];
+
+            var slots = templateSlots.Select(tmpl =>
+            {
+                var matched = stuDocs.FirstOrDefault(r =>
+                    string.Equals(NormalizeDocumentSlotKey(r.DocumentKey), tmpl.Key, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(NormalizeDocumentSlotKey(r.DocumentLabel), tmpl.Key, StringComparison.OrdinalIgnoreCase));
+                var status = string.IsNullOrWhiteSpace(matched?.Status) ? "missing" : matched.Status.Trim().ToLowerInvariant();
+                var hasFile = matched is not null && status is not "missing" and not "waived" and not "physical_on_file";
+                var isCompliant = status is "verified" or "physical_on_file" or "waived";
+                return tmpl with
+                {
+                    Status = status,
+                    IsCompliant = isCompliant,
+                    HasFile = hasFile,
+                    FileName = !string.IsNullOrWhiteSpace(matched?.FileName) ? matched.FileName : null,
+                    MimeType = !string.IsNullOrWhiteSpace(matched?.MimeType) ? matched.MimeType : null,
+                    UploadedAtLabel = matched?.UploadedAt,
+                    RejectionReason = matched?.RejectionReason,
+                    PreviewUrl = BuildFixedDocumentPreviewUrl(stu.Id, tmpl.Key, preview: true),
+                    DownloadUrl = BuildFixedDocumentPreviewUrl(stu.Id, tmpl.Key, preview: false),
+                };
+            }).ToList();
+
+            var dossier = RebuildDossierSummary(new StudentDocumentDossierDto(
+                Slots: slots,
+                DynamicDocuments: [],
+                OfficialDocuments: [],
+                Summary: new StudentDocumentSummaryDto(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false)));
+
+            allRows.Add(new StudentDocumentMatrixRowDto(
+                Id: stu.Id,
+                StudentId: studentCode,
+                FullName: stu.FullName,
+                Email: stu.Email,
+                StudentType: stu.StudentType,
+                AcademicYear: stu.YearLevel,
+                CourseCode: stu.Program,
+                DynamicCount: 0,
+                Summary: dossier.Summary,
+                Slots: slots));
+        }
+
+        var columnStats = columns.Select(col =>
+        {
+            var compliant = allRows.Count(r => r.Slots.Any(s => s.Key == col.Key && s.IsCompliant));
+            var pending = allRows.Count(r => r.Slots.Any(s => s.Key == col.Key && s.Status == "pending_review"));
+            var rejected = allRows.Count(r => r.Slots.Any(s => s.Key == col.Key && s.Status == "rejected"));
+            var missing = Math.Max(0, allRows.Count - compliant - pending - rejected);
+            var applicable = allRows.Count;
+            var pct = applicable > 0 ? (int)Math.Round(compliant * 100.0 / applicable) : 100;
+            return new StudentMatrixColumnStatDto(col.Key, col.Label, col.ShortLabel, col.Required, compliant, pending, rejected, missing, applicable, pct);
+        }).ToList();
+
+        var kpis = new StudentDocumentsKpisDto(
+            TotalStudents: wsMeta.Total,
+            FullyCompliant: allRows.Count(r => r.Summary.IsComplete),
+            PendingReview: allRows.Count(r => r.Summary.PendingReviewCount > 0),
+            MissingRequired: allRows.Count(r => r.Summary.MissingCount > 0),
+            RejectedCount: allRows.Count(r => r.Summary.RejectedCount > 0));
+
+        var filtered = allRows.Where(r => compliance switch
+        {
+            "complete" => r.Summary.IsComplete,
+            "pending_review" => r.Summary.PendingReviewCount > 0,
+            "missing" => r.Summary.MissingCount > 0,
+            "rejected" => r.Summary.RejectedCount > 0,
+            _ => true,
+        }).ToList();
+
+        if (!string.IsNullOrWhiteSpace(missingDoc) && missingDoc != "all")
+        {
+            filtered = filtered.Where(r => r.Slots.Any(s => s.Key == missingDoc && !s.IsCompliant)).ToList();
+        }
+
+        return ApiResult<StudentDocumentsHubDto>.Success(new StudentDocumentsHubDto(
+            Students: filtered,
+            Meta: wsMeta,
+            MatrixColumns: columns,
+            ColumnStats: columnStats,
+            Kpis: kpis));
     }
 
     // ========================================================================
@@ -2506,10 +3786,101 @@ public sealed class StudentManagementService
             return ApiResult<StudentDuplicatesWorkspaceDto>.Success(BuildPreviewDuplicateClusters());
         }
 
-        var res = await SendGetAsync("/api/v1/admin/students/duplicates", StudentManagementJsonContext.Default.StudentDuplicatesEnvelope, ct);
-        return res.IsSuccess && res.Data?.Data is not null
-            ? ApiResult<StudentDuplicatesWorkspaceDto>.Success(res.Data.Data)
-            : ApiResult<StudentDuplicatesWorkspaceDto>.Failure(res.ErrorMessage ?? "Could not scan for duplicate students.");
+        var tryDup = !SupportsDuplicatesEndpointByHost.TryGetValue(HostKey, out var dupSupported) || dupSupported;
+        if (tryDup)
+        {
+            var res = await SendGetAsync("/api/v1/admin/students/duplicates", StudentManagementJsonContext.Default.StudentDuplicatesEnvelope, ct);
+            if (res.IsSuccess && res.Data?.Data is not null)
+            {
+                SupportsDuplicatesEndpointByHost[HostKey] = true;
+                return ApiResult<StudentDuplicatesWorkspaceDto>.Success(res.Data.Data);
+            }
+
+            if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+            {
+                SupportsDuplicatesEndpointByHost[HostKey] = false;
+            }
+            else if (!res.IsSuccess)
+            {
+                return ApiResult<StudentDuplicatesWorkspaceDto>.Failure(res.ErrorMessage ?? "Could not scan for duplicate students.", status: res.StatusCode);
+            }
+        }
+
+        // Client-side live duplicate scan fallback across GET /api/v1/admin/students
+        var wsRes = await GetDirectoryWorkspaceAsync(perPage: 100, ct: ct);
+        if (!wsRes.IsSuccess || wsRes.Data is null)
+        {
+            return ApiResult<StudentDuplicatesWorkspaceDto>.Failure(wsRes.ErrorMessage ?? "Could not scan for duplicate students.");
+        }
+
+        static DuplicateStudentCardDto ToCard(StudentDirectoryItemDto s) => new(
+            Id: s.Id,
+            StudentId: s.StudentId,
+            FullName: s.FullName,
+            Email: s.Email,
+            BirthDate: string.Empty,
+            Status: s.Status,
+            Program: s.Program,
+            EnrollmentsCount: s.IsCurrentTermEnrolled ? 1 : 0,
+            ClassEnrollmentsCount: 0,
+            PortalLinked: s.HasPortalAccount,
+            CreatedAt: s.CreatedAt ?? string.Empty);
+
+        var active = (wsRes.Data.Data ?? []).Where(s => !s.IsTrashed).ToList();
+        var clusters = new List<DuplicateClusterDto>();
+
+        var byEmail = active
+            .Where(s => !string.IsNullOrWhiteSpace(s.Email))
+            .GroupBy(s => s.Email.Trim().ToLowerInvariant())
+            .Where(g => g.Count() > 1);
+
+        var idx = 1;
+        foreach (var grp in byEmail)
+        {
+            clusters.Add(new DuplicateClusterDto(
+                Id: $"CL-{idx++}",
+                MatchType: "email",
+                MatchLabel: "Duplicate Email Address",
+                MatchValue: grp.Key,
+                Students: grp.Select(ToCard).ToList()));
+        }
+
+        var byName = active
+            .Where(s => !string.IsNullOrWhiteSpace(s.FullName))
+            .GroupBy(s => s.FullName.Trim().ToLowerInvariant())
+            .Where(g => g.Count() > 1);
+
+        foreach (var grp in byName)
+        {
+            var idKey = string.Join(",", grp.Select(x => x.Id).OrderBy(x => x));
+            var existingIdx = clusters.FindIndex(c => string.Join(",", c.Students.Select(x => x.Id).OrderBy(x => x)) == idKey);
+            if (existingIdx >= 0)
+            {
+                clusters[existingIdx] = clusters[existingIdx] with
+                {
+                    MatchType = "both",
+                    MatchLabel = "Exact Email & Name Match",
+                };
+            }
+            else
+            {
+                clusters.Add(new DuplicateClusterDto(
+                    Id: $"CL-{idx++}",
+                    MatchType: "name_dob",
+                    MatchLabel: "Matching Full Name",
+                    MatchValue: grp.First().FullName,
+                    Students: grp.Select(ToCard).ToList()));
+            }
+        }
+
+        var affectedIds = clusters.SelectMany(c => c.Students).Select(s => s.Id).Distinct().Count();
+        return ApiResult<StudentDuplicatesWorkspaceDto>.Success(new StudentDuplicatesWorkspaceDto(
+            Clusters: clusters,
+            Stats: new DuplicateScannerStatsDto(
+                TotalClusters: clusters.Count,
+                EmailClusters: clusters.Count(c => c.MatchType is "email" or "both"),
+                IdentityClusters: clusters.Count(c => c.MatchType is "name_dob" or "both"),
+                AffectedStudents: affectedIds)));
     }
 
     public async Task<ApiResult<DuplicateTransferPreviewDto>> PreviewDuplicateMergeAsync(
@@ -3018,7 +4389,8 @@ public sealed class StudentManagementService
         var totalCount = list.Count;
         var totalUnits = list.Sum(s => s.Units);
         var gradedCount = 0;
-        var gradedUnits = 0.0;
+        var earnedUnits = 0.0;
+        var numericGradedUnits = 0.0;
         var weightedSum = 0.0;
 
         foreach (var sub in list)
@@ -3028,17 +4400,35 @@ public sealed class StudentManagementService
                 continue;
             }
 
-            if (double.TryParse(sub.Grade.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var numeric) && numeric > 0)
+            var trimmed = sub.Grade.Trim();
+            var u = sub.Units > 0 ? sub.Units : 3;
+
+            if (double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var numeric) && numeric > 0)
             {
                 gradedCount++;
-                var u = sub.Units > 0 ? sub.Units : 3;
-                gradedUnits += u;
+                numericGradedUnits += u;
                 weightedSum += numeric * u;
+                if (IsPassingGrade(trimmed))
+                {
+                    earnedUnits += u;
+                }
+            }
+            else if (IsPassingGrade(trimmed))
+            {
+                gradedCount++;
+                earnedUnits += u;
+            }
+            else if (trimmed.Equals("FAILED", StringComparison.OrdinalIgnoreCase)
+                || trimmed.Equals("F", StringComparison.OrdinalIgnoreCase)
+                || trimmed.Equals("INC", StringComparison.OrdinalIgnoreCase)
+                || trimmed.Equals("DRP", StringComparison.OrdinalIgnoreCase))
+            {
+                gradedCount++;
             }
         }
 
-        double? gwa = gradedUnits > 0 ? Math.Round(weightedSum / gradedUnits, 2) : null;
-        return (gwa, gradedCount, totalCount, gradedUnits, totalUnits);
+        double? gwa = numericGradedUnits > 0 ? Math.Round(weightedSum / numericGradedUnits, 2) : null;
+        return (gwa, gradedCount, totalCount, earnedUnits, totalUnits);
     }
 
     public static bool IsPassingGrade(string? grade)
@@ -4138,6 +5528,10 @@ public sealed class StudentManagementService
             using var request = CreateRequest(method, relativePath);
             using var response = await _httpClient.SendAsync(request, ct);
             var message = await ReadMessageAsync(response, ct);
+            if (response.IsSuccessStatusCode)
+            {
+                InvalidateCaches();
+            }
             return response.IsSuccessStatusCode
                 ? ApiResult<string>.Success(message, response.StatusCode)
                 : ApiResult<string>.Failure(message, status: response.StatusCode);

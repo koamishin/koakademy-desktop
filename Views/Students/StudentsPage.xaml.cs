@@ -3347,7 +3347,7 @@ public sealed partial class StudentsPage : Page
     private async Task PreviewStudentDocAsync(StudentDetailDto d, StudentDocumentSlotDto slot)
     {
         var fetched = await _documentService.FetchDocumentAsync(
-            slot.PreviewUrl ?? $"api/v1/admin/students/{d.Id}/documents/fixed/{slot.Key}",
+            slot.PreviewUrl ?? StudentManagementService.BuildFixedDocumentPreviewUrl(d.Id, slot.Key, preview: true),
             slot.FileName ?? $"{slot.Key}_{d.StudentId}.pdf",
             $"{slot.Label} · {d.FullName}",
             $"{d.StudentId} · {d.Program} · {StudentManagementService.FormatDocStatus(slot.Status)}",

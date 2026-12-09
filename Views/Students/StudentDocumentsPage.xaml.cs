@@ -842,7 +842,7 @@ public sealed partial class StudentDocumentsPage : Page
     private async Task PreviewFixedSlotAsync(StudentDocumentSlotDto slot)
     {
         await PreviewUrlAsync(
-            slot.PreviewUrl ?? $"/api/v1/admin/students/{_studentId}/documents/fixed/{slot.Key}",
+            slot.PreviewUrl ?? StudentManagementService.BuildFixedDocumentPreviewUrl(_studentId, slot.Key, preview: true),
             slot.FileName ?? $"{slot.Key}.pdf",
             $"{slot.Label} — {_detail?.FullName ?? "Student"}",
             [

@@ -255,6 +255,9 @@ public sealed record StudentDetailDto(
     [property: JsonPropertyName("non_credited_subjects")] List<StudentNonCreditedSubjectDto>? NonCreditedSubjects = null,
     [property: JsonPropertyName("grade_release_settings")] StudentGradeReleaseSettingsDto? GradeReleaseSettings = null,
     [property: JsonPropertyName("grade_release_periods")] List<StudentGradeReleasePeriodDto>? GradeReleasePeriods = null,
+    [property: JsonPropertyName("can_view_grade_release")] bool CanViewGradeRelease = true,
+    [property: JsonPropertyName("can_publish_grades")] bool CanPublishGrades = true,
+    [property: JsonPropertyName("can_manage_grade_clearance")] bool CanManageGradeClearance = true,
     [property: JsonPropertyName("id_changes")] List<StudentIdChangeLogDto>? IdChanges = null,
     [property: JsonPropertyName("audit_logs")] List<StudentAuditEntryDto>? AuditLogs = null,
     [property: JsonPropertyName("created_at")] string? CreatedAt = null,
@@ -336,7 +339,9 @@ public sealed record StudentSubjectVisibilityDto(
     [property: JsonPropertyName("is_visible_to_student")] bool IsVisibleToStudent,
     [property: JsonPropertyName("student_grade")] string? StudentGrade,
     [property: JsonPropertyName("student_remarks")] string? StudentRemarks,
-    [property: JsonPropertyName("reason")] string Reason);
+    [property: JsonPropertyName("reason")] string Reason,
+    [property: JsonPropertyName("student_grade_symbol")] string? StudentGradeSymbol = null,
+    [property: JsonPropertyName("student_grade_outcome")] string? StudentGradeOutcome = null);
 
 public sealed record StudentChecklistHistoryDto(
     [property: JsonPropertyName("id")] string Id,
@@ -350,7 +355,9 @@ public sealed record StudentChecklistHistoryDto(
     [property: JsonPropertyName("school_year")] string? SchoolYear,
     [property: JsonPropertyName("semester")] int? Semester,
     [property: JsonPropertyName("academic_year")] int? AcademicYear,
-    [property: JsonPropertyName("visibility")] StudentSubjectVisibilityDto? Visibility = null);
+    [property: JsonPropertyName("visibility")] StudentSubjectVisibilityDto? Visibility = null,
+    [property: JsonPropertyName("grade_symbol")] string? GradeSymbol = null,
+    [property: JsonPropertyName("grade_outcome")] string? GradeOutcome = null);
 
 public sealed record StudentChecklistSubjectDto(
     [property: JsonPropertyName("id")] string Id,
@@ -367,7 +374,9 @@ public sealed record StudentChecklistSubjectDto(
     [property: JsonPropertyName("history")] List<StudentChecklistHistoryDto>? History,
     [property: JsonPropertyName("school_year")] string? SchoolYear = null,
     [property: JsonPropertyName("semester")] int? Semester = null,
-    [property: JsonPropertyName("academic_year")] int? AcademicYear = null);
+    [property: JsonPropertyName("academic_year")] int? AcademicYear = null,
+    [property: JsonPropertyName("grade_symbol")] string? GradeSymbol = null,
+    [property: JsonPropertyName("grade_outcome")] string? GradeOutcome = null);
 
 public sealed record StudentChecklistSemesterGroupDto(
     [property: JsonPropertyName("semester")] int Semester,
@@ -435,7 +444,11 @@ public sealed record StudentGradeReleasePeriodDto(
     [property: JsonPropertyName("is_partial_release")] bool IsPartialRelease,
     [property: JsonPropertyName("published_graded_count")] int PublishedGradedCount,
     [property: JsonPropertyName("notification_summary")] string? NotificationSummary,
-    [property: JsonPropertyName("events")] List<StudentGradeReleaseEventDto>? Events);
+    [property: JsonPropertyName("events")] List<StudentGradeReleaseEventDto>? Events,
+    [property: JsonPropertyName("direct_visibility")] bool? DirectVisibility = null,
+    [property: JsonPropertyName("allow_partial_publish")] bool? AllowPartialPublish = null,
+    [property: JsonPropertyName("can_force_publish")] bool? CanForcePublish = null,
+    [property: JsonPropertyName("student_can_view")] bool? StudentCanView = null);
 
 public sealed record StudentIdChangeLogDto(
     [property: JsonPropertyName("id")] string Id,
@@ -574,6 +587,22 @@ public sealed record StudentDocumentsHubDto(
 
 public sealed record StudentDocumentsHubEnvelope(
     [property: JsonPropertyName("data")] StudentDocumentsHubDto? Data);
+
+public sealed record StudentRecordDocumentRowDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("student_name")] string StudentName,
+    [property: JsonPropertyName("student_id")] string StudentId,
+    [property: JsonPropertyName("document_key")] string DocumentKey,
+    [property: JsonPropertyName("document_label")] string DocumentLabel,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("file_name")] string? FileName = null,
+    [property: JsonPropertyName("mime_type")] string? MimeType = null,
+    [property: JsonPropertyName("rejection_reason")] string? RejectionReason = null,
+    [property: JsonPropertyName("uploaded_at")] string? UploadedAt = null);
+
+public sealed record StudentRecordDocumentsEnvelope(
+    [property: JsonPropertyName("data")] List<StudentRecordDocumentRowDto>? Data,
+    [property: JsonPropertyName("meta")] PaginationMetaDto? Meta = null);
 
 // ============================================================================
 // Duplicate Student Scanner & Merge (duplicates.tsx parity)
@@ -1024,6 +1053,8 @@ public sealed record StudentDraftStorageModel(
 [JsonSerializable(typeof(StudentDocumentDossierDto))]
 [JsonSerializable(typeof(StudentDocumentsHubEnvelope))]
 [JsonSerializable(typeof(StudentDocumentsHubDto))]
+[JsonSerializable(typeof(StudentRecordDocumentsEnvelope))]
+[JsonSerializable(typeof(StudentRecordDocumentRowDto))]
 [JsonSerializable(typeof(StudentDuplicatesEnvelope))]
 [JsonSerializable(typeof(StudentDuplicatesWorkspaceDto))]
 [JsonSerializable(typeof(DuplicateTransferPreviewEnvelope))]

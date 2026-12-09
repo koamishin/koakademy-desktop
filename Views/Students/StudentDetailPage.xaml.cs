@@ -11,11 +11,13 @@ using KoAkademyDesktop.Views.Finance;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
+using Windows.UI;
 using WinRT.Interop;
 
 namespace KoAkademyDesktop.Views.Students;
@@ -32,6 +34,9 @@ public sealed partial class StudentDetailPage : Page
     private StudentOptionsDto? _options;
     private bool _checklistStudentPreview;
     private string _checklistFilter = "all";
+    private int? _selectedChecklistYear;
+    private bool _checklistHeaderStacked;
+    private bool _checklistQuickPublishStacked;
     private string _activeTab = "academic";
     private bool _isLoading;
     private bool _suppressInlineEdit;
@@ -59,6 +64,10 @@ public sealed partial class StudentDetailPage : Page
 
         if (e.Parameter is StudentDetailNavArgs args)
         {
+            if (!string.Equals(_studentId, args.StudentId, StringComparison.OrdinalIgnoreCase))
+            {
+                _selectedChecklistYear = null;
+            }
             _studentId = args.StudentId;
             _queueIds = args.QueueIds ?? [];
             _queueIndex = _queueIds.IndexOf(_studentId);
@@ -69,6 +78,10 @@ public sealed partial class StudentDetailPage : Page
         }
         else if (e.Parameter is string idStr && !string.IsNullOrWhiteSpace(idStr))
         {
+            if (!string.Equals(_studentId, idStr, StringComparison.OrdinalIgnoreCase))
+            {
+                _selectedChecklistYear = null;
+            }
             _studentId = idStr;
             _queueIds = [];
             _queueIndex = -1;
@@ -533,228 +546,678 @@ public sealed partial class StudentDetailPage : Page
     }
 
     // =========================================================================
-    // TAB 2: CHECKLIST & GRADES (Admin Live vs Student Preview + GWA + Editor)
+    // SECTION 4: CHECKLIST & GRADES (1:1 KoAkademy student-checklist-section.tsx)
     // =========================================================================
 
-    private void RenderChecklistTab(StudentDetailDto d)
+    private static readonly SolidColorBrush ChecklistPassedBgBrush = new(Color.FromArgb(255, 22, 163, 74));
+    private static readonly SolidColorBrush ChecklistDangerSolidBgBrush = new(Color.FromArgb(255, 220, 38, 38));
+    private static readonly SolidColorBrush ChecklistWhiteBrush = new(Microsoft.UI.Colors.White);
+    private static readonly SolidColorBrush ChecklistTransparentBrush = new(Microsoft.UI.Colors.Transparent);
+
+    private void ChecklistHeaderGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        ModeAdminButton.Style = _checklistStudentPreview ? null : (Style)Application.Current.Resources["AccentButtonStyle"];
-        ModeStudentButton.Style = _checklistStudentPreview ? (Style)Application.Current.Resources["AccentButtonStyle"] : null;
-        ChecklistModeHintText.Text = _checklistStudentPreview
-            ? "Previewing exact grades & visibility as seen on the Student Portal"
-            : "Click any subject row to add/edit grades, retakes, or external credit";
+        var shouldStack = e.NewSize.Width < 780;
+        if (shouldStack == _checklistHeaderStacked) return;
+        _checklistHeaderStacked = shouldStack;
 
-        UpdateFilterButtonHighlight(FilterVisAllBtn, _checklistFilter == "all");
-        UpdateFilterButtonHighlight(FilterVisNeedsPublishBtn, _checklistFilter == "needs_publish");
-        UpdateFilterButtonHighlight(FilterVisAwaitingClearanceBtn, _checklistFilter == "awaiting_clearance");
-        UpdateFilterButtonHighlight(FilterVisMissingGradeBtn, _checklistFilter == "missing_grade");
-        UpdateFilterButtonHighlight(FilterVisVisibleBtn, _checklistFilter == "visible");
-
-        var checklist = d.Checklist ?? [];
-        var allSubjects = checklist.SelectMany(y => y.Semesters).SelectMany(s => s.Subjects).ToList();
-
-        var overallSubjectsForGwa = _checklistStudentPreview
-            ? allSubjects.Select(s => s with
-            {
-                Grade = s.Visibility?.IsVisibleToStudent == true ? s.Visibility.StudentGrade : null,
-            }).ToList()
-            : allSubjects;
-
-        var gwaStats = StudentManagementService.ComputeGwa(overallSubjectsForGwa);
-        ChecklistOverallGwaText.Text = gwaStats.Gwa.HasValue ? gwaStats.Gwa.Value.ToString("0.00", CultureInfo.InvariantCulture) : "—";
-        ChecklistGradedCountText.Text = $"{gwaStats.GradedCount} / {gwaStats.TotalCount}";
-        ChecklistUnitsText.Text = $"{gwaStats.GradedUnits:0.#} / {gwaStats.TotalUnits:0.#}";
-
-        var visibleCount = allSubjects.Count(s => s.Visibility?.IsVisibleToStudent == true);
-        var draftCount = allSubjects.Count(s => s.Visibility?.State is "draft" or "unpublished");
-        var holdOrClearCount = allSubjects.Count(s => s.Visibility?.State is "awaiting_clearance" or "blocked_by_hold");
-        ChecklistVisibilitySummaryText.Text = $"{visibleCount} visible · {draftCount} draft · {holdOrClearCount} gated";
-
-        ChecklistGroupsPanel.Children.Clear();
-        if (checklist.Count == 0)
+        if (_checklistHeaderStacked)
         {
-            ChecklistGroupsPanel.Children.Add(BuildMutedNote("No curriculum subjects available for this student's program."));
-            return;
+            ChecklistHeaderRightCol.Width = new GridLength(0);
+            Grid.SetRow(ChecklistHeaderRightGroup, 1);
+            Grid.SetColumn(ChecklistHeaderRightGroup, 0);
         }
-
-        foreach (var yearGroup in checklist)
+        else
         {
-            var yearSubjects = yearGroup.Semesters.SelectMany(s => s.Subjects).ToList();
-            var yearFilteredSemesters = new List<(int Semester, List<StudentChecklistSubjectDto> Subjects)>();
-
-            foreach (var sem in yearGroup.Semesters)
-            {
-                var filtered = sem.Subjects.Where(MatchesChecklistFilter).ToList();
-                if (filtered.Count > 0)
-                {
-                    yearFilteredSemesters.Add((sem.Semester, filtered));
-                }
-            }
-
-            if (yearFilteredSemesters.Count == 0) continue;
-
-            var yearGwa = StudentManagementService.ComputeGwa(
-                _checklistStudentPreview
-                    ? yearSubjects.Select(s => s with { Grade = s.Visibility?.IsVisibleToStudent == true ? s.Visibility.StudentGrade : null })
-                    : yearSubjects);
-
-            var yearCard = new Border
-            {
-                Padding = new Thickness(16),
-                Style = (Style)Application.Current.Resources["KoCardBorderStyle"],
-            };
-
-            var yearStack = new StackPanel { Spacing = 12 };
-            var yearHeader = new Grid();
-            yearHeader.Children.Add(new TextBlock
-            {
-                Text = StudentManagementService.FormatYearLabel(yearGroup.Year),
-                FontSize = 14.5,
-                FontWeight = FontWeights.SemiBold,
-            });
-            yearHeader.Children.Add(new TextBlock
-            {
-                Text = yearGwa.Gwa.HasValue
-                    ? $"Year GWA: {yearGwa.Gwa.Value:0.00} · {yearGwa.GradedUnits:0.#}/{yearGwa.TotalUnits:0.#} units"
-                    : $"{yearGwa.GradedCount}/{yearGwa.TotalCount} graded",
-                FontSize = 12,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Foreground = BrushOf("TextFillColorSecondaryBrush"),
-            });
-            yearStack.Children.Add(yearHeader);
-
-            foreach (var (semNumber, subjects) in yearFilteredSemesters)
-            {
-                var semGwa = StudentManagementService.ComputeGwa(
-                    _checklistStudentPreview
-                        ? subjects.Select(s => s with { Grade = s.Visibility?.IsVisibleToStudent == true ? s.Visibility.StudentGrade : null })
-                        : subjects);
-
-                var semLabel = semNumber switch
-                {
-                    1 => "1st Semester",
-                    2 => "2nd Semester",
-                    3 => "Summer Term",
-                    _ => $"Semester {semNumber}",
-                };
-
-                var semHeader = new Border
-                {
-                    Padding = new Thickness(10, 6, 10, 6),
-                    CornerRadius = new CornerRadius(6),
-                    Background = BrushOf("KoSurfaceSubtleBrush"),
-                };
-                var semHeaderGrid = new Grid();
-                semHeaderGrid.Children.Add(new TextBlock
-                {
-                    Text = semLabel,
-                    FontSize = 12.5,
-                    FontWeight = FontWeights.SemiBold,
-                });
-                semHeaderGrid.Children.Add(new TextBlock
-                {
-                    Text = semGwa.Gwa.HasValue
-                        ? $"Term GWA: {semGwa.Gwa.Value:0.00} · {semGwa.TotalUnits:0.#} units"
-                        : $"{semGwa.TotalUnits:0.#} units",
-                    FontSize = 11.5,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
-                });
-                semHeader.Child = semHeaderGrid;
-                yearStack.Children.Add(semHeader);
-
-                var rowsStack = new StackPanel { Spacing = 4 };
-                foreach (var subj in subjects)
-                {
-                    rowsStack.Children.Add(BuildChecklistSubjectRow(subj, yearGroup.Year, semNumber));
-                }
-                yearStack.Children.Add(rowsStack);
-            }
-
-            yearCard.Child = yearStack;
-            ChecklistGroupsPanel.Children.Add(yearCard);
-        }
-
-        if (ChecklistGroupsPanel.Children.Count == 0)
-        {
-            ChecklistGroupsPanel.Children.Add(BuildMutedNote("No subjects match the selected visibility filter."));
+            ChecklistHeaderRightCol.Width = GridLength.Auto;
+            Grid.SetRow(ChecklistHeaderRightGroup, 0);
+            Grid.SetColumn(ChecklistHeaderRightGroup, 1);
         }
     }
 
-    private bool MatchesChecklistFilter(StudentChecklistSubjectDto s) => _checklistFilter switch
+    private void ChecklistQuickPublishHeaderGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        "needs_publish" => s.Visibility?.State is "draft" or "unpublished",
-        "awaiting_clearance" => s.Visibility?.State is "awaiting_clearance" or "blocked_by_hold",
-        "missing_grade" => s.IsEnrolled && string.IsNullOrWhiteSpace(s.Grade),
-        "visible" => s.Visibility?.IsVisibleToStudent == true,
-        _ => true,
-    };
+        var shouldStack = e.NewSize.Width < 760;
+        if (shouldStack == _checklistQuickPublishStacked) return;
+        _checklistQuickPublishStacked = shouldStack;
 
-    private UIElement BuildChecklistSubjectRow(StudentChecklistSubjectDto subj, int year, int semester)
-    {
-        var rowBorder = new Border
+        if (_checklistQuickPublishStacked)
         {
-            Padding = new Thickness(10, 8, 10, 8),
+            ChecklistQuickPublishBadgesCol.Width = new GridLength(0);
+            Grid.SetRow(ChecklistVisibilityStatBadgesPanel, 1);
+            Grid.SetColumn(ChecklistVisibilityStatBadgesPanel, 0);
+        }
+        else
+        {
+            ChecklistQuickPublishBadgesCol.Width = GridLength.Auto;
+            Grid.SetRow(ChecklistVisibilityStatBadgesPanel, 0);
+            Grid.SetColumn(ChecklistVisibilityStatBadgesPanel, 1);
+        }
+    }
+
+    private void RenderChecklistTab(StudentDetailDto d)
+    {
+        // 1. Segmented View Switcher (Admin View Live vs Student View Preview)
+        StyleSegmentedToggleButton(ModeAdminButton, ModeAdminButtonText, null, isActive: !_checklistStudentPreview);
+        StyleSegmentedToggleButton(ModeStudentButton, ModeStudentButtonText, ModeStudentButtonIcon, isActive: _checklistStudentPreview);
+
+        // 2. Student View Preview Callout Banner
+        ChecklistStudentPreviewBanner.Visibility = _checklistStudentPreview ? Visibility.Visible : Visibility.Collapsed;
+        if (_checklistStudentPreview)
+        {
+            ChecklistStudentPreviewTitleText.Text = $"Previewing what {d.FullName} currently sees on the Student Portal";
+        }
+
+        var liveChecklist = d.Checklist ?? [];
+        var effectiveChecklist = _checklistStudentPreview
+            ? liveChecklist.Select(yg => new StudentChecklistYearGroupDto(
+                yg.Year,
+                yg.Semesters.Select(sg => new StudentChecklistSemesterGroupDto(
+                    sg.Semester,
+                    sg.Subjects.Select(ToStudentPreviewSubject).ToList())).ToList())).ToList()
+            : liveChecklist;
+
+        // 3. Visibility Stats (always computed from live admin records, matching web lines 291-331)
+        var allLiveSubjects = liveChecklist.SelectMany(y => y.Semesters).SelectMany(s => s.Subjects).ToList();
+        var visibleCount = 0;
+        var draftCount = 0;
+        var modifiedCount = 0;
+        var awaitingClearanceCount = 0;
+        var missingGradeCount = 0;
+
+        foreach (var subj in allLiveSubjects)
+        {
+            if (!subj.IsEnrolled || subj.Visibility is null) continue;
+            var state = (subj.Visibility.State ?? string.Empty).ToLowerInvariant();
+            switch (state)
+            {
+                case "visible":
+                    visibleCount++;
+                    break;
+                case "draft":
+                case "unpublished":
+                    draftCount++;
+                    break;
+                case "modified":
+                    modifiedCount++;
+                    break;
+                case "blocked_by_hold":
+                case "awaiting_clearance":
+                    awaitingClearanceCount++;
+                    break;
+                case "no_grade":
+                case "in_progress":
+                    missingGradeCount++;
+                    break;
+            }
+        }
+        var needsPublishCount = draftCount + modifiedCount;
+
+        // 4. Quick Grade Release & Force Publish Bar (matching web lines 442-609)
+        var releasePeriodsWithSubjects = (d.GradeReleasePeriods ?? []).Where(p => p.Total > 0).ToList();
+        if (d.CanViewGradeRelease && releasePeriodsWithSubjects.Count > 0)
+        {
+            ChecklistQuickPublishCard.Visibility = Visibility.Visible;
+            RenderChecklistQuickPublishCard(
+                d,
+                releasePeriodsWithSubjects,
+                visibleCount,
+                needsPublishCount,
+                awaitingClearanceCount,
+                missingGradeCount);
+        }
+        else
+        {
+            ChecklistQuickPublishCard.Visibility = Visibility.Collapsed;
+        }
+
+        // 5. Inline Overall GWA Summary Bar (matching web GwaSummary)
+        var allEffectiveSubjects = effectiveChecklist.SelectMany(y => y.Semesters).SelectMany(s => s.Subjects).ToList();
+        var overallGwa = StudentManagementService.ComputeGwa(allEffectiveSubjects);
+        ChecklistOverallGwaHost.Child = BuildGwaSummaryBarContent(
+            _checklistStudentPreview ? "Student-Visible Overall GWA" : "Overall GWA",
+            overallGwa);
+
+        // 6. Visibility Quick Filter Chips (rounded pills with live counts)
+        FilterVisAllBtn.Content = "All subjects";
+        FilterVisNeedsPublishBtn.Content = $"Needs publish ({needsPublishCount})";
+        FilterVisAwaitingClearanceBtn.Content = $"Awaiting clearance ({awaitingClearanceCount})";
+        FilterVisMissingGradeBtn.Content = $"Missing grade ({missingGradeCount})";
+        FilterVisVisibleBtn.Content = $"Visible to student ({visibleCount})";
+
+        UpdateFilterChipStyle(FilterVisAllBtn, _checklistFilter == "all");
+        UpdateFilterChipStyle(FilterVisNeedsPublishBtn, _checklistFilter == "needs_publish");
+        UpdateFilterChipStyle(FilterVisAwaitingClearanceBtn, _checklistFilter == "awaiting_clearance");
+        UpdateFilterChipStyle(FilterVisMissingGradeBtn, _checklistFilter == "missing_grade");
+        UpdateFilterChipStyle(FilterVisVisibleBtn, _checklistFilter == "visible");
+
+        // 7. Year-Level Tabs Bar & Active Year Content
+        ChecklistYearTabsPanel.Children.Clear();
+        ChecklistGroupsPanel.Children.Clear();
+
+        if (effectiveChecklist.Count == 0)
+        {
+            ChecklistYearTabsContainer.Visibility = Visibility.Collapsed;
+            var emptyCard = new Border
+            {
+                Padding = new Thickness(18, 22, 18, 22),
+                Style = (Style)Application.Current.Resources["KoCardBorderStyle"],
+                Child = BuildMutedNote("No curriculum subjects available for this student's program."),
+            };
+            ChecklistGroupsPanel.Children.Add(emptyCard);
+            return;
+        }
+
+        if (!_selectedChecklistYear.HasValue || effectiveChecklist.All(y => y.Year != _selectedChecklistYear.Value))
+        {
+            _selectedChecklistYear = effectiveChecklist[0].Year;
+        }
+
+        ChecklistYearTabsContainer.Visibility = Visibility.Visible;
+        for (var i = 0; i < effectiveChecklist.Count; i++)
+        {
+            var yg = effectiveChecklist[i];
+            var liveYg = i < liveChecklist.Count ? liveChecklist[i] : yg;
+            var isSelected = yg.Year == _selectedChecklistYear.Value;
+
+            var label = GetChecklistYearLabel(yg.Year);
+            if (_checklistFilter != "all")
+            {
+                var matchCount = liveYg.Semesters.SelectMany(s => s.Subjects).Count(MatchesChecklistFilter);
+                if (matchCount > 0)
+                {
+                    label = $"{label} ({matchCount})";
+                }
+            }
+
+            var tabBtn = new Button
+            {
+                Height = 30,
+                Padding = new Thickness(12, 0, 12, 0),
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(1),
+                Background = isSelected ? BrushOf("KoSurfaceCardBrush") : ChecklistTransparentBrush,
+                BorderBrush = isSelected ? BrushOf("KoHairlineBorderBrush") : ChecklistTransparentBrush,
+                Content = new TextBlock
+                {
+                    Text = label,
+                    FontSize = 12.5,
+                    FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
+                    Foreground = isSelected ? BrushOf("TextFillColorPrimaryBrush") : BrushOf("TextFillColorSecondaryBrush"),
+                },
+            };
+            AutomationProperties.SetName(tabBtn, $"Checklist Year Tab {GetChecklistYearLabel(yg.Year)}");
+            var targetYear = yg.Year;
+            tabBtn.Click += (_, _) =>
+            {
+                _selectedChecklistYear = targetYear;
+                if (_detail is not null) RenderChecklistTab(_detail);
+            };
+            ChecklistYearTabsPanel.Children.Add(tabBtn);
+        }
+
+        var activeIndex = effectiveChecklist.FindIndex(y => y.Year == _selectedChecklistYear.Value);
+        if (activeIndex < 0) activeIndex = 0;
+
+        var activeYearGroup = effectiveChecklist[activeIndex];
+        var liveActiveYearGroup = activeIndex < liveChecklist.Count ? liveChecklist[activeIndex] : activeYearGroup;
+
+        // 7a. Year GWA Summary Bar
+        var yearSubjects = activeYearGroup.Semesters.SelectMany(s => s.Subjects).ToList();
+        var yearGwa = StudentManagementService.ComputeGwa(yearSubjects);
+        var yearGwaBar = new Border
+        {
+            Padding = new Thickness(12, 8, 12, 8),
             CornerRadius = new CornerRadius(6),
+            Background = BrushOf("KoSurfaceSubtleBrush"),
             BorderBrush = BrushOf("KoHairlineBorderBrush"),
             BorderThickness = new Thickness(1),
-            Background = BrushOf("KoWorkspaceSurfaceBrush"),
+            Child = BuildGwaSummaryBarContent(
+                $"{(_checklistStudentPreview ? "Student-Visible " : "")}{GetChecklistYearLabel(activeYearGroup.Year)} GWA",
+                yearGwa),
+        };
+        ChecklistGroupsPanel.Children.Add(yearGwaBar);
+
+        // 7b. Semester Table Cards
+        for (var semIdx = 0; semIdx < activeYearGroup.Semesters.Count; semIdx++)
+        {
+            var semGroup = activeYearGroup.Semesters[semIdx];
+            var liveSemSubjects = semIdx < liveActiveYearGroup.Semesters.Count
+                ? liveActiveYearGroup.Semesters[semIdx].Subjects
+                : semGroup.Subjects;
+
+            ChecklistGroupsPanel.Children.Add(
+                BuildChecklistSemesterCard(activeYearGroup.Year, semGroup, liveSemSubjects));
+        }
+    }
+
+    private void RenderChecklistQuickPublishCard(
+        StudentDetailDto d,
+        List<StudentGradeReleasePeriodDto> periods,
+        int visibleCount,
+        int needsPublishCount,
+        int awaitingClearanceCount,
+        int missingGradeCount)
+    {
+        var requirePublish = d.GradeReleaseSettings?.RequirePublish ?? true;
+        var allowPartial = d.GradeReleaseSettings?.AllowPartialPublish ?? true;
+
+        ChecklistQuickPublishTitleText.Text = requirePublish
+            ? "Student Grade Visibility & Quick Publish"
+            : "Student Grade Visibility (Direct Mode)";
+
+        ChecklistQuickPublishSubtitleText.Text = requirePublish
+            ? (allowPartial
+                ? "Publish completed semesters or force publish semesters that have at least one admin-entered grade."
+                : "Publish completed semesters once every enrolled subject has an admin-entered grade.")
+            : "Manual publishing is turned off in System Settings — admin-entered grades are visible to the student directly once clearance is approved.";
+
+        ChecklistVisibilityStatBadgesPanel.Children.Clear();
+        ChecklistVisibilityStatBadgesPanel.Children.Add(
+            BuildIconBadge("\uE73E", $"{visibleCount} visible", BrushOf("KoSuccessSoftBrush"), BrushOf("KoSuccessBrush"), BrushOf("KoSuccessBrush")));
+
+        if (needsPublishCount > 0)
+        {
+            ChecklistVisibilityStatBadgesPanel.Children.Add(
+                BuildIconBadge("\uED1A", $"{needsPublishCount} unpublished", BrushOf("KoWarningSoftBrush"), BrushOf("KoWarningBrush"), BrushOf("KoWarningBrush")));
+        }
+
+        if (awaitingClearanceCount > 0)
+        {
+            ChecklistVisibilityStatBadgesPanel.Children.Add(
+                BuildIconBadge("\uE72E", $"{awaitingClearanceCount} blocked / clearance", BrushOf("KoWarningSoftBrush"), BrushOf("KoWarningBrush"), BrushOf("KoWarningBrush")));
+        }
+
+        if (missingGradeCount > 0)
+        {
+            ChecklistVisibilityStatBadgesPanel.Children.Add(
+                BuildIconBadge(null, $"{missingGradeCount} missing grade", BrushOf("KoSurfaceSubtleBrush"), BrushOf("TextFillColorSecondaryBrush"), BrushOf("KoHairlineBorderBrush")));
+        }
+
+        ChecklistQuickPublishPeriodsPanel.Children.Clear();
+        foreach (var period in periods)
+        {
+            var isDirectMode = period.DirectVisibility ?? !requirePublish;
+            var allowsPartialPublish = period.AllowPartialPublish ?? allowPartial;
+            var graded = period.Graded > 0 ? period.Graded : Math.Max(0, period.Total - period.Missing);
+            var blocked = period.ClearanceRequired && period.Clearance?.IsCleared != true;
+            var isPublished = !string.IsNullOrWhiteSpace(period.PublishedAt);
+            var canPublish = !isDirectMode && period.Total > 0 && period.Missing == 0 && (!isPublished || period.HasChanges);
+            var canForcePublish = !isDirectMode
+                && allowsPartialPublish
+                && (period.CanForcePublish ?? (period.Total > 0 && period.Missing > 0 && graded > 0 && (!isPublished || period.HasChanges)));
+            var publishedGraded = period.PublishedGradedCount > 0
+                ? period.PublishedGradedCount
+                : (isDirectMode || isPublished ? graded : 0);
+
+            var rowBorder = new Border
+            {
+                Padding = new Thickness(10, 7, 10, 7),
+                CornerRadius = new CornerRadius(6),
+                Background = BrushOf("KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                BorderThickness = new Thickness(1),
+            };
+
+            var rowGrid = new Grid { ColumnSpacing = 10 };
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var leftFlow = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 4 };
+            leftFlow.Children.Add(new TextBlock
+            {
+                Text = $"{period.SchoolYear} · {GetChecklistSemesterLabel(period.Semester)}",
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            leftFlow.Children.Add(new TextBlock
+            {
+                Text = $"{graded}/{period.Total} admin grades",
+                FontSize = 11.5,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+
+            if (isDirectMode)
+            {
+                if (graded == 0)
+                {
+                    leftFlow.Children.Add(BuildIconBadge("\uED1A", "No grades yet", BrushOf("KoSurfaceSubtleBrush"), BrushOf("TextFillColorSecondaryBrush"), BrushOf("KoHairlineBorderBrush")));
+                }
+                else if (period.BlockedByHold)
+                {
+                    leftFlow.Children.Add(BuildIconBadge("\uEA18", "Blocked by hold", ChecklistDangerSolidBgBrush, ChecklistWhiteBrush, null));
+                }
+                else if (blocked)
+                {
+                    leftFlow.Children.Add(BuildIconBadge("\uE72E", $"Needs clearance ({graded}/{period.Total} ready)", BrushOf("KoWarningSoftBrush"), BrushOf("KoWarningBrush"), BrushOf("KoWarningBrush")));
+                }
+                else
+                {
+                    leftFlow.Children.Add(BuildIconBadge("\uE7B3", $"Student sees {graded}/{period.Total} directly", BrushOf("KoSuccessSoftBrush"), BrushOf("KoSuccessBrush"), BrushOf("KoSuccessBrush")));
+                }
+            }
+            else if (isPublished)
+            {
+                if (period.BlockedByHold)
+                {
+                    leftFlow.Children.Add(BuildIconBadge("\uEA18", "Posted · Blocked by hold", ChecklistDangerSolidBgBrush, ChecklistWhiteBrush, null));
+                }
+                else if (blocked)
+                {
+                    leftFlow.Children.Add(BuildIconBadge("\uE72E", "Posted · Needs clearance", BrushOf("KoWarningSoftBrush"), BrushOf("KoWarningBrush"), BrushOf("KoWarningBrush")));
+                }
+                else
+                {
+                    leftFlow.Children.Add(BuildIconBadge("\uE7B3", $"Student sees {publishedGraded}/{period.Total}", BrushOf("KoSuccessSoftBrush"), BrushOf("KoSuccessBrush"), BrushOf("KoSuccessBrush")));
+                }
+            }
+            else
+            {
+                leftFlow.Children.Add(BuildIconBadge("\uED1A", "Draft", BrushOf("KoSurfaceSubtleBrush"), BrushOf("TextFillColorSecondaryBrush"), BrushOf("KoHairlineBorderBrush")));
+            }
+
+            if (!isDirectMode && isPublished && period.HasChanges)
+            {
+                leftFlow.Children.Add(BuildIconBadge(null, "Unpublished changes", BrushOf("KoWarningSoftBrush"), BrushOf("KoWarningBrush"), BrushOf("KoWarningBrush")));
+            }
+
+            Grid.SetColumn(leftFlow, 0);
+            rowGrid.Children.Add(leftFlow);
+
+            var rightActions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+
+            if (d.CanPublishGrades && canPublish)
+            {
+                var capturedPeriod = period;
+                var pubBtn = new Button
+                {
+                    Height = 26,
+                    Padding = new Thickness(10, 0, 10, 0),
+                    Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"],
+                    Content = new TextBlock { Text = isPublished ? "Publish changes" : "Publish grades", FontSize = 11.5 },
+                };
+                pubBtn.Click += async (_, _) => await OpenPublishGradesDialogAsync(capturedPeriod, force: false);
+                rightActions.Children.Add(pubBtn);
+            }
+
+            if (d.CanPublishGrades && canForcePublish)
+            {
+                var capturedPeriod = period;
+                var forceContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+                forceContent.Children.Add(new FontIcon { Glyph = "\uE945", FontSize = 10.5, Foreground = BrushOf("KoWarningBrush") });
+                forceContent.Children.Add(new TextBlock { Text = $"Force publish ({graded}/{period.Total})", FontSize = 11.5, Foreground = BrushOf("KoWarningBrush") });
+
+                var forceBtn = new Button
+                {
+                    Height = 26,
+                    Padding = new Thickness(9, 0, 9, 0),
+                    Background = BrushOf("KoWarningSoftBrush"),
+                    BorderBrush = BrushOf("KoWarningBrush"),
+                    BorderThickness = new Thickness(1),
+                    Content = forceContent,
+                };
+                forceBtn.Click += async (_, _) => await OpenPublishGradesDialogAsync(capturedPeriod, force: true);
+                rightActions.Children.Add(forceBtn);
+            }
+
+            if (blocked && d.CanManageGradeClearance)
+            {
+                var clearanceBtn = new Button
+                {
+                    Height = 26,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Background = ChecklistTransparentBrush,
+                    BorderThickness = new Thickness(0),
+                    Content = new TextBlock { Text = "Clearance →", FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+                };
+                clearanceBtn.Click += JumpToClearanceTab_Click;
+                rightActions.Children.Add(clearanceBtn);
+            }
+
+            Grid.SetColumn(rightActions, 1);
+            rowGrid.Children.Add(rightActions);
+            rowBorder.Child = rowGrid;
+            ChecklistQuickPublishPeriodsPanel.Children.Add(rowBorder);
+        }
+    }
+
+    private UIElement BuildChecklistSemesterCard(
+        int year,
+        StudentChecklistSemesterGroupDto semGroup,
+        List<StudentChecklistSubjectDto> liveSemSubjects)
+    {
+        var semGwa = StudentManagementService.ComputeGwa(semGroup.Subjects);
+        var showStudentViewCol = !_checklistStudentPreview;
+
+        var filteredPairs = new List<(StudentChecklistSubjectDto DisplaySubject, StudentChecklistSubjectDto LiveSubject)>();
+        for (var i = 0; i < semGroup.Subjects.Count; i++)
+        {
+            var displaySub = semGroup.Subjects[i];
+            var liveSub = i < liveSemSubjects.Count ? liveSemSubjects[i] : displaySub;
+            if (MatchesChecklistFilter(liveSub))
+            {
+                filteredPairs.Add((displaySub, liveSub));
+            }
+        }
+
+        var card = new Border
+        {
+            Padding = new Thickness(0),
+            Style = (Style)Application.Current.Resources["KoCardBorderStyle"],
         };
 
-        var grid = new Grid { ColumnSpacing = 12 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(86) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(132) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var cardStack = new StackPanel { Spacing = 0 };
 
-        // Code + takes badge
-        var codeStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        codeStack.Children.Add(new TextBlock
+        // Card Header (bg-muted/50 py-3, Semester Title left + inline GWA stats right)
+        var headerBorder = new Border
         {
-            Text = subj.Code,
-            FontSize = 12.5,
+            Padding = new Thickness(14, 10, 14, 10),
+            Background = BrushOf("KoSurfaceSubtleBrush"),
+            BorderBrush = BrushOf("KoHairlineBorderBrush"),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            CornerRadius = new CornerRadius(7, 7, 0, 0),
+        };
+
+        var headerGrid = new Grid { ColumnSpacing = 12 };
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        headerGrid.Children.Add(new TextBlock
+        {
+            Text = GetChecklistSemesterLabel(semGroup.Semester),
+            FontSize = 14.5,
             FontWeight = FontWeights.SemiBold,
-            Style = (Style)Application.Current.Resources["KoMonoTextStyle"],
+            VerticalAlignment = VerticalAlignment.Center,
         });
-        var takes = subj.History?.Count ?? 0;
-        if (takes > 1)
+
+        var semStatsFlow = new FlowWrapPanel { HorizontalSpacing = 12, VerticalSpacing = 4 };
+        var gwaCluster = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        gwaCluster.Children.Add(new TextBlock
         {
-            codeStack.Children.Add(new TextBlock
+            Text = "GWA",
+            FontSize = 11,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        gwaCluster.Children.Add(new TextBlock
+        {
+            Text = semGwa.Gwa.HasValue ? semGwa.Gwa.Value.ToString("0.00", CultureInfo.InvariantCulture) : "—",
+            FontSize = 13.5,
+            FontWeight = FontWeights.Bold,
+            Style = (Style)Application.Current.Resources["KoMonoTextStyle"],
+            Foreground = GetGwaToneBrush(semGwa.Gwa),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        semStatsFlow.Children.Add(gwaCluster);
+        semStatsFlow.Children.Add(new TextBlock
+        {
+            Text = $"{semGwa.GradedCount}/{semGwa.TotalCount} subjects",
+            FontSize = 12,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        semStatsFlow.Children.Add(new TextBlock
+        {
+            Text = $"{semGwa.GradedUnits:0.#}/{semGwa.TotalUnits:0.#} units",
+            FontSize = 12,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+
+        Grid.SetColumn(semStatsFlow, 1);
+        headerGrid.Children.Add(semStatsFlow);
+        headerBorder.Child = headerGrid;
+        cardStack.Children.Add(headerBorder);
+
+        // Table Body (inside horizontal ScrollViewer safety wrapper so narrow viewports never clip columns)
+        var tableStack = new StackPanel
+        {
+            Spacing = 0,
+            MinWidth = showStudentViewCol ? 650 : 540,
+        };
+
+        // Table Header Row
+        var tableHeaderBorder = new Border
+        {
+            Padding = new Thickness(14, 8, 14, 8),
+            BorderBrush = BrushOf("KoHairlineBorderBrush"),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+        };
+        var tableHeaderGrid = CreateChecklistTableGrid(showStudentViewCol);
+        AddTableHeaderCell(tableHeaderGrid, 0, "Code");
+        AddTableHeaderCell(tableHeaderGrid, 1, "Title");
+        AddTableHeaderCell(tableHeaderGrid, 2, "Units", HorizontalAlignment.Right);
+        AddTableHeaderCell(tableHeaderGrid, 3, "Classification");
+        AddTableHeaderCell(tableHeaderGrid, 4, "Status");
+        AddTableHeaderCell(tableHeaderGrid, 5, _checklistStudentPreview ? "Student Grade" : "Admin Grade");
+        if (showStudentViewCol)
+        {
+            AddTableHeaderCell(tableHeaderGrid, 6, "Student View");
+        }
+        tableHeaderBorder.Child = tableHeaderGrid;
+        tableStack.Children.Add(tableHeaderBorder);
+
+        // Table Rows
+        if (filteredPairs.Count == 0)
+        {
+            tableStack.Children.Add(new Border
             {
-                Text = $"{takes} takes",
-                FontSize = 10.5,
-                Foreground = BrushOf("KoWarningBrush"),
+                Padding = new Thickness(16, 22, 16, 22),
+                Child = new TextBlock
+                {
+                    Text = "No subjects match the current filter in this semester.",
+                    FontSize = 12.5,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                    TextAlignment = TextAlignment.Center,
+                },
             });
         }
-        Grid.SetColumn(codeStack, 0);
-        grid.Children.Add(codeStack);
+        else
+        {
+            for (var pIdx = 0; pIdx < filteredPairs.Count; pIdx++)
+            {
+                var (displaySub, liveSub) = filteredPairs[pIdx];
+                var historyRows = (displaySub.History is { Count: > 1 })
+                    ? displaySub.History
+                        .Select((h, idx) => (Display: h, Live: (liveSub.History is not null && idx < liveSub.History.Count ? liveSub.History[idx] : h), Index: idx))
+                        .Where(x => !string.Equals(x.Display.Id, displaySub.EnrollmentId, StringComparison.OrdinalIgnoreCase))
+                        .ToList()
+                    : [];
 
-        // Title + classification/remarks
+                var isLastVisualRow = pIdx == filteredPairs.Count - 1 && historyRows.Count == 0;
+                tableStack.Children.Add(BuildChecklistSubjectRow(
+                    displaySub,
+                    liveSub,
+                    year,
+                    semGroup.Semester,
+                    showStudentViewCol,
+                    isLastRow: isLastVisualRow));
+
+                for (var hIdx = 0; hIdx < historyRows.Count; hIdx++)
+                {
+                    var (dispHist, liveHist, origIdx) = historyRows[hIdx];
+                    var takeNumber = (displaySub.History?.Count ?? 1) - origIdx;
+                    var isLastHistRow = pIdx == filteredPairs.Count - 1 && hIdx == historyRows.Count - 1;
+                    tableStack.Children.Add(BuildChecklistHistoryRow(
+                        displaySub,
+                        liveSub,
+                        dispHist,
+                        liveHist,
+                        takeNumber,
+                        year,
+                        semGroup.Semester,
+                        showStudentViewCol,
+                        isLastRow: isLastHistRow));
+                }
+            }
+        }
+
+        var tableScroller = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollMode = ScrollMode.Disabled,
+            Content = tableStack,
+        };
+        cardStack.Children.Add(tableScroller);
+
+        card.Child = cardStack;
+        return card;
+    }
+
+    private UIElement BuildChecklistSubjectRow(
+        StudentChecklistSubjectDto subj,
+        StudentChecklistSubjectDto liveSubj,
+        int year,
+        int semester,
+        bool showStudentViewCol,
+        bool isLastRow)
+    {
+        var grid = CreateChecklistTableGrid(showStudentViewCol);
+
+        // Col 0: Code
+        var codeTb = new TextBlock
+        {
+            Text = subj.Code,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Style = (Style)Application.Current.Resources["KoMonoTextStyle"],
+        };
+        Grid.SetColumn(codeTb, 0);
+        grid.Children.Add(codeTb);
+
+        // Col 1: Title + SY/Sem subtitle (matching web lines 732-741)
         var titleStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        var titleLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        titleLine.Children.Add(new TextBlock
+        titleStack.Children.Add(new TextBlock
         {
             Text = subj.Title,
             FontSize = 12.5,
             FontWeight = FontWeights.Medium,
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap,
         });
-        if (string.Equals(subj.Classification, "credited", StringComparison.OrdinalIgnoreCase))
-        {
-            titleLine.Children.Add(BuildPill("Credited", BrushOf("KoInfoSoftBrush"), BrushOf("KoInfoBrush")));
-        }
-        titleStack.Children.Add(titleLine);
-
-        var shownRemarks = _checklistStudentPreview
-            ? (subj.Visibility?.IsVisibleToStudent == true ? subj.Visibility.StudentRemarks : subj.Visibility?.Reason)
-            : subj.Remarks;
-        if (!string.IsNullOrWhiteSpace(shownRemarks))
+        if (subj.IsEnrolled && !string.IsNullOrWhiteSpace(subj.SchoolYear))
         {
             titleStack.Children.Add(new TextBlock
             {
-                Text = shownRemarks,
+                Text = $"SY {subj.SchoolYear} · Sem {subj.Semester ?? semester}",
+                FontSize = 11,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            });
+        }
+        else if (!string.IsNullOrWhiteSpace(subj.Remarks))
+        {
+            titleStack.Children.Add(new TextBlock
+            {
+                Text = subj.Remarks,
                 FontSize = 11,
                 Foreground = BrushOf("TextFillColorSecondaryBrush"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
@@ -763,76 +1226,654 @@ public sealed partial class StudentDetailPage : Page
         Grid.SetColumn(titleStack, 1);
         grid.Children.Add(titleStack);
 
-        // Units
+        // Col 2: Units (right-aligned)
         var unitsTb = new TextBlock
         {
-            Text = $"{subj.Units:0.#} u",
+            Text = $"{subj.Units:0.#}",
+            FontSize = 12.5,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = BrushOf("TextFillColorPrimaryBrush"),
+        };
+        Grid.SetColumn(unitsTb, 2);
+        grid.Children.Add(unitsTb);
+
+        // Col 3: Classification pill
+        var classBadge = BuildClassificationBadge(subj.Classification, compact: false);
+        Grid.SetColumn(classBadge, 3);
+        grid.Children.Add(classBadge);
+
+        // Col 4: Status badge (+ Retakes badge if history > 1)
+        var statusFlow = new FlowWrapPanel { HorizontalSpacing = 5, VerticalSpacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        statusFlow.Children.Add(BuildGradeStatusBadge(subj));
+        var retakeCount = (subj.History?.Count ?? 0) - 1;
+        if (retakeCount > 0)
+        {
+            statusFlow.Children.Add(BuildOutlineTag(
+                retakeCount == 1 ? "1 RETAKE" : $"{retakeCount} RETAKES",
+                fontSize: 9.5));
+        }
+        Grid.SetColumn(statusFlow, 4);
+        grid.Children.Add(statusFlow);
+
+        // Col 5: Admin Grade / Student Grade
+        var displayGrade = !string.IsNullOrWhiteSpace(subj.GradeSymbol) ? subj.GradeSymbol : subj.Grade;
+        FrameworkElement gradeCell;
+        if (HasDisplayGrade(displayGrade))
+        {
+            var passes = GradePassesSubject(displayGrade, subj.GradeOutcome);
+            gradeCell = new TextBlock
+            {
+                Text = displayGrade,
+                FontSize = 13,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Style = (Style)Application.Current.Resources["KoMonoTextStyle"],
+                Foreground = passes ? BrushOf("KoSuccessBrush") : BrushOf("KoDangerBrush"),
+            };
+        }
+        else
+        {
+            gradeCell = new TextBlock
+            {
+                Text = "—",
+                FontSize = 13,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = BrushOf("TextFillColorTertiaryBrush"),
+            };
+        }
+        Grid.SetColumn(gradeCell, 5);
+        grid.Children.Add(gradeCell);
+
+        // Col 6: Student View (Admin mode only)
+        if (showStudentViewCol)
+        {
+            var visBadge = BuildVisibilityBadge(liveSubj.Visibility, liveSubj.IsEnrolled);
+            Grid.SetColumn(visBadge, 6);
+            grid.Children.Add(visBadge);
+        }
+
+        var rowBtn = new Button
+        {
+            Style = (Style)Resources["KoChecklistRowButtonStyle"],
+            BorderThickness = isLastRow ? new Thickness(0) : new Thickness(0, 0, 0, 1),
+            Content = grid,
+        };
+        var tooltipText = !string.IsNullOrWhiteSpace(liveSubj.Remarks)
+            ? $"{liveSubj.Code} — {liveSubj.Title}\n{liveSubj.Remarks}\nClick to edit subject grade or enrollment record."
+            : $"{liveSubj.Code} — {liveSubj.Title}\nClick to edit subject grade or enrollment record.";
+        ToolTipService.SetToolTip(rowBtn, tooltipText);
+        AutomationProperties.SetName(rowBtn, $"{subj.Code} {subj.Title}");
+        rowBtn.Click += async (_, _) => await OpenSubjectGradeDialogAsync(liveSubj, year, semester);
+
+        return rowBtn;
+    }
+
+    private UIElement BuildChecklistHistoryRow(
+        StudentChecklistSubjectDto subj,
+        StudentChecklistSubjectDto liveSubj,
+        StudentChecklistHistoryDto history,
+        StudentChecklistHistoryDto liveHistory,
+        int takeNumber,
+        int year,
+        int semester,
+        bool showStudentViewCol,
+        bool isLastRow)
+    {
+        var grid = CreateChecklistTableGrid(showStudentViewCol);
+
+        // Col 0: Indented dot + Code
+        var codeRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Padding = new Thickness(12, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        codeRow.Children.Add(new Border
+        {
+            Width = 5,
+            Height = 5,
+            CornerRadius = new CornerRadius(3),
+            Background = BrushOf("TextFillColorTertiaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        codeRow.Children.Add(new TextBlock
+        {
+            Text = subj.Code,
+            FontSize = 11.5,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            Style = (Style)Application.Current.Resources["KoMonoTextStyle"],
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        Grid.SetColumn(codeRow, 0);
+        grid.Children.Add(codeRow);
+
+        // Col 1: Take badge + italic title & term
+        var titleFlow = new FlowWrapPanel { HorizontalSpacing = 6, VerticalSpacing = 3, VerticalAlignment = VerticalAlignment.Center };
+        titleFlow.Children.Add(BuildOutlineTag($"Take {takeNumber}", fontSize: 10.5, semiBold: true));
+        titleFlow.Children.Add(new TextBlock
+        {
+            Text = $"{subj.Title} - SY {history.SchoolYear ?? "—"} (Sem {history.Semester ?? semester})",
             FontSize = 12,
+            FontStyle = Windows.UI.Text.FontStyle.Italic,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        Grid.SetColumn(titleFlow, 1);
+        grid.Children.Add(titleFlow);
+
+        // Col 2: Units
+        var unitsTb = new TextBlock
+        {
+            Text = $"{subj.Units:0.#}",
+            FontSize = 12,
+            HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = BrushOf("TextFillColorSecondaryBrush"),
         };
         Grid.SetColumn(unitsTb, 2);
         grid.Children.Add(unitsTb);
 
-        // Grade
-        var displayedGrade = _checklistStudentPreview
-            ? (subj.Visibility?.IsVisibleToStudent == true ? subj.Visibility.StudentGrade : null)
-            : subj.Grade;
+        // Col 3: Classification
+        var classBadge = BuildClassificationBadge(history.Classification, compact: true);
+        Grid.SetColumn(classBadge, 3);
+        grid.Children.Add(classBadge);
 
-        var gradeText = string.IsNullOrWhiteSpace(displayedGrade)
-            ? (_checklistStudentPreview && !string.IsNullOrWhiteSpace(subj.Grade) ? "Hidden" : "—")
-            : displayedGrade;
-        var gradeColor = string.IsNullOrWhiteSpace(displayedGrade)
-            ? BrushOf("TextFillColorTertiaryBrush")
-            : (StudentManagementService.IsPassingGrade(displayedGrade) ? BrushOf("KoSuccessBrush") : BrushOf("KoDangerBrush"));
-
-        var gradeTb = new TextBlock
+        // Col 4: Remarks
+        var remTb = new TextBlock
         {
-            Text = gradeText,
-            FontSize = 13.5,
+            Text = string.IsNullOrWhiteSpace(history.Remarks) ? "No remarks" : history.Remarks,
+            FontSize = 11.5,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        Grid.SetColumn(remTb, 4);
+        grid.Children.Add(remTb);
+
+        // Col 5: Grade
+        var histGrade = !string.IsNullOrWhiteSpace(history.GradeSymbol) ? history.GradeSymbol : history.Grade;
+        FrameworkElement gradeCell;
+        if (HasDisplayGrade(histGrade))
+        {
+            var passes = GradePassesSubject(histGrade, history.GradeOutcome);
+            gradeCell = new TextBlock
+            {
+                Text = histGrade,
+                FontSize = 12.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Style = (Style)Application.Current.Resources["KoMonoTextStyle"],
+                Foreground = passes ? BrushOf("KoSuccessBrush") : BrushOf("KoDangerBrush"),
+                Opacity = 0.85,
+            };
+        }
+        else
+        {
+            gradeCell = new TextBlock
+            {
+                Text = "-",
+                FontSize = 12.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = BrushOf("TextFillColorTertiaryBrush"),
+            };
+        }
+        Grid.SetColumn(gradeCell, 5);
+        grid.Children.Add(gradeCell);
+
+        // Col 6: Visibility (Admin mode only)
+        if (showStudentViewCol)
+        {
+            var visBadge = BuildVisibilityBadge(liveHistory.Visibility, isEnrolled: true);
+            Grid.SetColumn(visBadge, 6);
+            grid.Children.Add(visBadge);
+        }
+
+        var rowBtn = new Button
+        {
+            Style = (Style)Resources["KoChecklistRowButtonStyle"],
+            Background = BrushOf("KoSurfaceSubtleBrush"),
+            Padding = new Thickness(14, 7, 14, 7),
+            BorderThickness = isLastRow ? new Thickness(0) : new Thickness(0, 0, 0, 1),
+            Content = grid,
+        };
+        AutomationProperties.SetName(rowBtn, $"{subj.Code} Take {takeNumber}");
+        rowBtn.Click += async (_, _) => await OpenSubjectGradeDialogAsync(liveSubj, year, semester);
+        return rowBtn;
+    }
+
+    private static Grid CreateChecklistTableGrid(bool showStudentViewCol)
+    {
+        var grid = new Grid { ColumnSpacing = 12 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 170 });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(116) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(86) });
+        if (showStudentViewCol)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(136) });
+        }
+        return grid;
+    }
+
+    private void AddTableHeaderCell(Grid headerGrid, int col, string text, HorizontalAlignment alignment = HorizontalAlignment.Left)
+    {
+        var tb = new TextBlock
+        {
+            Text = text,
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            HorizontalAlignment = alignment,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(tb, col);
+        headerGrid.Children.Add(tb);
+    }
+
+    private UIElement BuildGwaSummaryBarContent(
+        string label,
+        (double? Gwa, int GradedCount, int TotalCount, double GradedUnits, double TotalUnits) stats)
+    {
+        var flow = new FlowWrapPanel { HorizontalSpacing = 16, VerticalSpacing = 4 };
+        flow.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 13,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = gradeColor,
-        };
-        Grid.SetColumn(gradeTb, 3);
-        grid.Children.Add(gradeTb);
+        });
 
-        // Visibility Badge
-        var visState = subj.Visibility?.State ?? (subj.IsEnrolled ? "draft" : "not_enrolled");
-        var (visLabel, visBg, visFg) = visState switch
+        var gwaCluster = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+        gwaCluster.Children.Add(new TextBlock
         {
-            "visible" => ("Visible", BrushOf("KoSuccessSoftBrush"), BrushOf("KoSuccessBrush")),
-            "draft" or "unpublished" => ("Draft / Unpub", BrushOf("KoWarningSoftBrush"), BrushOf("KoWarningBrush")),
-            "awaiting_clearance" => ("Awaiting Clear.", BrushOf("KoInfoSoftBrush"), BrushOf("KoInfoBrush")),
-            "blocked_by_hold" => ("Hold Blocked", BrushOf("KoDangerSoftBrush"), BrushOf("KoDangerBrush")),
-            "in_progress" => ("In Progress", BrushOf("KoSurfaceSubtleBrush"), BrushOf("TextFillColorSecondaryBrush")),
-            _ => ("Not Taken", BrushOf("KoSurfaceSubtleBrush"), BrushOf("TextFillColorTertiaryBrush")),
-        };
-        var visPill = BuildPill(visLabel, visBg, visFg);
-        visPill.VerticalAlignment = VerticalAlignment.Center;
-        if (!string.IsNullOrWhiteSpace(subj.Visibility?.Reason))
-        {
-            ToolTipService.SetToolTip(visPill, subj.Visibility.Reason);
-        }
-        Grid.SetColumn(visPill, 4);
-        grid.Children.Add(visPill);
-
-        // Edit Grade Button
-        var editBtn = new Button
-        {
-            Height = 26,
-            Padding = new Thickness(9, 0, 9, 0),
-            Content = new TextBlock { Text = subj.IsEnrolled ? "Edit" : "Record", FontSize = 11.5 },
+            Text = "GWA",
+            FontSize = 11,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
             VerticalAlignment = VerticalAlignment.Center,
-            IsEnabled = !_checklistStudentPreview,
-        };
-        editBtn.Click += async (_, _) => await OpenSubjectGradeDialogAsync(subj, year, semester);
-        Grid.SetColumn(editBtn, 5);
-        grid.Children.Add(editBtn);
+        });
+        gwaCluster.Children.Add(new TextBlock
+        {
+            Text = stats.Gwa.HasValue ? stats.Gwa.Value.ToString("0.00", CultureInfo.InvariantCulture) : "—",
+            FontSize = 15,
+            FontWeight = FontWeights.Bold,
+            Style = (Style)Application.Current.Resources["KoMonoTextStyle"],
+            Foreground = GetGwaToneBrush(stats.Gwa),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        flow.Children.Add(gwaCluster);
 
-        rowBorder.Child = grid;
-        return rowBorder;
+        flow.Children.Add(new TextBlock
+        {
+            Text = $"{stats.GradedCount}/{stats.TotalCount} subjects graded",
+            FontSize = 12,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        flow.Children.Add(new TextBlock
+        {
+            Text = $"{stats.GradedUnits:0.#}/{stats.TotalUnits:0.#} units",
+            FontSize = 12,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+
+        return flow;
     }
+
+    private Brush GetGwaToneBrush(double? gwa)
+    {
+        if (!gwa.HasValue) return BrushOf("TextFillColorSecondaryBrush");
+        return StudentManagementService.IsPassingGrade(gwa.Value.ToString(CultureInfo.InvariantCulture))
+            ? BrushOf("KoSuccessBrush")
+            : BrushOf("KoDangerBrush");
+    }
+
+    private Border BuildClassificationBadge(string? classification, bool compact)
+    {
+        var normalized = string.IsNullOrWhiteSpace(classification) ? "internal" : classification.Trim().ToLowerInvariant();
+        var (label, bg, fg) = normalized switch
+        {
+            "credited" => ("Credited", BrushOf("KoSuccessSoftBrush"), BrushOf("KoSuccessBrush")),
+            "non_credited" => ("Non credited", BrushOf("KoWarningSoftBrush"), BrushOf("KoWarningBrush")),
+            _ => ("Internal", BrushOf("KoInfoSoftBrush"), BrushOf("KoInfoBrush")),
+        };
+
+        return new Border
+        {
+            Background = bg,
+            CornerRadius = new CornerRadius(10),
+            Padding = compact ? new Thickness(7, 1, 7, 2) : new Thickness(8, 2, 8, 3),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = label,
+                FontSize = compact ? 10 : 10.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = fg,
+            },
+        };
+    }
+
+    private Border BuildGradeStatusBadge(StudentChecklistSubjectDto subj)
+    {
+        var outcome = (subj.GradeOutcome ?? string.Empty).Trim().ToLowerInvariant();
+        var displayGrade = !string.IsNullOrWhiteSpace(subj.GradeSymbol) ? subj.GradeSymbol : subj.Grade;
+
+        string label;
+        Brush bg;
+        Brush fg;
+        Brush? border = null;
+
+        if (outcome is "withdrawn" or "dropped")
+        {
+            label = outcome == "withdrawn" ? "Withdrawn" : "Dropped";
+            bg = ChecklistDangerSolidBgBrush;
+            fg = ChecklistWhiteBrush;
+        }
+        else if (outcome is "pass" or "passed")
+        {
+            label = "Passed";
+            bg = ChecklistPassedBgBrush;
+            fg = ChecklistWhiteBrush;
+        }
+        else if (outcome is "fail" or "failed")
+        {
+            label = "Failed";
+            bg = ChecklistDangerSolidBgBrush;
+            fg = ChecklistWhiteBrush;
+        }
+        else if (outcome == "incomplete")
+        {
+            label = "Incomplete";
+            bg = BrushOf("KoSurfaceSubtleBrush");
+            fg = BrushOf("TextFillColorPrimaryBrush");
+            border = BrushOf("KoHairlineBorderBrush");
+        }
+        else if (HasDisplayGrade(displayGrade))
+        {
+            var gUpper = displayGrade!.Trim().ToUpperInvariant();
+            if (gUpper == "INC")
+            {
+                label = "Incomplete";
+                bg = BrushOf("KoSurfaceSubtleBrush");
+                fg = BrushOf("TextFillColorPrimaryBrush");
+                border = BrushOf("KoHairlineBorderBrush");
+            }
+            else if (gUpper is "DRP" or "W")
+            {
+                label = gUpper == "W" ? "Withdrawn" : "Dropped";
+                bg = ChecklistDangerSolidBgBrush;
+                fg = ChecklistWhiteBrush;
+            }
+            else if (StudentManagementService.IsPassingGrade(displayGrade))
+            {
+                label = "Passed";
+                bg = ChecklistPassedBgBrush;
+                fg = ChecklistWhiteBrush;
+            }
+            else
+            {
+                label = "Failed";
+                bg = ChecklistDangerSolidBgBrush;
+                fg = ChecklistWhiteBrush;
+            }
+        }
+        else
+        {
+            var st = (subj.Status ?? "Not Completed").Trim();
+            if (st.Equals("Completed", StringComparison.OrdinalIgnoreCase) || st.Equals("Passed", StringComparison.OrdinalIgnoreCase))
+            {
+                label = "Passed";
+                bg = ChecklistPassedBgBrush;
+                fg = ChecklistWhiteBrush;
+            }
+            else if (st.Equals("Failed", StringComparison.OrdinalIgnoreCase))
+            {
+                label = "Failed";
+                bg = ChecklistDangerSolidBgBrush;
+                fg = ChecklistWhiteBrush;
+            }
+            else if (st.Equals("In Progress", StringComparison.OrdinalIgnoreCase))
+            {
+                label = "In Progress";
+                bg = BrushOf("KoSurfaceSubtleBrush");
+                fg = BrushOf("TextFillColorPrimaryBrush");
+                border = BrushOf("KoHairlineBorderBrush");
+            }
+            else
+            {
+                label = string.IsNullOrWhiteSpace(st) ? "Not Completed" : st;
+                bg = ChecklistTransparentBrush;
+                fg = BrushOf("TextFillColorSecondaryBrush");
+                border = BrushOf("KoHairlineBorderBrush");
+            }
+        }
+
+        return new Border
+        {
+            Background = bg,
+            BorderBrush = border ?? ChecklistTransparentBrush,
+            BorderThickness = new Thickness(border is not null ? 1 : 0),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(7, 2, 7, 3),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = label,
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = fg,
+            },
+        };
+    }
+
+    private FrameworkElement BuildVisibilityBadge(StudentSubjectVisibilityDto? visibility, bool isEnrolled)
+    {
+        if (!isEnrolled || visibility is null)
+        {
+            return new TextBlock
+            {
+                Text = "—",
+                FontSize = 12,
+                Foreground = BrushOf("TextFillColorTertiaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+        }
+
+        var state = (visibility.State ?? string.Empty).ToLowerInvariant();
+        Border badge = state switch
+        {
+            "visible" => BuildIconBadge("\uE7B3", "Visible", BrushOf("KoSuccessSoftBrush"), BrushOf("KoSuccessBrush"), BrushOf("KoSuccessBrush")),
+            "modified" => BuildIconBadge(
+                "\uE7BA",
+                $"Sees {visibility.StudentGradeSymbol ?? visibility.StudentGrade ?? "old"}",
+                BrushOf("KoWarningSoftBrush"),
+                BrushOf("KoWarningBrush"),
+                BrushOf("KoWarningBrush")),
+            "blocked_by_hold" => BuildIconBadge("\uEA18", "Blocked by hold", ChecklistDangerSolidBgBrush, ChecklistWhiteBrush, null),
+            "awaiting_clearance" => BuildIconBadge("\uE72E", "Awaiting clearance", BrushOf("KoWarningSoftBrush"), BrushOf("KoWarningBrush"), BrushOf("KoWarningBrush")),
+            "draft" or "unpublished" => BuildIconBadge("\uED1A", "Draft · Hidden", BrushOf("KoSurfaceSubtleBrush"), BrushOf("TextFillColorSecondaryBrush"), BrushOf("KoHairlineBorderBrush")),
+            _ => BuildIconBadge(null, "Not graded", ChecklistTransparentBrush, BrushOf("TextFillColorSecondaryBrush"), BrushOf("KoHairlineBorderBrush")),
+        };
+
+        if (!string.IsNullOrWhiteSpace(visibility.Reason))
+        {
+            ToolTipService.SetToolTip(badge, visibility.Reason);
+        }
+
+        return badge;
+    }
+
+    private static Border BuildIconBadge(string? glyph, string text, Brush bg, Brush fg, Brush? borderBrush)
+    {
+        var content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (!string.IsNullOrWhiteSpace(glyph))
+        {
+            content.Children.Add(new FontIcon
+            {
+                Glyph = glyph,
+                FontSize = 10,
+                Foreground = fg,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        }
+        content.Children.Add(new TextBlock
+        {
+            Text = text,
+            FontSize = 10.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = fg,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+
+        return new Border
+        {
+            Background = bg,
+            BorderBrush = borderBrush ?? ChecklistTransparentBrush,
+            BorderThickness = new Thickness(borderBrush is not null ? 1 : 0),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(7, 2, 7, 3),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = content,
+        };
+    }
+
+    private Border BuildOutlineTag(string text, double fontSize = 10, bool semiBold = false) => new()
+    {
+        Background = BrushOf("KoSurfaceCardBrush"),
+        BorderBrush = BrushOf("KoHairlineBorderBrush"),
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(4),
+        Padding = new Thickness(5, 1, 5, 2),
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock
+        {
+            Text = text,
+            FontSize = fontSize,
+            FontWeight = semiBold ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+        },
+    };
+
+    private void StyleSegmentedToggleButton(Button btn, TextBlock text, FontIcon? icon, bool isActive)
+    {
+        btn.Background = isActive ? BrushOf("KoSurfaceCardBrush") : ChecklistTransparentBrush;
+        btn.BorderBrush = isActive ? BrushOf("KoHairlineBorderBrush") : ChecklistTransparentBrush;
+        text.FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal;
+        var fg = isActive ? BrushOf("TextFillColorPrimaryBrush") : BrushOf("TextFillColorSecondaryBrush");
+        text.Foreground = fg;
+        if (icon is not null)
+        {
+            icon.Foreground = fg;
+        }
+    }
+
+    private void UpdateFilterChipStyle(Button btn, bool active)
+    {
+        btn.Background = active ? BrushOf("KoPrimaryButtonBgBrush") : BrushOf("KoSurfaceCardBrush");
+        btn.Foreground = active ? BrushOf("KoPrimaryButtonFgBrush") : BrushOf("TextFillColorPrimaryBrush");
+        btn.BorderBrush = active ? ChecklistTransparentBrush : BrushOf("KoHairlineBorderBrush");
+        btn.BorderThickness = new Thickness(active ? 0 : 1);
+        btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        btn.FontSize = 12;
+    }
+
+    private static bool HasDisplayGrade(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && value.Trim() != "-" && value.Trim() != "—";
+
+    private static bool GradePassesSubject(string? grade, string? outcome)
+    {
+        if (!string.IsNullOrWhiteSpace(outcome))
+        {
+            return outcome.Trim().ToLowerInvariant() is "pass" or "passed";
+        }
+        return HasDisplayGrade(grade) && StudentManagementService.IsPassingGrade(grade);
+    }
+
+    private static StudentChecklistSubjectDto ToStudentPreviewSubject(StudentChecklistSubjectDto subject)
+    {
+        var vis = subject.Visibility;
+        var visible = vis?.IsVisibleToStudent == true;
+        var studentGrade = visible ? (vis!.StudentGradeSymbol ?? vis.StudentGrade) : null;
+        var studentOutcome = visible ? vis!.StudentGradeOutcome : null;
+        var studentStatus = !subject.IsEnrolled
+            ? "Not Completed"
+            : HasDisplayGrade(studentGrade)
+                ? subject.Status
+                : "In Progress";
+
+        var mappedHistory = (subject.History ?? []).Select(h =>
+        {
+            var hVis = h.Visibility;
+            var hVisible = hVis?.IsVisibleToStudent == true;
+            var hGrade = hVisible ? (hVis!.StudentGradeSymbol ?? hVis.StudentGrade) : null;
+            return h with
+            {
+                Grade = hGrade,
+                GradeSymbol = hVisible ? hVis!.StudentGradeSymbol : null,
+                GradeOutcome = hVisible ? hVis!.StudentGradeOutcome : null,
+                Remarks = hVisible ? hVis!.StudentRemarks : null,
+            };
+        }).ToList();
+
+        return subject with
+        {
+            Grade = studentGrade,
+            GradeSymbol = visible ? vis!.StudentGradeSymbol : null,
+            GradeOutcome = studentOutcome,
+            Remarks = visible ? vis!.StudentRemarks : null,
+            Status = studentStatus,
+            History = mappedHistory,
+        };
+    }
+
+    private bool MatchesChecklistFilter(StudentChecklistSubjectDto s)
+    {
+        if (_checklistFilter == "all") return true;
+        if (!s.IsEnrolled || s.Visibility is null) return false;
+        var state = (s.Visibility.State ?? string.Empty).ToLowerInvariant();
+        return _checklistFilter switch
+        {
+            "needs_publish" => state is "draft" or "unpublished" or "modified",
+            "awaiting_clearance" => state is "awaiting_clearance" or "blocked_by_hold",
+            "missing_grade" => state is "no_grade" or "in_progress",
+            "visible" => state == "visible",
+            _ => true,
+        };
+    }
+
+    private static string GetChecklistYearLabel(int year) => year switch
+    {
+        1 => "1st Year",
+        2 => "2nd Year",
+        3 => "3rd Year",
+        4 => "4th Year",
+        11 => "Grade 11",
+        12 => "Grade 12",
+        _ => $"{year}th Year",
+    };
+
+    private static string GetChecklistSemesterLabel(int semester) => semester switch
+    {
+        1 => "1st Semester",
+        2 => "2nd Semester",
+        3 => "Summer",
+        _ => $"Semester {semester}",
+    };
 
     // =========================================================================
     // TAB 3: CLEARANCE & GRADE RELEASES
@@ -1303,7 +2344,7 @@ public sealed partial class StudentDetailPage : Page
         {
             var prevBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Content = new TextBlock { Text = "Preview", FontSize = 11.5 } };
             prevBtn.Click += async (_, _) => await PreviewDocumentUrlAsync(
-                slot.PreviewUrl ?? $"/api/v1/admin/students/{d.Id}/documents/fixed/{slot.Key}",
+                slot.PreviewUrl ?? StudentManagementService.BuildFixedDocumentPreviewUrl(d.Id, slot.Key, preview: true),
                 slot.FileName ?? $"{slot.Key}.pdf",
                 $"{slot.Label} — {d.FullName}",
                 [
@@ -1999,6 +3040,7 @@ public sealed partial class StudentDetailPage : Page
         if (_queueIndex <= 0) return;
         _queueIndex--;
         _studentId = _queueIds[_queueIndex];
+        _selectedChecklistYear = null;
         UpdateQueueNavigationUi();
         await LoadAllAsync();
     }
@@ -2008,6 +3050,7 @@ public sealed partial class StudentDetailPage : Page
         if (_queueIndex < 0 || _queueIndex >= _queueIds.Count - 1) return;
         _queueIndex++;
         _studentId = _queueIds[_queueIndex];
+        _selectedChecklistYear = null;
         UpdateQueueNavigationUi();
         await LoadAllAsync();
     }
@@ -2748,11 +3791,6 @@ public sealed partial class StudentDetailPage : Page
         Foreground = BrushOf("TextFillColorSecondaryBrush"),
         TextWrapping = TextWrapping.Wrap,
     };
-
-    private void UpdateFilterButtonHighlight(Button btn, bool active)
-    {
-        btn.Style = active ? (Style)Application.Current.Resources["AccentButtonStyle"] : null;
-    }
 
     private void ShowBanner(InfoBarSeverity severity, string message)
     {
