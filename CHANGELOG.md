@@ -4,6 +4,29 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-09
+
+### Added
+- **Live Records in Global Quick Search (`Ctrl+K`) & Direct Redirects (`MainWindow`, `AcademicsPage`, `AdminWorkspaceService`):**
+  - Quick Search now fetches and displays live **Students**, **Enrollments**, and **Classes** records immediately on focus (from warm cache + parallel live refresh) and for 1+ character queries, prioritized above static pages and actions.
+  - Added `/api/v1/admin/records/classes/{classId}` detail fetching (`GetClassDetailAsync`) and clickable class rows in `AcademicsPage` that open a **Class Detail & Enrolled Student Roster** dialog where clicking any student jumps straight to `StudentDetailPage`.
+  - Clicking a Student, Enrollment, or Class in Quick Search now redirects cleanly to the target record and preserves its custom tab title.
+  - Added double-click navigation on `StudentsPage` Master Roster rows to open `StudentDetailPage`.
+
+### Changed
+- **Fast Search & Data Fetching Performance (`App`, `SecureConnectionService`, `StudentManagementService`, `EnrollmentManagementService`, `StudentsPage`, `EnrollmentsPage`):**
+  - Kept HTTP/2 connection pools warm (`SetHandlerLifetime(Timeout.InfiniteTimeSpan)`, `EnableMultipleHttp2Connections`, `MaxConnectionsPerServer = 16`) and added host-scoped endpoint capability caches to eliminate repeated 404 fallback round-trips.
+  - Added in-memory TTL caches across Students, Enrollments, and Classes with instant cache-first rendering, parallel page startup, request cancellation while typing, zero-rebuild roster selection highlighting, lazy right-click context menus, and deferred dossier fetches during search typing.
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.9.0` to `0.9.1`.
+
+### Fixed
+- **Live Student & Enrollment Fetch Reliability (`StudentManagementService`, `EnrollmentManagementService`, `StudentManagementModels`, `AdminWorkspaceModels`):**
+  - Eliminated null-reference crashes in legacy student directory mapping (`FromLegacyItem`) and client-side filtering, stopped double-filtering server-queried student results, mapped Laravel's `class_id`, `room_name`, `schedule_summary`, `*_year_graduated`, `lrn`, `gender`, `student_type`, `academic_year`, and `course_id` fields, and added full null-safe detail normalization plus offline cache fallback.
+  - Added a graceful `/api/v1/admin/records/enrollments` detail fallback when `/api/v1/admin/enrollments/{id}` is unavailable on a server.
+  - Surfaced directory fetch errors in `StudentsPage` via `PageActionInfoBar` instead of failing silently, and prevented Quick Search re-focus events from clearing active search results on click.
+
+---
+
 ## [0.9.0] - 2026-12-09
 
 ### Changed
