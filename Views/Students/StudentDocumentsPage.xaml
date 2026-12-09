@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="KoAkademyDesktop.Views.Students.StudentDocumentsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid Background="{ThemeResource KoWorkspaceSurfaceBrush}" RowSpacing="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 1. Command Header (Exact parity with web documents/index.tsx) -->
+        <Border Grid.Row="0" Padding="20,9" Style="{StaticResource KoCommandHeaderBarStyle}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Height="26" Padding="4,0" Background="Transparent" BorderThickness="0" Click="BackToHub_Click" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <FontIcon FontSize="10.5" Glyph="&#xE72B;" />
+                            <TextBlock FontSize="12" Text="Documents Hub" />
+                        </StackPanel>
+                    </Button>
+                    <FontIcon VerticalAlignment="Center" FontSize="9" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE76C;" />
+                    <TextBlock x:Name="BreadcrumbStudentText" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Text="Document Studio" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Width="28" Height="28" Padding="0" Click="Refresh_Click" ToolTipService.ToolTip="Refresh dossier">
+                        <FontIcon FontSize="12" Glyph="&#xE72C;" />
+                    </Button>
+                    <Button Height="28" Padding="10,0" Click="RemindMissing_Click" Content="Remind Student" />
+                    <Button Height="28" Padding="10,0" Click="OpenProfile_Click" Content="Student Profile" />
+                    <Button Height="28" Padding="11,0" Click="EditStudent_Click" Style="{StaticResource KoPrimaryButtonStyle}" Content="Edit Student" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 2. Feedback InfoBar -->
+        <InfoBar x:Name="PageInfoBar" Grid.Row="1" Margin="20,8,20,0" IsClosable="True" IsOpen="False" Severity="Success" />
+
+        <!-- 3. Student Avatar + Readiness Hero Strip -->
+        <Border
+            Grid.Row="2"
+            Padding="20,12"
+            Background="{ThemeResource KoWorkspaceSurfaceBrush}"
+            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+            BorderThickness="0,0,0,1">
+            <Grid ColumnSpacing="20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.25*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Grid ColumnSpacing="12" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <PersonPicture x:Name="HeroAvatar" Width="46" Height="46" VerticalAlignment="Center" DisplayName="Student" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock FontSize="10" Style="{StaticResource KoEyebrowStyle}" Text="STUDENT DOCUMENT STUDIO" />
+                        <TextBlock x:Name="HeroNameText" FontSize="18" FontWeight="SemiBold" Text="Loading student..." TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="HeroSubtitleText" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="—" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+                    <Grid>
+                        <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="DOCUMENT COMPLIANCE" />
+                        <TextBlock x:Name="HeroComplianceText" HorizontalAlignment="Right" FontSize="13" FontWeight="SemiBold" Text="0%" />
+                    </Grid>
+                    <ProgressBar x:Name="HeroComplianceBar" Height="7" CornerRadius="4" Maximum="100" Value="0" />
+                    <TextBlock x:Name="HeroBreakdownText" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="—" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 4. Exact 3 Studio Tabs (Matching web document-studio-cards.tsx) -->
+        <Border
+            Grid.Row="3"
+            Padding="20,8"
+            Background="{ThemeResource KoToolbarSurfaceBrush}"
+            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+            BorderThickness="0,0,0,1">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button x:Name="StudioTabChecklistBtn" Height="30" Padding="12,0" Click="StudioTab_Click" Tag="checklist" Style="{StaticResource KoPrimaryButtonStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontSize="11.5" Glyph="&#xE73E;" />
+                        <TextBlock x:Name="StudioTabChecklistText" FontSize="12" Text="Required Checklist" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="StudioTabVaultBtn" Height="30" Padding="12,0" Click="StudioTab_Click" Tag="vault">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontSize="11.5" Glyph="&#xE8B7;" />
+                        <TextBlock x:Name="StudioTabVaultText" FontSize="12" Text="Additional Vault" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="StudioTabOfficialBtn" Height="30" Padding="12,0" Click="StudioTab_Click" Tag="official">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontSize="11.5" Glyph="&#xE8A5;" />
+                        <TextBlock x:Name="StudioTabOfficialText" FontSize="12" Text="Official Registrar PDFs" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Border>
+
+        <!-- 5. Scrollable Studio Body -->
+        <ScrollViewer Grid.Row="4" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Padding="20,16,20,32" Spacing="16">
+                <ProgressRing x:Name="LoadingRing" Width="36" Height="36" HorizontalAlignment="Center" IsActive="False" Visibility="Collapsed" />
+
+                <!-- TAB 1: Required Checklist -->
+                <StackPanel x:Name="StudioChecklistPanel" Spacing="10" Visibility="Visible">
+                    <Grid x:Name="FixedSlotsGrid" ColumnSpacing="12" RowSpacing="12" />
+                </StackPanel>
+
+                <!-- TAB 2: Additional Vault -->
+                <Border x:Name="StudioVaultPanel" Padding="16" Style="{StaticResource KoCardBorderStyle}" Visibility="Collapsed">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Text="Additional Vault Documents" />
+                                <TextBlock FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Medical certificates, scholarship award letters, parental consent, affidavits, and custom registrar attachments." />
+                            </StackPanel>
+                            <Button HorizontalAlignment="Right" VerticalAlignment="Center" Height="30" Padding="12,0" Click="UploadDynamic_Click" Style="{StaticResource KoPrimaryButtonStyle}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon FontSize="11.5" Glyph="&#xE710;" />
+                                    <TextBlock FontSize="12" Text="Add Document" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <StackPanel x:Name="DynamicDocsPanel" Spacing="8" />
+                    </StackPanel>
+                </Border>
+
+                <!-- TAB 3: Official Registrar PDFs -->
+                <Border x:Name="StudioOfficialPanel" Padding="16" Style="{StaticResource KoCardBorderStyle}" Visibility="Collapsed">
+                    <StackPanel Spacing="12">
+                        <StackPanel Spacing="2">
+                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="Official Registrar PDFs" />
+                            <TextBlock FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Generate, preview, print, or save official registrar PDFs directly to Windows Downloads." />
+                        </StackPanel>
+                        <Grid x:Name="OfficialDocsGrid" ColumnSpacing="12" RowSpacing="12" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

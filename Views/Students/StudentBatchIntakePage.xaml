@@ -1,0 +1,221 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="KoAkademyDesktop.Views.Students.StudentBatchIntakePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid Background="{ThemeResource KoWorkspaceSurfaceBrush}" RowSpacing="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 1. Command Header (Exact parity with web create.tsx Batch tab) -->
+        <Border Grid.Row="0" Padding="20,9" Style="{StaticResource KoCommandHeaderBarStyle}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Spacing="1" VerticalAlignment="Center">
+                    <TextBlock FontSize="10" Style="{StaticResource KoEyebrowStyle}" Text="STUDENT RECORDS · INTAKE" />
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button
+                            Height="24"
+                            Padding="4,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="BackToStudents_Click"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <FontIcon FontSize="10.5" Glyph="&#xE72B;" />
+                                <TextBlock FontSize="12" Text="Directory" />
+                            </StackPanel>
+                        </Button>
+                        <FontIcon VerticalAlignment="Center" FontSize="9" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE76C;" />
+                        <TextBlock VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Text="Add Students" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <!-- Mode Switcher (Guided Single vs Batch Spreadsheet — matching create.tsx TabsList) -->
+                    <Border
+                        Padding="2"
+                        Background="{ThemeResource KoSurfaceSubtleBrush}"
+                        BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <Button Height="26" Padding="10,0" Background="Transparent" BorderThickness="0" Click="SwitchToSingleIntake_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <FontIcon FontSize="11" Glyph="&#xE8FA;" />
+                                    <TextBlock FontSize="11.5" Text="Guided Single Intake" />
+                                </StackPanel>
+                            </Button>
+                            <Button Height="26" Padding="10,0" BorderThickness="0" Style="{StaticResource KoPrimaryButtonStyle}">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <FontIcon FontSize="11" Glyph="&#xE898;" />
+                                    <TextBlock FontSize="11.5" Text="Batch Spreadsheet" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <Button Height="28" Padding="10,0" Click="LoadSample_Click">
+                        <TextBlock FontSize="12" Text="Load Sample" />
+                    </Button>
+                    <Button Height="28" Padding="10,0" Click="DownloadTemplate_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon FontSize="11" Glyph="&#xE896;" />
+                            <TextBlock FontSize="12" Text="CSV Template" />
+                        </StackPanel>
+                    </Button>
+                    <Button Height="28" Padding="10,0" Click="ImportFile_Click" Style="{StaticResource KoPrimaryButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon FontSize="11" Glyph="&#xE8E5;" />
+                            <TextBlock FontSize="12" Text="Upload CSV" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 2. InfoBar -->
+        <InfoBar x:Name="PageInfoBar" Grid.Row="1" Margin="20,8,20,0" IsClosable="True" IsOpen="False" Severity="Success" />
+
+        <!-- 3. Scrollable Batch Intake Workspace -->
+        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Padding="24,18,24,32" Spacing="16">
+                <!-- Input Card -->
+                <Border Padding="18" Style="{StaticResource KoCardBorderStyle}">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Text="1. Paste Spreadsheet Rows or Upload CSV / TSV" />
+                                <TextBlock FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Supports comma-separated CSV and tab-separated data copied directly from Excel or Google Sheets. First row must contain headers (first_name, last_name, email, program, year_level, etc.)." TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBox
+                            x:Name="BatchInputBox"
+                            Height="180"
+                            AcceptsReturn="True"
+                            FontFamily="Consolas, Cascadia Mono, Courier New"
+                            FontSize="12"
+                            PlaceholderText="first_name,middle_name,last_name,gender,birth_date,email,phone,program,year_level,status,student_type,lrn,student_id&#x0a;Maria,Santos,Reyes,Female,2005-05-14,maria.reyes@example.edu,09171234567,BSCS,1,enrolled,college,,"
+                            ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            TextWrapping="NoWrap" />
+
+                        <Grid>
+                            <TextBlock x:Name="InputStatsText" VerticalAlignment="Center" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Paste rows or click Import CSV / TSV File to begin." />
+                            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                                <Button Height="32" Padding="12,0" Click="ClearInput_Click" Content="Clear" />
+                                <Button x:Name="ValidateButton" Height="32" Padding="14,0" Click="Validate_Click" Style="{StaticResource AccentButtonStyle}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon FontSize="12" Glyph="&#xE73E;" />
+                                        <TextBlock FontSize="12.5" Text="Validate Rows" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Parse Errors Alert -->
+                <InfoBar x:Name="ParseErrorsBar" Title="Parse warnings found" IsClosable="True" IsOpen="False" Severity="Warning" />
+
+                <!-- Validation Results Section -->
+                <StackPanel x:Name="ValidationSection" Spacing="14" Visibility="Collapsed">
+                    <!-- KPI Strip -->
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Padding="14,10" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="2">
+                                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="TOTAL PARSED" />
+                                <TextBlock x:Name="KpiTotalText" FontSize="22" FontWeight="SemiBold" Text="0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="1" Padding="14,10" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="2">
+                                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="VALID &amp; READY" />
+                                <TextBlock x:Name="KpiValidText" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Text="0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="2" Padding="14,10" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="2">
+                                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="VALIDATION ERRORS" />
+                                <TextBlock x:Name="KpiErrorsText" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource KoDangerBrush}" Text="0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="3" Padding="14,10" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="2">
+                                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="POTENTIAL DUPLICATES" />
+                                <TextBlock x:Name="KpiDuplicatesText" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource KoWarningBrush}" Text="0" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Commit Bar -->
+                    <Border Padding="16" Style="{StaticResource KoCardBorderStyle}">
+                        <Grid ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Spacing="6">
+                                <TextBlock FontSize="14" FontWeight="SemiBold" Text="2. Review &amp; Commit Validated Students" />
+                                <StackPanel Orientation="Horizontal" Spacing="18">
+                                    <CheckBox x:Name="SkipDuplicatesCheck" IsChecked="True" Content="Skip potential duplicates automatically" />
+                                    <CheckBox x:Name="ProvisionPortalsCheck" IsChecked="False" Content="Provision student portal accounts for created rows" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <Button x:Name="CommitButton" Grid.Column="1" VerticalAlignment="Center" Height="34" Padding="16,0" Click="Commit_Click" Style="{StaticResource AccentButtonStyle}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon FontSize="12" Glyph="&#xE8FB;" />
+                                    <TextBlock x:Name="CommitButtonText" FontSize="12.5" Text="Commit Valid Rows" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- Preview Rows List -->
+                    <Border Padding="16" Style="{StaticResource KoCardBorderStyle}">
+                        <StackPanel Spacing="10">
+                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="Row-by-Row Validation Preview" />
+                            <StackPanel x:Name="PreviewRowsPanel" Spacing="6" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Commit Results Card -->
+                <Border x:Name="CommitResultCard" Padding="18" Style="{StaticResource KoCardBorderStyle}" Visibility="Collapsed">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <StackPanel Spacing="2">
+                                <TextBlock x:Name="CommitResultTitle" FontSize="15" FontWeight="SemiBold" Text="Batch Import Complete" />
+                                <TextBlock x:Name="CommitResultSubtitle" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="" />
+                            </StackPanel>
+                            <Button HorizontalAlignment="Right" Height="30" Padding="12,0" Click="BackToStudents_Click" Content="Open Students Directory" />
+                        </Grid>
+                        <StackPanel x:Name="CommitCreatedPanel" Spacing="6" />
+                        <StackPanel x:Name="CommitFailedPanel" Spacing="6" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

@@ -47,6 +47,7 @@ public sealed partial class MainWindow : Window
     private readonly KoAkademyApiClient _apiClient;
     private readonly AdminWorkspaceService _workspaceService;
     private readonly EnrollmentManagementService _enrollmentService;
+    private readonly StudentManagementService _studentService;
     private readonly ThemeService _themeService;
     private readonly AppBrandingService _brandingService;
     private readonly ServerProfileService _profileService;
@@ -102,6 +103,7 @@ public sealed partial class MainWindow : Window
         _apiClient = App.Services.GetRequiredService<KoAkademyApiClient>();
         _workspaceService = App.Services.GetRequiredService<AdminWorkspaceService>();
         _enrollmentService = App.Services.GetRequiredService<EnrollmentManagementService>();
+        _studentService = App.Services.GetRequiredService<StudentManagementService>();
         _themeService = App.Services.GetRequiredService<ThemeService>();
         _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
@@ -381,6 +383,56 @@ public sealed partial class MainWindow : Window
             await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06c_students_light.png"));
             _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
             await Task.Delay(300);
+
+            ActiveFrame?.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs("1", ["1", "2", "3", "4", "5", "6"]));
+            await Task.Delay(650);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06d_student_detail_dark.png"));
+
+            if (ActiveFrame?.Content is StudentDetailPage detailPage)
+            {
+                detailPage.ScrollToScheduleForPreview();
+                await Task.Delay(250);
+                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06d2_student_detail_schedule_dark.png"));
+            }
+
+            _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+            await Task.Delay(350);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06e_student_detail_light.png"));
+            _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+            await Task.Delay(300);
+
+            NavigateToTag("students.create");
+            await Task.Delay(500);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06f_student_form_dark.png"));
+
+            _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+            await Task.Delay(300);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06f2_student_form_light.png"));
+            _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+            await Task.Delay(250);
+
+            NavigateToTag("students.batch");
+            await Task.Delay(500);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06g_student_batch_dark.png"));
+
+            NavigateToTag("students.documents");
+            await Task.Delay(550);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06h_student_docs_hub_dark.png"));
+
+            if (ActiveFrame?.Content is StudentDocumentsHubPage docsHubPage)
+            {
+                docsHubPage.SwitchToSplitModeForPreview();
+                await Task.Delay(350);
+                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06h2_student_docs_split_dark.png"));
+            }
+
+            ActiveFrame?.Navigate(typeof(StudentDocumentsPage), new StudentDocumentsNavArgs("1"));
+            await Task.Delay(550);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06i_student_docs_studio_dark.png"));
+
+            NavigateToTag("students.duplicates");
+            await Task.Delay(550);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06j_student_duplicates_dark.png"));
 
             NavigateToTag("finance");
             await Task.Delay(500);
@@ -814,7 +866,13 @@ public sealed partial class MainWindow : Window
 
             if (canAcademics)
             {
-                NavView.MenuItems.Add(CreateNavItem("Students", "students", "\uE716"));
+                var studentsItem = CreateNavItem("Students", "students", "\uE716");
+                studentsItem.IsExpanded = true;
+                studentsItem.MenuItems.Add(CreateNavItem("Full Intake", "students.create", "\uE710"));
+                studentsItem.MenuItems.Add(CreateNavItem("Batch Intake", "students.batch", "\uE898"));
+                studentsItem.MenuItems.Add(CreateNavItem("Documents Hub", "students.documents", "\uE8A5"));
+                studentsItem.MenuItems.Add(CreateNavItem("Duplicates", "students.duplicates", "\uEA3C"));
+                NavView.MenuItems.Add(studentsItem);
             }
 
             NavView.MenuItems.Add(CreateNavItem("Academics", "academics", "\uE82D"));
@@ -871,6 +929,10 @@ public sealed partial class MainWindow : Window
         "enrollments.waitlists" => (typeof(EnrollmentWaitlistsPage), "Seats & Waitlists", "\uE81C"),
         "enrollments.period" => (typeof(EnrollmentPeriodPage), "Term Window", "\uE787"),
         "students" => (typeof(StudentsPage), "Students", "\uE716"),
+        "students.create" => (typeof(StudentFormPage), "New Student Intake", "\uE710"),
+        "students.batch" => (typeof(StudentBatchIntakePage), "Batch Student Intake", "\uE898"),
+        "students.documents" => (typeof(StudentDocumentsHubPage), "Documents Hub", "\uE8A5"),
+        "students.duplicates" => (typeof(StudentDuplicatesPage), "Duplicate Scanner", "\uEA3C"),
         "finance" => (typeof(FinancePage), "Finance & Cashier", "\uE8C7"),
         "academics" => (typeof(AcademicsPage), "Academics", "\uE82D"),
         "administration" => (typeof(AdministrationPage), "Administration", "\uE72E"),
@@ -889,6 +951,12 @@ public sealed partial class MainWindow : Window
         var t when t == typeof(EnrollmentWaitlistsPage) => ("enrollments.waitlists", "Seats & Waitlists", "\uE81C"),
         var t when t == typeof(EnrollmentPeriodPage) => ("enrollments.period", "Term Window", "\uE787"),
         var t when t == typeof(StudentsPage) => ("students", "Students", "\uE716"),
+        var t when t == typeof(StudentDetailPage) => ("students", "Student Profile", "\uE77B"),
+        var t when t == typeof(StudentFormPage) => ("students.create", "Student Intake Studio", "\uE710"),
+        var t when t == typeof(StudentBatchIntakePage) => ("students.batch", "Batch Student Intake", "\uE898"),
+        var t when t == typeof(StudentDocumentsHubPage) => ("students.documents", "Documents Hub", "\uE8A5"),
+        var t when t == typeof(StudentDocumentsPage) => ("students.documents", "Document Studio", "\uE8A5"),
+        var t when t == typeof(StudentDuplicatesPage) => ("students.duplicates", "Duplicate Scanner", "\uEA3C"),
         var t when t == typeof(FinancePage) => ("finance", "Finance & Cashier", "\uE8C7"),
         var t when t == typeof(AcademicsPage) => ("academics", "Academics", "\uE82D"),
         var t when t == typeof(AdministrationPage) => ("administration", "Administration", "\uE72E"),
@@ -2349,7 +2417,11 @@ public sealed partial class MainWindow : Window
             ("Page", "\uE716", "Batch Cohort Enrollment", "Enroll eligible cohorts into block sections", null, () => NavigateToTag("enrollments.batch")),
             ("Page", "\uE81C", "Seats & Waitlists", "Assign open sections and manage waitlists", null, () => NavigateToTag("enrollments.waitlists")),
             ("Page", "\uE787", "Term Window & Policy", "Registration dates, late fees, and add/drop rules", null, () => NavigateToTag("enrollments.period")),
-            ("Page", "\uE716", "Students Directory", "Student profiles, clearances, and holds", null, () => NavigateToTag("students")),
+            ("Page", "\uE716", "Students Directory", "Triage queues, saved views, bulk actions & inspector drawer", null, () => NavigateToTag("students")),
+            ("Action", "\uE710", "New Student Intake Studio", "Full 5-step student admission form with draft recovery", null, () => NavigateToTag("students.create")),
+            ("Page", "\uE898", "Batch Student Intake", "Import & validate CSV / Excel student cohorts", null, () => NavigateToTag("students.batch")),
+            ("Page", "\uE8A5", "Student Documents Hub", "Compliance matrix, split reviewer & reminder queue", null, () => NavigateToTag("students.documents")),
+            ("Page", "\uEA3C", "Duplicate Student Scanner", "Detect email/DOB duplicates and merge student records", null, () => NavigateToTag("students.duplicates")),
             ("Page", "\uE8C7", "Finance & Cashier", "POS counter, tuition requests, and collection ledger", null, () => NavigateToTag("finance")),
             ("Page", "\uE82D", "Academics", "Classes, capacity, and teaching faculty", null, () => NavigateToTag("academics")),
             ("Page", "\uE72E", "Administration", "Staff accounts, 2FA, and active sessions", null, () => NavigateToTag("administration")),
@@ -2525,7 +2597,7 @@ public sealed partial class MainWindow : Window
             }
 
             var enrollmentsTask = _enrollmentService.GetWorkspaceAsync(query: effectiveQuery, ct: ct);
-            var studentsTask = _workspaceService.GetStudentsAsync(effectiveQuery, ct);
+            var studentsTask = _studentService.GetDirectoryWorkspaceAsync(query: effectiveQuery, perPage: 4, ct: ct);
             var classesTask = _workspaceService.GetClassesAsync(effectiveQuery, ct);
             await Task.WhenAll(enrollmentsTask, studentsTask, classesTask);
 
@@ -2553,11 +2625,20 @@ public sealed partial class MainWindow : Window
                 }
             }
 
-            if (studentsTask.Result.IsSuccess && studentsTask.Result.Data is not null)
+            if (studentsTask.Result.IsSuccess && studentsTask.Result.Data?.Data is { Count: > 0 } stuRows)
             {
-                foreach (var s in studentsTask.Result.Data.Take(4))
+                var stuQueueIds = stuRows.Select(s => s.Id).ToList();
+                foreach (var s in stuRows.Take(4))
                 {
-                    combined.Add(("Student", "\uE77B", s.FullName, s.Subtitle, null, () => NavigateToTag("students")));
+                    var capturedId = s.Id;
+                    var capturedName = s.FullName;
+                    combined.Add((
+                        "Student",
+                        "\uE77B",
+                        s.FullName,
+                        $"{s.StudentId} · {s.Program} · {s.YearLevel} · {s.Status}",
+                        null,
+                        () => OpenPageInTab("students", typeof(StudentDetailPage), new StudentDetailNavArgs(capturedId, stuQueueIds), capturedName, "\uE77B")));
                 }
             }
 

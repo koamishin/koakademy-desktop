@@ -1,0 +1,1130 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="KoAkademyDesktop.Views.Students.StudentFormPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Page.KeyboardAccelerators>
+        <KeyboardAccelerator Key="S" Modifiers="Control" Invoked="SaveAccelerator_Invoked" />
+    </Page.KeyboardAccelerators>
+
+    <Grid Background="{ThemeResource KoWorkspaceSurfaceBrush}" RowSpacing="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 1. Compact Native Top Command Strip -->
+        <Border Grid.Row="0" Padding="18,8" Style="{StaticResource KoCommandHeaderBarStyle}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button
+                        Height="28"
+                        Padding="6,0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Click="Back_Click"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon FontSize="11" Glyph="&#xE72B;" />
+                            <TextBlock FontSize="12" Text="Students" />
+                        </StackPanel>
+                    </Button>
+                    <FontIcon VerticalAlignment="Center" FontSize="9" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE76C;" />
+                    <TextBlock x:Name="HeaderTitleText" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" Text="New Student" TextTrimming="CharacterEllipsis" />
+                    <Border
+                        x:Name="DraftSavedBadge"
+                        Padding="7,2"
+                        Background="{ThemeResource KoSuccessSoftBrush}"
+                        CornerRadius="4"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                        <TextBlock x:Name="DraftStatusText" FontSize="10.5" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Text="Draft saved" />
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <!-- Create Mode: Quick switch to Batch Spreadsheet Import -->
+                    <Button x:Name="SwitchBatchButton" Height="28" Padding="10,0" Click="SwitchToBatchIntake_Click" ToolTipService.ToolTip="Import many students at once from CSV or Excel">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon FontSize="11" Glyph="&#xE898;" />
+                            <TextBlock FontSize="11.5" Text="Import Spreadsheet" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Edit Mode quick links -->
+                    <Button x:Name="EditDocsButton" Height="28" Padding="10,0" Click="OpenEditDocuments_Click" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon FontSize="11" Glyph="&#xE8A5;" />
+                            <TextBlock FontSize="11.5" Text="Documents" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="EditProfileButton" Height="28" Padding="10,0" Click="OpenEditProfile_Click" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon FontSize="11" Glyph="&#xE8A7;" />
+                            <TextBlock FontSize="11.5" Text="View Profile" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="SaveDraftButton" Height="28" Padding="10,0" Click="SaveDraft_Click" Content="Save Draft" />
+                    <Button x:Name="SubmitButton" Height="28" Padding="13,0" Click="Submit_Click" Style="{StaticResource KoPrimaryButtonStyle}" Content="Create Student" ToolTipService.ToolTip="Save Student (Ctrl+S)" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 2. Native Windows 11 Two-Pane Settings Studio Body -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="244" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <ProgressRing x:Name="LoadingRing" Grid.ColumnSpan="2" Width="36" Height="36" HorizontalAlignment="Center" VerticalAlignment="Center" IsActive="False" Visibility="Collapsed" />
+
+            <!-- LEFT OUTLINE RAIL: 6 Guided Sections + Pinned Live Student ID Card -->
+            <Border
+                Grid.Column="0"
+                Padding="12,14,12,14"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                BorderThickness="0,0,1,0">
+                <Grid RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 6 Guided Section Buttons -->
+                    <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="3">
+                            <TextBlock Margin="8,0,0,6" Style="{StaticResource KoEyebrowStyle}" Text="STUDENT SECTIONS" />
+
+                            <Button x:Name="NavSec0" Padding="8,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Click="SectionNav_Click" CornerRadius="6" Tag="0">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="NavBar0" Width="3" Height="18" Background="{ThemeResource KoBrandAccentBrush}" CornerRadius="2" />
+                                    <FontIcon Grid.Column="1" FontSize="14" Glyph="&#xE77B;" />
+                                    <StackPanel Grid.Column="2" Spacing="1">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Basic Identity" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Name, DOB, gender, ID" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="NavStatus0" Grid.Column="3" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Text="●" />
+                                </Grid>
+                            </Button>
+
+                            <Button x:Name="NavSec1" Padding="8,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Click="SectionNav_Click" CornerRadius="6" Tag="1">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="NavBar1" Width="3" Height="18" Background="{ThemeResource KoBrandAccentBrush}" CornerRadius="2" Visibility="Collapsed" />
+                                    <FontIcon Grid.Column="1" FontSize="14" Glyph="&#xE7BE;" />
+                                    <StackPanel Grid.Column="2" Spacing="1">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Program &amp; Level" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Course, year &amp; status" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="NavStatus1" Grid.Column="3" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Text="✓" />
+                                </Grid>
+                            </Button>
+
+                            <Button x:Name="NavSec2" Padding="8,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Click="SectionNav_Click" CornerRadius="6" Tag="2">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="NavBar2" Width="3" Height="18" Background="{ThemeResource KoBrandAccentBrush}" CornerRadius="2" Visibility="Collapsed" />
+                                    <FontIcon Grid.Column="1" FontSize="14" Glyph="&#xE717;" />
+                                    <StackPanel Grid.Column="2" Spacing="1">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Contact &amp; Family" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Email, address, guardian" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="NavStatus2" Grid.Column="3" VerticalAlignment="Center" FontSize="10.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="Opt" />
+                                </Grid>
+                            </Button>
+
+                            <Button x:Name="NavSec3" Padding="8,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Click="SectionNav_Click" CornerRadius="6" Tag="3">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="NavBar3" Width="3" Height="18" Background="{ThemeResource KoBrandAccentBrush}" CornerRadius="2" Visibility="Collapsed" />
+                                    <FontIcon Grid.Column="1" FontSize="14" Glyph="&#xE82D;" />
+                                    <StackPanel Grid.Column="2" Spacing="1">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Prior Schooling" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="SHS, JHS &amp; transferee" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="NavStatus3" Grid.Column="3" VerticalAlignment="Center" FontSize="10.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="Opt" />
+                                </Grid>
+                            </Button>
+
+                            <Button x:Name="NavSec4" Padding="8,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Click="SectionNav_Click" CornerRadius="6" Tag="4">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="NavBar4" Width="3" Height="18" Background="{ThemeResource KoBrandAccentBrush}" CornerRadius="2" Visibility="Collapsed" />
+                                    <FontIcon Grid.Column="1" FontSize="14" Glyph="&#xE734;" />
+                                    <StackPanel Grid.Column="2" Spacing="1">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Grants &amp; Equity" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Scholarships &amp; reporting" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="NavStatus4" Grid.Column="3" VerticalAlignment="Center" FontSize="10.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="Opt" />
+                                </Grid>
+                            </Button>
+
+                            <Button x:Name="NavSec5" Padding="8,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Click="SectionNav_Click" CornerRadius="6" Tag="5">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="NavBar5" Width="3" Height="18" Background="{ThemeResource KoBrandAccentBrush}" CornerRadius="2" Visibility="Collapsed" />
+                                    <FontIcon Grid.Column="1" FontSize="14" Glyph="&#xE8D7;" />
+                                    <StackPanel Grid.Column="2" Spacing="1">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Photo &amp; Portal" />
+                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="ID photo, login &amp; review" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="NavStatus5" Grid.Column="3" VerticalAlignment="Center" FontSize="10.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="Review" />
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Pinned Live Student ID Card Preview -->
+                    <Border Grid.Row="1" Padding="12" Style="{StaticResource KoCardBorderStyle}">
+                        <StackPanel Spacing="9">
+                            <Grid>
+                                <TextBlock FontSize="9.5" Style="{StaticResource KoEyebrowStyle}" Text="LIVE STUDENT CARD" />
+                                <Border x:Name="LiveCardStatusPill" HorizontalAlignment="Right" Padding="6,1,6,2" Background="{ThemeResource KoInfoSoftBrush}" CornerRadius="4">
+                                    <TextBlock x:Name="LiveCardStatusText" FontSize="9.5" FontWeight="SemiBold" Foreground="{ThemeResource KoInfoBrush}" Text="Applicant" />
+                                </Border>
+                            </Grid>
+
+                            <Grid ColumnSpacing="9">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <PersonPicture x:Name="LiveCardAvatar" Width="36" Height="36" VerticalAlignment="Center" DisplayName="New Student" />
+                                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="LiveCardNameText" FontSize="12.5" FontWeight="SemiBold" Text="New Student" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="LiveCardIdText" Style="{StaticResource KoMonoTextStyle}" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Auto ID" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                            <Grid RowSpacing="4" ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Category" />
+                                <TextBlock x:Name="LiveCardCategoryText" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Right" FontSize="10.5" FontWeight="SemiBold" Text="College" TextTrimming="CharacterEllipsis" />
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Placement" />
+                                <TextBlock x:Name="LiveCardPlacementText" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right" FontSize="10.5" FontWeight="SemiBold" Text="BSCS · 1st Yr" TextTrimming="CharacterEllipsis" />
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Portal" />
+                                <TextBlock x:Name="LiveCardPortalText" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Right" FontSize="10.5" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Text="Auto-Create" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- RIGHT GUIDED CANVAS: Single-Column Windows 11 SettingsCard Property Rows -->
+            <ScrollViewer
+                x:Name="FormCanvasScroller"
+                Grid.Column="1"
+                HorizontalScrollBarVisibility="Disabled"
+                HorizontalScrollMode="Disabled"
+                VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="820" HorizontalAlignment="Left" Padding="24,18,24,32" Spacing="12">
+
+                    <!-- Contextual Banners (Feedback / Draft Recovery / Live Duplicate Match) -->
+                    <InfoBar x:Name="PageInfoBar" IsClosable="True" IsOpen="False" Severity="Success" />
+                    <InfoBar x:Name="DraftRecoveryBar" Title="Saved intake draft found" IsClosable="True" IsOpen="False" Severity="Informational">
+                        <InfoBar.ActionButton>
+                            <Button Height="28" Padding="10,0" Click="RestoreDraft_Click" Content="Restore Draft" Style="{StaticResource KoPrimaryButtonStyle}" />
+                        </InfoBar.ActionButton>
+                        <InfoBar.Content>
+                            <Button Margin="0,0,0,10" Height="26" Padding="10,0" Click="DiscardDraft_Click" Content="Discard Draft" />
+                        </InfoBar.Content>
+                    </InfoBar>
+                    <InfoBar x:Name="DuplicateWarningBar" Title="Possible duplicate student found" IsClosable="True" IsOpen="False" Severity="Warning">
+                        <InfoBar.ActionButton>
+                            <Button x:Name="ViewDuplicateButton" Height="28" Padding="10,0" Click="ViewDuplicateStudent_Click" Content="View Existing Profile" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+
+                    <!-- ========================================================= -->
+                    <!-- SECTION 0: BASIC IDENTITY (Only 4 required inputs up front) -->
+                    <!-- ========================================================= -->
+                    <StackPanel x:Name="SectionPanel0" Spacing="10" Visibility="Visible">
+                        <StackPanel Spacing="2" Margin="2,0,0,4">
+                            <TextBlock FontSize="19" FontWeight="SemiBold" Text="Basic Identity" />
+                            <TextBlock FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Enter the student's legal details as printed on their PSA Birth Certificate or Form 138." />
+                        </StackPanel>
+
+                        <!-- Row 1: Student Type (1-Click Segmented Pills) -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE7BE;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Student Type" />
+                                        <Border Padding="5,1" Background="{ThemeResource KoWarningSoftBrush}" CornerRadius="4">
+                                            <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource KoWarningBrush}" Text="Required" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock x:Name="StudentTypeHelperText" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Automatically adapts programs, grade levels, and required admission documents." TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Border Grid.Column="2" Padding="2" Background="{ThemeResource KoSurfaceSubtleBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="6" VerticalAlignment="Center">
+                                    <StackPanel x:Name="StudentTypePillsPanel" Orientation="Horizontal" Spacing="2" />
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- Row 2: Legal First & Last Name with instant green checkmark -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14" RowSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE77B;" />
+                                </Border>
+                                <Grid Grid.Row="0" Grid.Column="1">
+                                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Legal Full Name" />
+                                            <Border Padding="5,1" Background="{ThemeResource KoWarningSoftBrush}" CornerRadius="4">
+                                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource KoWarningBrush}" Text="Required" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Used on official transcripts (TOR), enrollment certificates, and ID cards." />
+                                    </StackPanel>
+                                    <TextBlock x:Name="NameValidBadge" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Text="" />
+                                </Grid>
+
+                                <Grid Grid.Row="1" Grid.Column="1" ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="FirstNameBox" Grid.Column="0" Header="First Name" PlaceholderText="e.g. Elena" TextChanged="IdentityInput_Changed" LostFocus="IdentityField_LostFocus" />
+                                    <TextBox x:Name="LastNameBox" Grid.Column="1" Header="Last Name" PlaceholderText="e.g. Marquez" TextChanged="IdentityInput_Changed" LostFocus="IdentityField_LostFocus" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Row 3: Date of Birth (Native CalendarDatePicker + Live Age Pill!) -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE787;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Date of Birth" />
+                                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Pick from the calendar — automatically calculates age and checks for duplicate students." TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Border x:Name="AgePillBorder" Padding="8,4" Background="{ThemeResource KoInfoSoftBrush}" CornerRadius="5" VerticalAlignment="Center" Visibility="Collapsed">
+                                        <TextBlock x:Name="AgeHelperText" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource KoInfoBrush}" Text="" />
+                                    </Border>
+                                    <CalendarDatePicker
+                                        x:Name="BirthDatePicker"
+                                        Width="172"
+                                        DateFormat="{}{month.abbreviated} {day.integer}, {year.full}"
+                                        DateChanged="BirthDatePicker_DateChanged"
+                                        PlaceholderText="Pick a date" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Row 4: Gender (1-Click Segmented Pills) -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE716;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Gender" />
+                                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Recorded for CHED / DepEd student demographic reports." />
+                                </StackPanel>
+                                <Border Grid.Column="2" Padding="2" Background="{ThemeResource KoSurfaceSubtleBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="6" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="2">
+                                        <Button x:Name="GenderMaleBtn" Height="26" Padding="11,0" BorderThickness="0" Click="GenderPill_Click" Tag="Male" Content="Male" FontSize="11.5" />
+                                        <Button x:Name="GenderFemaleBtn" Height="26" Padding="11,0" BorderThickness="0" Click="GenderPill_Click" Tag="Female" Content="Female" FontSize="11.5" />
+                                        <Button x:Name="GenderOtherBtn" Height="26" Padding="11,0" BorderThickness="0" Click="GenderPill_Click" Tag="Other" Content="Other" FontSize="11.5" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- Row 5: Auto-Assign Student ID (ToggleSwitch + Manual reveal) -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                        <FontIcon FontSize="15" Glyph="&#xE8C7;" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Assign Student ID Automatically" />
+                                        <TextBlock x:Name="AutoIdHelperText" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Next available ID will be assigned on save. Turn off to enter a custom ID." TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="AutoIdToggle" Grid.Column="2" VerticalAlignment="Center" IsOn="True" MinWidth="0" OffContent="Manual" OnContent="Auto" Toggled="AutoIdToggle_Toggled" />
+                                </Grid>
+
+                                <Grid x:Name="ManualIdPanel" Margin="48,0,0,0" ColumnSpacing="8" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="StudentIdBox" PlaceholderText="e.g. 2026-0412" TextChanged="SummaryField_Changed" />
+                                    <Button Grid.Column="1" Height="32" Padding="11,0" Click="GenerateId_Click" Content="Generate Next ID" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Collapsible Optional Expander: Middle Name, Suffix & DepEd LRN -->
+                        <Expander x:Name="OptionalIdentityExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
+                            <Expander.Header>
+                                <Grid ColumnSpacing="12" Padding="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE946;" />
+                                    <StackPanel Grid.Column="1" Spacing="1">
+                                        <TextBlock FontSize="13" FontWeight="SemiBold" Text="Middle Name, Suffix &amp; DepEd LRN (Optional)" />
+                                        <TextBlock x:Name="OptionalIdentitySummaryText" FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Click to add middle name, suffix (Jr., III), or 12-digit DepEd LRN" />
+                                    </StackPanel>
+                                </Grid>
+                            </Expander.Header>
+                            <StackPanel Spacing="10" Padding="4,4,4,2">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="130" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="MiddleNameBox" Grid.Column="0" Header="Middle Name" PlaceholderText="e.g. Santos" TextChanged="IdentityInput_Changed" />
+                                    <TextBox x:Name="SuffixBox" Grid.Column="1" Header="Suffix" PlaceholderText="Jr., III" TextChanged="IdentityInput_Changed" />
+                                </Grid>
+                                <StackPanel Spacing="3">
+                                    <TextBox x:Name="LrnBox" Header="Learner Reference Number (DepEd LRN)" PlaceholderText="12-digit number from SF9 / Form 138 (optional)" MaxLength="16" TextChanged="LrnBox_TextChanged" LostFocus="IdentityField_LostFocus" />
+                                    <TextBlock x:Name="LrnValidationText" FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Optional for College; recommended for Senior &amp; Junior High students." />
+                                </StackPanel>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+
+                    <!-- ========================================================= -->
+                    <!-- SECTION 1: PROGRAM & LEVEL                                -->
+                    <!-- ========================================================= -->
+                    <StackPanel x:Name="SectionPanel1" Spacing="10" Visibility="Collapsed">
+                        <StackPanel Spacing="2" Margin="2,0,0,4">
+                            <TextBlock FontSize="19" FontWeight="SemiBold" Text="Program &amp; Academic Level" />
+                            <TextBlock FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Choose the student's degree program or strand, current year level, and admission status." />
+                        </StackPanel>
+
+                        <!-- Program / Course Searchable Picker -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14" RowSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE82D;" />
+                                </Border>
+                                <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Program / Course / Strand" />
+                                        <Border Padding="5,1" Background="{ThemeResource KoWarningSoftBrush}" CornerRadius="4">
+                                            <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource KoWarningBrush}" Text="Required" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Determines the student's curriculum checklist and available class sections." />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
+                                    <AutoSuggestBox
+                                        x:Name="CourseSearchBox"
+                                        PlaceholderText="Type code or program name to filter (e.g. BSCS, Accountancy)..."
+                                        QueryIcon="Find"
+                                        TextChanged="CourseSearchBox_TextChanged" />
+                                    <ComboBox x:Name="CourseCombo" HorizontalAlignment="Stretch" SelectionChanged="SummaryCombo_Changed" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Academic / Grade Level -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="210" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE81E;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Academic / Grade Level" />
+                                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Entry level for this term (e.g. 1st Year, Grade 11)." />
+                                </StackPanel>
+                                <ComboBox x:Name="YearLevelCombo" Grid.Column="2" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="SummaryCombo_Changed" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Record Status -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="210" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE73E;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Student Status" />
+                                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Use Applicant for walk-ins awaiting documents, or Enrolled for active students." TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ComboBox x:Name="StatusCombo" Grid.Column="2" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="StatusCombo_SelectionChanged" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Registrar Remarks -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14" RowSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE70B;" />
+                                </Border>
+                                <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Registrar Notes (Internal Only)" />
+                                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Optional notes visible only to staff (e.g. transferee conditions, pending Form 137)." />
+                                </StackPanel>
+                                <TextBox x:Name="RemarksBox" Grid.Row="1" Grid.Column="1" AcceptsReturn="True" Height="64" PlaceholderText="Add optional admission or registrar notes..." />
+                            </Grid>
+                        </Border>
+
+                        <!-- Conditional Graduation / Alumni Tracer Card (shown ONLY when Status = Graduated) -->
+                        <Border x:Name="GraduationPanel" Style="{StaticResource KoSettingsCardStyle}" Visibility="Collapsed">
+                            <StackPanel Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon FontSize="15" Foreground="{ThemeResource KoSuccessBrush}" Glyph="&#xE7BE;" />
+                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="Graduation &amp; Alumni Employment Record" />
+                                </StackPanel>
+                                <Grid ColumnSpacing="10" RowSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBox x:Name="GradSchoolYearBox" Grid.Row="0" Grid.Column="0" Header="Graduation School Year" PlaceholderText="2024 - 2025" />
+                                    <ComboBox x:Name="GradSemesterCombo" Grid.Row="0" Grid.Column="1" Header="Graduation Term" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="1st Semester" Tag="1" />
+                                        <ComboBoxItem Content="2nd Semester" Tag="2" IsSelected="True" />
+                                        <ComboBoxItem Content="Summer Term" Tag="3" />
+                                    </ComboBox>
+                                    <TextBox x:Name="HonorsBox" Grid.Row="0" Grid.Column="2" Header="Honors Received" PlaceholderText="Cum Laude, With Honors" />
+                                    <ComboBox x:Name="EmploymentStatusCombo" Grid.Row="1" Grid.Column="0" Header="Employment Status" HorizontalAlignment="Stretch" />
+                                    <TextBox x:Name="EmployerNameBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Header="Employer / Organization" PlaceholderText="Current employer" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ========================================================= -->
+                    <!-- SECTION 2: CONTACT & FAMILY                               -->
+                    <!-- ========================================================= -->
+                    <StackPanel x:Name="SectionPanel2" Spacing="10" Visibility="Collapsed">
+                        <StackPanel Spacing="2" Margin="2,0,0,4">
+                            <TextBlock FontSize="19" FontWeight="SemiBold" Text="Contact &amp; Family" />
+                            <TextBlock FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="How the school reaches the student and who to call in an emergency." />
+                        </StackPanel>
+
+                        <!-- Email & Mobile Phone -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14" RowSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE715;" />
+                                </Border>
+                                <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Student Email &amp; Mobile Number" />
+                                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Email is used for Student Portal login, grade release alerts, and document reminders." />
+                                </StackPanel>
+                                <Grid Grid.Row="1" Grid.Column="1" ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.2*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="EmailBox" Grid.Column="0" Header="Email Address" PlaceholderText="student@school.edu" TextChanged="SummaryField_Changed" LostFocus="IdentityField_LostFocus" />
+                                    <TextBox x:Name="PhoneBox" Grid.Column="1" Header="Mobile Phone" PlaceholderText="0917 555 0142" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Addresses with Same-as-Current ToggleSwitch -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                        <FontIcon FontSize="15" Glyph="&#xE80F;" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Home &amp; Current Address" />
+                                        <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Where the student currently stays during the school term." />
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel Margin="48,0,0,0" Spacing="10">
+                                    <TextBox x:Name="CurrentAddressBox" Header="Current Address" PlaceholderText="House/Street, Barangay, City, Province" TextChanged="CurrentAddressBox_TextChanged" />
+                                    <ToggleSwitch x:Name="SameAddressToggle" IsOn="True" OffContent="Different permanent address" OnContent="Permanent address is the same as current address" Toggled="SameAddressToggle_Toggled" />
+                                    <TextBox x:Name="PermanentAddressBox" Header="Permanent / Provincial Address" PlaceholderText="Home address if different from current" Visibility="Collapsed" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Emergency Contact / Primary Guardian with Quick-Copy Chips -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                        <FontIcon FontSize="15" Glyph="&#xE717;" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Emergency Contact / Primary Guardian" />
+                                        <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="First person the school calls for urgent or health-related notices." />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <Button Height="26" Padding="8,0" Click="CopyMotherToEmergency_Click" Content="Use Mother" FontSize="11" ToolTipService.ToolTip="Copy Mother's name and phone" />
+                                        <Button Height="26" Padding="8,0" Click="CopyFatherToEmergency_Click" Content="Use Father" FontSize="11" ToolTipService.ToolTip="Copy Father's name and phone" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="48,0,0,0" ColumnSpacing="10" RowSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBox x:Name="EmergNameBox" Grid.Row="0" Grid.Column="0" Header="Contact Name" PlaceholderText="Full name" />
+                                    <TextBox x:Name="EmergRelBox" Grid.Row="0" Grid.Column="1" Header="Relationship" PlaceholderText="Mother, Father, Guardian" />
+                                    <TextBox x:Name="EmergPhoneBox" Grid.Row="0" Grid.Column="2" Header="Phone Number" PlaceholderText="09xx-xxx-xxxx" />
+                                    <TextBox x:Name="EmergAddressBox" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Header="Emergency Contact Address" PlaceholderText="Optional if same as student" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Collapsible Optional Expander: Parents & Personal Demographics -->
+                        <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
+                            <Expander.Header>
+                                <Grid ColumnSpacing="12" Padding="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE716;" />
+                                    <StackPanel Grid.Column="1" Spacing="1">
+                                        <TextBlock FontSize="13" FontWeight="SemiBold" Text="Parents, Guardian &amp; Personal Demographics (Optional)" />
+                                        <TextBlock FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Father, Mother, Guardian details, civil status, nationality, religion, and birthplace" />
+                                    </StackPanel>
+                                </Grid>
+                            </Expander.Header>
+                            <StackPanel Spacing="12" Padding="4">
+                                <Grid ColumnSpacing="10" RowSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBox x:Name="BirthplaceBox" Grid.Row="0" Grid.Column="0" Header="Birthplace" PlaceholderText="City / Province" />
+                                    <ComboBox x:Name="CivilStatusCombo" Grid.Row="0" Grid.Column="1" Header="Civil Status" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="Single" Tag="Single" IsSelected="True" />
+                                        <ComboBoxItem Content="Married" Tag="Married" />
+                                        <ComboBoxItem Content="Widowed" Tag="Widowed" />
+                                        <ComboBoxItem Content="Separated" Tag="Separated" />
+                                    </ComboBox>
+                                    <TextBox x:Name="NationalityBox" Grid.Row="0" Grid.Column="2" Header="Nationality" Text="Filipino" />
+                                    <TextBox x:Name="CitizenshipBox" Grid.Row="1" Grid.Column="0" Header="Citizenship" Text="Filipino" />
+                                    <ComboBox x:Name="ReligionCombo" Grid.Row="1" Grid.Column="1" Header="Religion" HorizontalAlignment="Stretch" IsEditable="True" />
+                                    <TextBox x:Name="FacebookBox" Grid.Row="1" Grid.Column="2" Header="Facebook / Social" PlaceholderText="Optional" />
+                                </Grid>
+
+                                <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                                <Grid ColumnSpacing="8" RowSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBox x:Name="FatherNameBox" Grid.Row="0" Grid.Column="0" Header="Father's Name" />
+                                    <TextBox x:Name="FatherOccBox" Grid.Row="0" Grid.Column="1" Header="Occupation" />
+                                    <TextBox x:Name="FatherPhoneBox" Grid.Row="0" Grid.Column="2" Header="Contact" />
+                                    <TextBox x:Name="FatherEmailBox" Grid.Row="0" Grid.Column="3" Header="Email" />
+
+                                    <TextBox x:Name="MotherNameBox" Grid.Row="1" Grid.Column="0" Header="Mother's Name" />
+                                    <TextBox x:Name="MotherOccBox" Grid.Row="1" Grid.Column="1" Header="Occupation" />
+                                    <TextBox x:Name="MotherPhoneBox" Grid.Row="1" Grid.Column="2" Header="Contact" />
+                                    <TextBox x:Name="MotherEmailBox" Grid.Row="1" Grid.Column="3" Header="Email" />
+
+                                    <TextBox x:Name="GuardianNameBox" Grid.Row="2" Grid.Column="0" Header="Guardian's Name" />
+                                    <TextBox x:Name="GuardianRelBox" Grid.Row="2" Grid.Column="1" Header="Relationship" />
+                                    <TextBox x:Name="GuardianPhoneBox" Grid.Row="2" Grid.Column="2" Header="Contact" />
+                                    <TextBox x:Name="GuardianEmailBox" Grid.Row="2" Grid.Column="3" Header="Email" />
+
+                                    <TextBox x:Name="FamilyAddressBox" Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="4" Header="Family Residence Address" />
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+
+                    <!-- ========================================================= -->
+                    <!-- SECTION 3: PRIOR SCHOOLING                                -->
+                    <!-- ========================================================= -->
+                    <StackPanel x:Name="SectionPanel3" Spacing="10" Visibility="Collapsed">
+                        <StackPanel Spacing="2" Margin="2,0,0,4">
+                            <TextBlock FontSize="19" FontWeight="SemiBold" Text="Prior Schooling" />
+                            <TextBlock FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Enter the student's most recent school. Earlier schools and transferee details are neatly folded below." />
+                        </StackPanel>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14" RowSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE7BE;" />
+                                </Border>
+                                <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Senior High School / Secondary School" />
+                                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Last high school attended prior to enrollment." />
+                                </StackPanel>
+                                <Grid Grid.Row="1" Grid.Column="1" ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="140" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ShsSchoolBox" Grid.Column="0" Header="School Name" PlaceholderText="e.g. Rizal National High School" />
+                                    <TextBox x:Name="ShsYearBox" Grid.Column="1" Header="Year Graduated" PlaceholderText="e.g. 2024" MaxLength="4" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
+                            <Expander.Header>
+                                <Grid ColumnSpacing="12" Padding="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE82D;" />
+                                    <StackPanel Grid.Column="1" Spacing="1">
+                                        <TextBlock FontSize="13" FontWeight="SemiBold" Text="Elementary, Junior High &amp; Transferee College (Optional)" />
+                                        <TextBlock FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Expand if the student is a transferee or if registrar requires full academic history" />
+                                    </StackPanel>
+                                </Grid>
+                            </Expander.Header>
+                            <Grid ColumnSpacing="10" RowSpacing="10" Padding="4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.6*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="120" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <TextBox x:Name="ElemSchoolBox" Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Header="Elementary School" />
+                                <TextBox x:Name="ElemYearBox" Grid.Row="0" Grid.Column="2" Header="Year Grad" PlaceholderText="2016" MaxLength="4" />
+
+                                <TextBox x:Name="JhsSchoolBox" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Header="Junior High School" />
+                                <TextBox x:Name="JhsYearBox" Grid.Row="1" Grid.Column="2" Header="Year Grad" PlaceholderText="2020" MaxLength="4" />
+
+                                <TextBox x:Name="CollegeSchoolBox" Grid.Row="2" Grid.Column="0" Header="Previous College (Transferee)" />
+                                <TextBox x:Name="CollegeCourseBox" Grid.Row="2" Grid.Column="1" Header="Previous Program" />
+                                <TextBox x:Name="CollegeYearBox" Grid.Row="2" Grid.Column="2" Header="Year Attended" />
+
+                                <TextBox x:Name="VocSchoolBox" Grid.Row="3" Grid.Column="0" Header="Vocational / Technical School" />
+                                <TextBox x:Name="VocCourseBox" Grid.Row="3" Grid.Column="1" Header="Certificate" />
+                                <TextBox x:Name="VocYearBox" Grid.Row="3" Grid.Column="2" Header="Year Grad" />
+                            </Grid>
+                        </Expander>
+                    </StackPanel>
+
+                    <!-- ========================================================= -->
+                    <!-- SECTION 4: GRANTS & EQUITY                                -->
+                    <!-- ========================================================= -->
+                    <StackPanel x:Name="SectionPanel4" Spacing="10" Visibility="Collapsed">
+                        <StackPanel Spacing="2" Margin="2,0,0,4">
+                            <TextBlock FontSize="19" FontWeight="SemiBold" Text="Grants &amp; Equity Reporting" />
+                            <TextBlock FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Scholarships, regional origin, and CHED / DepEd equity flags. Turn switches on only if applicable." />
+                        </StackPanel>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14" RowSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE734;" />
+                                </Border>
+                                <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Scholarship &amp; Financial Grant" />
+                                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Applies scholarship tracking for tuition discounts and government grant reports." />
+                                </StackPanel>
+                                <Grid Grid.Row="1" Grid.Column="1" ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="1.4*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="ScholarshipTypeCombo" Grid.Column="0" Header="Scholarship Program" HorizontalAlignment="Stretch" />
+                                    <TextBox x:Name="ScholarshipDetailsBox" Grid.Column="1" Header="Grant Notes" PlaceholderText="e.g. TES Grantee, Academic Merit 50%" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14" RowSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE707;" />
+                                </Border>
+                                <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Geographic Origin &amp; Household Income" />
+                                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Used for institutional demographic analytics and government compliance." />
+                                </StackPanel>
+                                <Grid Grid.Row="1" Grid.Column="1" ColumnSpacing="10" RowSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <ComboBox x:Name="OriginRegionCombo" Grid.Row="0" Grid.Column="0" Header="Region" HorizontalAlignment="Stretch" />
+                                    <TextBox x:Name="OriginProvinceBox" Grid.Row="0" Grid.Column="1" Header="Province" />
+                                    <TextBox x:Name="OriginCityBox" Grid.Row="0" Grid.Column="2" Header="City / Municipality" />
+                                    <TextBox x:Name="EthnicityBox" Grid.Row="1" Grid.Column="0" Header="Ethnicity" PlaceholderText="Optional" />
+                                    <ComboBox x:Name="IncomeBracketCombo" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Header="Household Income Bracket" HorizontalAlignment="Stretch" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Guided ToggleSwitch Equity Rows inside Native Expander -->
+                        <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="True">
+                            <Expander.Header>
+                                <Grid ColumnSpacing="12" Padding="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE776;" />
+                                    <StackPanel Grid.Column="1" Spacing="1">
+                                        <TextBlock FontSize="13" FontWeight="SemiBold" Text="Equity &amp; Special Support Flags (CHED / DepEd)" />
+                                        <TextBlock x:Name="EquitySummaryText" FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="None enabled — toggle on any flag that applies to this student" />
+                                    </StackPanel>
+                                </Grid>
+                            </Expander.Header>
+                            <StackPanel Spacing="10" Padding="4">
+                                <StackPanel Spacing="6">
+                                    <Grid>
+                                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                                            <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Indigenous Person (IP / ICC)" />
+                                            <TextBlock FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Turns on IP badge and lets you specify the indigenous community." />
+                                        </StackPanel>
+                                        <ToggleSwitch x:Name="IsIndigenousSwitch" HorizontalAlignment="Right" MinWidth="0" OffContent="No" OnContent="Yes" Toggled="EquitySwitch_Toggled" />
+                                    </Grid>
+                                    <TextBox x:Name="IndigenousGroupBox" PlaceholderText="Specify indigenous group / community" Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                                <StackPanel Spacing="6">
+                                    <Grid>
+                                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                                            <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Person with Disability (PWD)" />
+                                            <TextBlock FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Flags student for classroom accessibility &amp; special support." />
+                                        </StackPanel>
+                                        <ToggleSwitch x:Name="IsPwdSwitch" HorizontalAlignment="Right" MinWidth="0" OffContent="No" OnContent="Yes" Toggled="EquitySwitch_Toggled" />
+                                    </Grid>
+                                    <TextBox x:Name="PwdTypeBox" PlaceholderText="Specify disability type or accommodation needed" Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                                <Grid>
+                                    <StackPanel Spacing="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Student is a Solo Parent" />
+                                        <TextBlock FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Eligible for solo-parent schedule flexibility and support programs." />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="IsSoloParentSwitch" HorizontalAlignment="Right" MinWidth="0" OffContent="No" OnContent="Yes" Toggled="EquitySwitch_Toggled" />
+                                </Grid>
+
+                                <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                                <Grid>
+                                    <StackPanel Spacing="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Dependent of a Solo Parent" />
+                                        <TextBlock FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Student is a child or dependent of a registered solo parent." />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="IsSoloParentDepSwitch" HorizontalAlignment="Right" MinWidth="0" OffContent="No" OnContent="Yes" Toggled="EquitySwitch_Toggled" />
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+
+                    <!-- ========================================================= -->
+                    <!-- SECTION 5: PHOTO, PORTAL & FINAL REVIEW                   -->
+                    <!-- ========================================================= -->
+                    <StackPanel x:Name="SectionPanel5" Spacing="10" Visibility="Collapsed">
+                        <StackPanel Spacing="2" Margin="2,0,0,4">
+                            <TextBlock FontSize="19" FontWeight="SemiBold" Text="Photo, Portal Access &amp; Review" />
+                            <TextBlock FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Optionally attach a 1×1 ID photo, configure Student Portal login, and review before saving." />
+                        </StackPanel>
+
+                        <!-- Native File Explorer Drag-and-Drop 1x1 Photo Card -->
+                        <Border
+                            x:Name="PhotoDropBorder"
+                            AllowDrop="True"
+                            DragOver="PhotoDropBorder_DragOver"
+                            Drop="PhotoDropBorder_Drop"
+                            Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <PersonPicture x:Name="PhotoPreviewAvatar" Width="48" Height="48" VerticalAlignment="Center" DisplayName="Student" />
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="1×1 Student ID Photo (Optional)" />
+                                    <TextBlock x:Name="PhotoStatusText" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Drag a JPG or PNG straight from Windows File Explorer, or click Browse." TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button Grid.Column="2" Height="30" Padding="12,0" VerticalAlignment="Center" Click="BrowsePhoto_Click" Content="Browse Photo..." />
+                            </Grid>
+                        </Border>
+
+                        <!-- Student Portal Provisioning Guided Switches -->
+                        <Border x:Name="PortalProvisionCard" Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                        <FontIcon FontSize="15" Glyph="&#xE8D7;" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Create Student Portal Account" />
+                                        <TextBlock x:Name="PortalCardSubtitle" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Automatically creates a portal login using the student's Email from Contact &amp; Family." TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="ProvisionPortalSwitch" Grid.Column="2" VerticalAlignment="Center" IsOn="True" MinWidth="0" OffContent="Skip" OnContent="Create" Toggled="PortalSwitch_Toggled" />
+                                </Grid>
+
+                                <Grid x:Name="SendActivationRow" Margin="48,0,0,0" ColumnSpacing="12">
+                                    <StackPanel Spacing="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Email Password Setup Link Immediately" />
+                                        <TextBlock FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Sends a welcome email so the student can choose their password right away." />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="SendActivationSwitch" HorizontalAlignment="Right" VerticalAlignment="Center" IsOn="True" MinWidth="0" OffContent="Off" OnContent="Send" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Final Review Summary Card -->
+                        <Border Padding="16" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock FontSize="14.5" FontWeight="SemiBold" Text="Review Student Record Before Saving" />
+                                <Grid x:Name="ReviewSummaryGrid" ColumnSpacing="20" RowSpacing="10" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- 3. Sticky Readiness Footer Bar -->
+        <Border
+            Grid.Row="2"
+            Padding="18,9"
+            Background="{ThemeResource KoToolbarSurfaceBrush}"
+            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+            BorderThickness="0,1,0,0">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button x:Name="PrevStepButton" Height="31" Padding="10,0" Click="PrevStep_Click" Content="← Previous" IsEnabled="False" />
+                    <Button x:Name="NextStepButton" Height="31" Padding="10,0" Click="NextStep_Click" Content="Next: Program &amp; Level →" />
+                </StackPanel>
+
+                <!-- Plain-English Readiness Indicator -->
+                <Border
+                    x:Name="ReadinessPill"
+                    Grid.Column="1"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="9,4"
+                    Background="{ThemeResource KoWarningSoftBrush}"
+                    CornerRadius="5">
+                    <TextBlock
+                        x:Name="ReadinessStatusText"
+                        FontSize="11"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource KoWarningBrush}"
+                        Text="Enter First &amp; Last Name"
+                        TextTrimming="CharacterEllipsis" />
+                </Border>
+
+                <StackPanel Grid.Column="2" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button x:Name="SaveAndAddAnotherButton" Height="31" Padding="10,0" Click="SubmitAndAddAnother_Click" Content="Save &amp; Add Another" />
+                    <Button x:Name="CreateAndEnrollButton" Height="31" Padding="10,0" Click="SubmitAndEnroll_Click" Content="Save &amp; Enroll" />
+                    <Button x:Name="FooterSubmitButton" Height="31" Padding="13,0" Click="Submit_Click" Style="{StaticResource KoPrimaryButtonStyle}" Content="Create Student" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>

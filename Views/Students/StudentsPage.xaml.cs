@@ -1,41 +1,71 @@
+using System.Globalization;
+using System.Text;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
+using KoAkademyDesktop.Views.Enrollments;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage.Pickers;
 using Windows.System;
+using WinRT.Interop;
 
 namespace KoAkademyDesktop.Views.Students;
 
 public sealed partial class StudentsPage : Page
 {
     private readonly StudentManagementService _studentService;
+    private readonly DesktopDocumentService _documentService;
     private readonly AppSessionContext _session;
 
-    private readonly (string Key, string Label, string Glyph)[] _triageQueues =
+    private readonly (string Key, string Label, string Glyph, string ToneKey)[] _triageQueues =
     [
-        ("all", "All Students", "\uE716"),
-        ("enrolled", "Enrolled", "\uE73E"),
-        ("not_cleared", "Not Cleared", "\uE7BA"),
-        ("archived", "Archived", "\uE74D"),
+        ("all", "All Active", "\uE716", "KoBrandAccentTextBrush"),
+        ("needs_doc_review", "Needs Doc Review", "\uE823", "KoWarningBrush"),
+        ("missing_docs", "Missing Required Docs", "\uE7BA", "KoWarningBrush"),
+        ("active_holds", "Active Holds", "\uE730", "KoDangerBrush"),
+        ("no_portal", "No Portal Account", "\uE8D7", "KoInfoBrush"),
+        ("incomplete_profile", "Incomplete Profile", "\uE946", "KoInfoBrush"),
+        ("trashed", "Trashed", "\uE74D", "TextFillColorSecondaryBrush"),
     ];
 
-    private string _activeFilter = "all";
+    private string _activeTriage = "all";
     private string _selectedCourseId = "all";
+    private string _selectedStatus = "all";
+    private string _selectedType = "all";
+    private string _selectedYear = "all";
+    private string _selectedTermEnroll = "all";
+    private string _selectedClearance = "all";
+    private string _selectedScholarship = "all";
+    private string _selectedIndigenous = "all";
+    private string _sortField = "created_at";
+    private string _sortDir = "desc";
+    private int _currentPage = 1;
+    private int _perPage = 20;
+    private int _lastPage = 1;
+    private int _totalCount;
+
+    private string _viewMode = "list";
     private string _activeInspectorTab = "overview";
     private bool _isMultiSelectMode;
-    private bool _suppressProgramChange;
+    private bool _suppressFilters;
     private bool _suppressTriageChange;
+    private bool _suppressDrawerQuickEdit;
 
     private StudentOptionsDto? _options;
-    private List<StudentItemDto> _students = [];
-    private List<StudentItemDto> _allSnapshot = [];
+    private StudentTriageCountsDto? _triageCounts;
+    private StudentDirectoryStatsDto? _stats;
+    private List<StudentDirectoryItemDto> _students = [];
+    private List<StudentSavedViewDto> _savedViews = [];
     private StudentDetailDto? _selectedDetail;
     private string? _selectedStudentId;
     private CancellationTokenSource? _searchDebounceCts;
@@ -45,6 +75,7 @@ public sealed partial class StudentsPage : Page
         InitializeComponent();
 
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
+        _documentService = App.Services.GetRequiredService<DesktopDocumentService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
 
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(StudentsListView, 170);
@@ -64,7 +95,20 @@ public sealed partial class StudentsPage : Page
             return;
         }
 
-        if (_isMultiSelectMode || _students.Count == 0 || KeyboardTriageHelper.ShouldIgnoreTriageKey(XamlRoot))
+        if (KeyboardTriageHelper.ShouldIgnoreTriageKey(XamlRoot))
+        {
+            return;
+        }
+
+        // `/` focuses search box (parity with Inertia index.tsx)
+        if (e.Key == (VirtualKey)191) // OEM_2 '/'
+        {
+            SearchBox.Focus(FocusState.Programmatic);
+            e.Handled = true;
+            return;
+        }
+
+        if (_isMultiSelectMode || _students.Count == 0)
         {
             return;
         }
@@ -72,15 +116,29 @@ public sealed partial class StudentsPage : Page
         switch (e.Key)
         {
             case VirtualKey.J:
-                KeyboardTriageHelper.MoveListSelection(StudentsListView, _students.Count, +1);
+                if (InspectorSplitView.IsPaneOpen)
+                {
+                    await StepInspectorAsync(+1);
+                }
+                else
+                {
+                    KeyboardTriageHelper.MoveListSelection(StudentsListView, _students.Count, +1);
+                }
                 e.Handled = true;
                 break;
             case VirtualKey.K:
-                KeyboardTriageHelper.MoveListSelection(StudentsListView, _students.Count, -1);
+                if (InspectorSplitView.IsPaneOpen)
+                {
+                    await StepInspectorAsync(-1);
+                }
+                else
+                {
+                    KeyboardTriageHelper.MoveListSelection(StudentsListView, _students.Count, -1);
+                }
                 e.Handled = true;
                 break;
             case VirtualKey.Enter:
-                if (StudentsListView.SelectedIndex >= 0 && StudentsListView.SelectedIndex < _students.Count)
+                if (!InspectorSplitView.IsPaneOpen && StudentsListView.SelectedIndex >= 0 && StudentsListView.SelectedIndex < _students.Count)
                 {
                     e.Handled = true;
                     await OpenStudentDrawerAsync(_students[StudentsListView.SelectedIndex]);
@@ -92,7 +150,8 @@ public sealed partial class StudentsPage : Page
     private void StudentsPage_ActualThemeChanged(FrameworkElement sender, object args)
     {
         BuildTriageRail();
-        RenderStudentTable();
+        RenderSavedViews();
+        RenderStudents();
         if (_selectedDetail is not null)
         {
             RenderDetailInspector(_selectedDetail);
@@ -101,17 +160,16 @@ public sealed partial class StudentsPage : Page
 
     private void InspectorSplitView_PaneOpened(SplitView sender, object args)
     {
-        // Force SelectorBar's internal ItemsView to realize all 4 tabs now that the pane has full width.
         InspectorSelectorBar.Items.Clear();
         InspectorSelectorBar.Items.Add(TabItemOverview);
-        InspectorSelectorBar.Items.Add(TabItemProfile);
-        InspectorSelectorBar.Items.Add(TabItemAcademics);
-        InspectorSelectorBar.Items.Add(TabItemRecords);
+        InspectorSelectorBar.Items.Add(TabItemDocuments);
+        InspectorSelectorBar.Items.Add(TabItemHolds);
+        InspectorSelectorBar.Items.Add(TabItemPortal);
         InspectorSelectorBar.SelectedItem = _activeInspectorTab switch
         {
-            "profile" => TabItemProfile,
-            "academics" => TabItemAcademics,
-            "records" => TabItemRecords,
+            "documents" => TabItemDocuments,
+            "holds" => TabItemHolds,
+            "portal" => TabItemPortal,
             _ => TabItemOverview,
         };
     }
@@ -138,8 +196,17 @@ public sealed partial class StudentsPage : Page
         _session.ContextChanged += Session_ContextChanged;
         SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
 
+        if (StudentPageFeedback.PendingResult is not null)
+        {
+            ShowPageActionResult(StudentPageFeedback.PendingResult);
+            StudentPageFeedback.PendingResult = null;
+        }
+
+        _savedViews = _studentService.LoadSavedViews();
+        RenderSavedViews();
         BuildTriageRail();
         ApplyActiveInspectorTab();
+
         await LoadOptionsAsync();
         await LoadStudentsAsync();
     }
@@ -156,10 +223,15 @@ public sealed partial class StudentsPage : Page
         {
             SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
             InspectorSplitView.IsPaneOpen = false;
+            _currentPage = 1;
             await LoadOptionsAsync();
             await LoadStudentsAsync();
         });
     }
+
+    // ========================================================================
+    // Options & Filters Setup
+    // ========================================================================
 
     private async Task LoadOptionsAsync()
     {
@@ -170,47 +242,124 @@ public sealed partial class StudentsPage : Page
         }
 
         _options = res.Data;
-        _suppressProgramChange = true;
-        ProgramFilterComboBox.Items.Clear();
-        ProgramFilterComboBox.Items.Add(new ComboBoxItem { Content = "All Programs", Tag = "all" });
-        foreach (var course in _options.Courses ?? [])
+        _suppressFilters = true;
+
+        PopulateCombo(ProgramFilterComboBox, "All Programs", (_options.Courses ?? []).Select(c => (c.Id, c.Code)));
+        PopulateCombo(StatusFilterComboBox, "All Statuses", (_options.Statuses ?? []).Select(s => (s.Value, s.Label)));
+        PopulateCombo(TypeFilterComboBox, "All Categories", (_options.StudentTypes ?? []).Select(t => (t.Value, t.Label)));
+        PopulateCombo(YearFilterComboBox, "All Levels", (_options.YearLevels ?? []).Select(y => (y.Value, y.Label)));
+        PopulateCombo(TermEnrollFilterComboBox, "Any Term Status", new (string, string)[] { ("enrolled", "Enrolled This Term"), ("not_enrolled", "Not Enrolled This Term") });
+        PopulateCombo(ClearanceFilterComboBox, "Any Clearance", new (string, string)[] { ("cleared", "Cleared"), ("not_cleared", "Pending / Holds") });
+        PopulateCombo(ScholarshipFilterComboBox, "All Scholarships", (_options.ScholarshipTypes ?? []).Select(s => (s.Value, s.Label)));
+        PopulateCombo(IndigenousFilterComboBox, "All", new (string, string)[] { ("yes", "Yes — Indigenous Person"), ("no", "No") });
+
+        if (SortComboBox.SelectedIndex < 0) SortComboBox.SelectedIndex = 0;
+
+        // Populate Bulk Status Flyout
+        BulkStatusMenuFlyout.Items.Clear();
+        foreach (var st in _options.Statuses ?? [])
         {
-            ProgramFilterComboBox.Items.Add(new ComboBoxItem { Content = course.Code, Tag = course.Id });
+            var captured = st.Value;
+            var item = new MenuFlyoutItem { Text = st.Label };
+            item.Click += async (_, _) => await ExecuteBulkAsync("update_status", status: captured);
+            BulkStatusMenuFlyout.Items.Add(item);
         }
-        ProgramFilterComboBox.SelectedIndex = 0;
-        _selectedCourseId = "all";
-        _suppressProgramChange = false;
+
+        // Populate Bulk Promote Flyout
+        BulkPromoteMenuFlyout.Items.Clear();
+        var advItem = new MenuFlyoutItem { Text = "Advance to Next Level (+1)" };
+        advItem.Click += async (_, _) => await ExecuteBulkAsync("promote");
+        BulkPromoteMenuFlyout.Items.Add(advItem);
+        BulkPromoteMenuFlyout.Items.Add(new MenuFlyoutSeparator());
+        foreach (var yr in _options.YearLevels ?? [])
+        {
+            if (int.TryParse(yr.Value, out var yrInt))
+            {
+                var capturedYr = yrInt;
+                var item = new MenuFlyoutItem { Text = $"Set to {yr.Label}" };
+                item.Click += async (_, _) => await ExecuteBulkAsync("promote", targetYearLevel: capturedYr);
+                BulkPromoteMenuFlyout.Items.Add(item);
+            }
+        }
+
+        // Populate Drawer Inline Quick Edit Combos
+        _suppressDrawerQuickEdit = true;
+        DrawerQuickStatusCombo.Items.Clear();
+        foreach (var st in _options.Statuses ?? [])
+        {
+            DrawerQuickStatusCombo.Items.Add(new ComboBoxItem { Content = st.Label, Tag = st.Value });
+        }
+        DrawerQuickYearCombo.Items.Clear();
+        foreach (var yr in _options.YearLevels ?? [])
+        {
+            DrawerQuickYearCombo.Items.Add(new ComboBoxItem { Content = yr.Label, Tag = yr.Value });
+        }
+        _suppressDrawerQuickEdit = false;
+
+        _suppressFilters = false;
     }
+
+    private static void PopulateCombo(ComboBox combo, string allLabel, IEnumerable<(string Value, string Label)> items)
+    {
+        combo.Items.Clear();
+        combo.Items.Add(new ComboBoxItem { Content = allLabel, Tag = "all" });
+        foreach (var (val, label) in items)
+        {
+            combo.Items.Add(new ComboBoxItem { Content = label, Tag = val });
+        }
+        combo.SelectedIndex = 0;
+    }
+
+    private static void SelectComboByTag(ComboBox combo, string? tag)
+    {
+        var target = string.IsNullOrWhiteSpace(tag) ? "all" : tag;
+        for (var i = 0; i < combo.Items.Count; i++)
+        {
+            if (combo.Items[i] is ComboBoxItem cbi && string.Equals(cbi.Tag?.ToString(), target, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedIndex = i;
+                return;
+            }
+        }
+        if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+    }
+
+    // ========================================================================
+    // Triage Queues Rail & Saved Views
+    // ========================================================================
 
     private void BuildTriageRail()
     {
         _suppressTriageChange = true;
         TriageListView.Items.Clear();
 
-        var totalAll = _allSnapshot.Count;
-        var enrolledCount = _allSnapshot.Count(s => string.Equals(s.Status, "Enrolled", StringComparison.OrdinalIgnoreCase));
-        var notClearedCount = _allSnapshot.Count(s => !s.IsCleared || s.ActiveHoldsCount > 0);
-
-        HeaderStatsText.Text = $"{enrolledCount} Enrolled · {notClearedCount} Not Cleared";
+        if (_stats is not null)
+        {
+            HeaderStatsText.Text = $"{_stats.TotalEnrolled:N0} Enrolled · {_stats.TotalApplicants:N0} Applicants";
+        }
 
         var selectedIdx = 0;
         for (var i = 0; i < _triageQueues.Length; i++)
         {
-            var (key, label, glyph) = _triageQueues[i];
-            if (key == _activeFilter)
+            var (key, label, glyph, toneKey) = _triageQueues[i];
+            if (key == _activeTriage)
             {
                 selectedIdx = i;
             }
 
-            int? count = key switch
+            int? count = _triageCounts is null ? null : key switch
             {
-                "all" => totalAll,
-                "enrolled" => enrolledCount,
-                "not_cleared" => notClearedCount,
+                "all" => _triageCounts.All,
+                "needs_doc_review" => _triageCounts.NeedsDocReview,
+                "missing_docs" => _triageCounts.MissingDocs,
+                "active_holds" => _triageCounts.ActiveHolds,
+                "no_portal" => _triageCounts.NoPortal,
+                "incomplete_profile" => _triageCounts.IncompleteProfile,
+                "trashed" => _triageCounts.Trashed,
                 _ => null,
             };
 
-            var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(2, 4, 2, 4) };
+            var row = new Grid { ColumnSpacing = 7, Padding = new Thickness(0, 4, 0, 4) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -218,16 +367,16 @@ public sealed partial class StudentsPage : Page
             var icon = new FontIcon
             {
                 Glyph = glyph,
-                FontSize = 13,
+                FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center,
-                Foreground = BrushOf(key == "not_cleared" ? "KoWarningBrush" : "TextFillColorSecondaryBrush"),
+                Foreground = BrushOf(key == _activeTriage ? "KoBrandAccentTextBrush" : toneKey),
             };
 
             var text = new TextBlock
             {
                 Text = label,
-                FontSize = 12.5,
-                FontWeight = key == _activeFilter ? FontWeights.SemiBold : FontWeights.Normal,
+                FontSize = 11.5,
+                FontWeight = key == _activeTriage ? FontWeights.SemiBold : FontWeights.Normal,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
@@ -244,13 +393,13 @@ public sealed partial class StudentsPage : Page
                     Padding = new Thickness(6, 1, 6, 1),
                     CornerRadius = new CornerRadius(4),
                     VerticalAlignment = VerticalAlignment.Center,
-                    Background = BrushOf("KoSurfaceSubtleBrush"),
+                    Background = BrushOf(key == _activeTriage ? "KoBrandAccentSoftBrush" : "KoSurfaceSubtleBrush"),
                     Child = new TextBlock
                     {
                         Text = count.Value.ToString("N0"),
-                        FontSize = 11,
+                        FontSize = 10.5,
                         FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-                        Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                        Foreground = BrushOf(key == _activeTriage ? "KoBrandAccentTextBrush" : "TextFillColorSecondaryBrush"),
                     },
                 };
                 Grid.SetColumn(badge, 2);
@@ -262,12 +411,157 @@ public sealed partial class StudentsPage : Page
                 Content = row,
                 Tag = key,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                MinHeight = 36,
+                MinHeight = 34,
             });
         }
 
         TriageListView.SelectedIndex = selectedIdx;
         _suppressTriageChange = false;
+    }
+
+    private void RenderSavedViews()
+    {
+        SavedViewsPanel.Children.Clear();
+        if (_savedViews.Count == 0)
+        {
+            SavedViewsPanel.Children.Add(new TextBlock
+            {
+                Text = "Save any filter combo for 1-click daily access.",
+                Margin = new Thickness(6, 2, 6, 2),
+                FontSize = 11,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                TextWrapping = TextWrapping.Wrap,
+            });
+            return;
+        }
+
+        foreach (var sv in _savedViews)
+        {
+            var captured = sv;
+            var grid = new Grid { ColumnSpacing = 4 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var applyBtn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(6, 5, 6, 5),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    Children =
+                    {
+                        new FontIcon { Glyph = "\uE8A4", FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+                        new TextBlock { Text = captured.Name, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis },
+                    },
+                },
+            };
+            applyBtn.Click += async (_, _) => await ApplySavedViewAsync(captured);
+
+            var delBtn = new Button
+            {
+                Width = 22,
+                Height = 22,
+                Padding = new Thickness(0),
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Content = new FontIcon { Glyph = "\uE711", FontSize = 9.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+            };
+            ToolTipService.SetToolTip(delBtn, $"Delete \"{captured.Name}\"");
+            delBtn.Click += (_, _) =>
+            {
+                _savedViews.RemoveAll(v => v.Id == captured.Id);
+                _studentService.SaveSavedViews(_savedViews);
+                RenderSavedViews();
+            };
+
+            Grid.SetColumn(applyBtn, 0);
+            Grid.SetColumn(delBtn, 1);
+            grid.Children.Add(applyBtn);
+            grid.Children.Add(delBtn);
+            SavedViewsPanel.Children.Add(grid);
+        }
+    }
+
+    private async Task ApplySavedViewAsync(StudentSavedViewDto sv)
+    {
+        _suppressFilters = true;
+        _activeTriage = string.IsNullOrWhiteSpace(sv.Triage) ? "all" : sv.Triage;
+        SearchBox.Text = sv.Search ?? string.Empty;
+        _selectedCourseId = sv.CourseId ?? "all";
+        _selectedStatus = sv.Status ?? "all";
+        _selectedType = sv.StudentType ?? "all";
+        _selectedYear = sv.YearLevel ?? "all";
+        _selectedClearance = sv.Clearance ?? "all";
+        _selectedTermEnroll = sv.CurrentEnrollment ?? "all";
+        _selectedScholarship = sv.ScholarshipType ?? "all";
+
+        SelectComboByTag(ProgramFilterComboBox, _selectedCourseId);
+        SelectComboByTag(StatusFilterComboBox, _selectedStatus);
+        SelectComboByTag(TypeFilterComboBox, _selectedType);
+        SelectComboByTag(YearFilterComboBox, _selectedYear);
+        SelectComboByTag(ClearanceFilterComboBox, _selectedClearance);
+        SelectComboByTag(TermEnrollFilterComboBox, _selectedTermEnroll);
+        SelectComboByTag(ScholarshipFilterComboBox, _selectedScholarship);
+        _suppressFilters = false;
+
+        _currentPage = 1;
+        UpdateBulkBarButtons();
+        UpdateActiveFilterIndicators();
+        BuildTriageRail();
+        await LoadStudentsAsync(isSoftRefresh: true);
+    }
+
+    private async void SaveCurrentViewButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_savedViews.Count >= 6)
+        {
+            ShowPageActionResult(ApiResult<string>.Failure("You can save up to 6 views. Delete one before saving a new view."));
+            return;
+        }
+
+        var nameBox = new TextBox
+        {
+            Header = "Saved View Name",
+            PlaceholderText = "e.g. Missing Docs — 1st Year",
+        };
+        var dlg = new ContentDialog
+        {
+            Title = "Save Current Directory View",
+            Content = nameBox,
+            PrimaryButtonText = "Save View",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(nameBox.Text))
+        {
+            return;
+        }
+
+        var trimmed = nameBox.Text.Trim();
+        _savedViews.RemoveAll(v => string.Equals(v.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        _savedViews.Add(new StudentSavedViewDto(
+            Id: Guid.NewGuid().ToString("N")[..8],
+            Name: trimmed,
+            Triage: _activeTriage,
+            Search: SearchBox.Text.Trim(),
+            Status: _selectedStatus == "all" ? null : _selectedStatus,
+            CourseId: _selectedCourseId == "all" ? null : _selectedCourseId,
+            StudentType: _selectedType == "all" ? null : _selectedType,
+            YearLevel: _selectedYear == "all" ? null : _selectedYear,
+            Clearance: _selectedClearance == "all" ? null : _selectedClearance,
+            CurrentEnrollment: _selectedTermEnroll == "all" ? null : _selectedTermEnroll,
+            ScholarshipType: _selectedScholarship == "all" ? null : _selectedScholarship));
+
+        _studentService.SaveSavedViews(_savedViews);
+        RenderSavedViews();
+        ShowPageActionResult(ApiResult<string>.Success($"Saved view \"{trimmed}\"."));
     }
 
     private async void TriageListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -277,31 +571,21 @@ public sealed partial class StudentsPage : Page
             return;
         }
 
-        if (TriageListView.SelectedItem is ListViewItem item && item.Tag is string key && key != _activeFilter)
+        if (TriageListView.SelectedItem is ListViewItem item && item.Tag is string key && key != _activeTriage)
         {
-            _activeFilter = key;
+            _activeTriage = key;
+            _currentPage = 1;
             UpdateBulkBarButtons();
+            UpdateActiveFilterIndicators();
             InspectorSplitView.IsPaneOpen = false;
+            BuildTriageRail();
             await LoadStudentsAsync();
         }
     }
 
-    private void InspectorSelectorBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
-    {
-        if (sender.SelectedItem?.Tag is string tabKey)
-        {
-            _activeInspectorTab = tabKey;
-            ApplyActiveInspectorTab();
-        }
-    }
-
-    private void ApplyActiveInspectorTab()
-    {
-        TabOverviewPanel.Visibility = _activeInspectorTab == "overview" ? Visibility.Visible : Visibility.Collapsed;
-        TabProfilePanel.Visibility = _activeInspectorTab == "profile" ? Visibility.Visible : Visibility.Collapsed;
-        TabAcademicsPanel.Visibility = _activeInspectorTab == "academics" ? Visibility.Visible : Visibility.Collapsed;
-        TabRecordsPanel.Visibility = _activeInspectorTab == "records" ? Visibility.Visible : Visibility.Collapsed;
-    }
+    // ========================================================================
+    // Data Loading & Rendering (Table View + Card Grid View + Pagination)
+    // ========================================================================
 
     private async Task LoadStudentsAsync(string? refreshDrawerId = null, bool isSoftRefresh = false, CancellationToken ct = default)
     {
@@ -317,16 +601,21 @@ public sealed partial class StudentsPage : Page
             EmptyStatePanel.Visibility = Visibility.Collapsed;
         }
 
-        string? statusParam = _activeFilter == "enrolled" ? "enrolled" : null;
-        string? clearanceParam = _activeFilter == "not_cleared" ? "not_cleared" : null;
-        string? archivedParam = _activeFilter == "archived" ? "only" : null;
-
-        var result = await _studentService.GetStudentsAsync(
+        var result = await _studentService.GetDirectoryWorkspaceAsync(
             query: SearchBox.Text,
-            status: statusParam,
+            triage: _activeTriage,
+            status: _selectedStatus,
             courseId: _selectedCourseId,
-            clearance: clearanceParam,
-            archived: archivedParam,
+            studentType: _selectedType,
+            yearLevel: _selectedYear,
+            clearance: _selectedClearance,
+            currentEnrollment: _selectedTermEnroll,
+            scholarshipType: _selectedScholarship,
+            isIndigenous: _selectedIndigenous,
+            sort: _sortField,
+            direction: _sortDir,
+            page: _currentPage,
+            perPage: _perPage,
             ct: ct);
 
         if (ct.IsCancellationRequested)
@@ -338,19 +627,26 @@ public sealed partial class StudentsPage : Page
         LoadingRing.IsActive = false;
         LoadingRing.Visibility = Visibility.Collapsed;
 
-        _students = result.IsSuccess && result.Data is not null ? result.Data : [];
-
-        if (_activeFilter == "all" && string.IsNullOrWhiteSpace(SearchBox.Text) && _selectedCourseId == "all")
+        if (result.IsSuccess && result.Data is not null)
         {
-            _allSnapshot = _students;
-            BuildTriageRail();
+            _students = result.Data.Data ?? [];
+            _stats = result.Data.Stats ?? _stats;
+            _triageCounts = result.Data.TriageCounts ?? _triageCounts;
+            _totalCount = result.Data.Meta?.Total ?? _students.Count;
+            _lastPage = Math.Max(1, result.Data.Meta?.LastPage ?? 1);
+            _currentPage = Math.Clamp(result.Data.Meta?.CurrentPage ?? _currentPage, 1, _lastPage);
+        }
+        else
+        {
+            _students = [];
+            _totalCount = 0;
+            _lastPage = 1;
         }
 
-        var query = SearchBox.Text.Trim();
-        CountSummaryText.Text = string.IsNullOrWhiteSpace(query)
-            ? $"{_students.Count:N0} {(_students.Count == 1 ? "student" : "students")}"
-            : $"{_students.Count:N0} {(_students.Count == 1 ? "match" : "matches")}";
-        RenderStudentTable();
+        BuildTriageRail();
+        UpdatePaginationFooter();
+        UpdateActiveFilterIndicators();
+        RenderStudents();
         StudentsListView.Opacity = 1.0;
 
         if (!string.IsNullOrWhiteSpace(refreshDrawerId) && InspectorSplitView.IsPaneOpen)
@@ -367,9 +663,47 @@ public sealed partial class StudentsPage : Page
         }
     }
 
-    private void RenderStudentTable()
+    private void UpdatePaginationFooter()
     {
+        var from = _totalCount == 0 ? 0 : (_currentPage - 1) * _perPage + 1;
+        var to = Math.Min(_currentPage * _perPage, _totalCount);
+        CountSummaryText.Text = _totalCount == 0
+            ? "No students"
+            : $"Showing {from:N0}–{to:N0} of {_totalCount:N0} students";
+
+        PageIndicatorText.Text = $"{_currentPage} / {_lastPage}";
+        PrevPageButton.IsEnabled = _currentPage > 1;
+        NextPageButton.IsEnabled = _currentPage < _lastPage;
+    }
+
+    private void UpdateActiveFilterIndicators()
+    {
+        var extraCount = 0;
+        if (_selectedType != "all") extraCount++;
+        if (_selectedYear != "all") extraCount++;
+        if (_selectedTermEnroll != "all") extraCount++;
+        if (_selectedClearance != "all") extraCount++;
+        if (_selectedScholarship != "all") extraCount++;
+        if (_selectedIndigenous != "all") extraCount++;
+
+        MoreFiltersLabel.Text = extraCount > 0 ? $"Filters ({extraCount})" : "Filters";
+        var hasAny = !string.IsNullOrWhiteSpace(SearchBox.Text)
+            || _activeTriage != "all"
+            || _selectedCourseId != "all"
+            || _selectedStatus != "all"
+            || extraCount > 0;
+        ResetFiltersButton.Visibility = hasAny ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RenderStudents()
+    {
+        var isGrid = _viewMode == "grid";
+        TableHeaderBar.Visibility = isGrid ? Visibility.Collapsed : Visibility.Visible;
+        StudentsListView.Visibility = isGrid ? Visibility.Collapsed : Visibility.Visible;
+        StudentsGridScrollViewer.Visibility = isGrid ? Visibility.Visible : Visibility.Collapsed;
+
         StudentsListView.Items.Clear();
+        StudentsGridView.Items.Clear();
 
         if (_students.Count == 0)
         {
@@ -384,150 +718,421 @@ public sealed partial class StudentsPage : Page
 
         foreach (var student in _students)
         {
-            var clearanceAccentKey = student.ActiveHoldsCount > 0 || _activeFilter == "archived"
-                ? "KoDangerBrush"
-                : (!student.IsCleared ? "KoWarningBrush" : "KoSuccessBrush");
-
-            var wrapper = new Border
+            if (isGrid)
             {
-                BorderBrush = BrushOf("KoHairlineBorderBrush"),
-                BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(0, 8, 0, 9),
-                Tag = student,
-            };
-
-            var row = new Grid { ColumnSpacing = 12 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2.3, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.5, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.95, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
-
-            // Col 0: Left 3px Clearance Accent Strip + Avatar + Highlighted Name + Email
-            var identityGrid = new Grid { ColumnSpacing = 10 };
-            identityGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            identityGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            identityGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var accentStrip = new Border
-            {
-                Width = 3,
-                Height = 32,
-                CornerRadius = new CornerRadius(2),
-                VerticalAlignment = VerticalAlignment.Center,
-                Background = BrushOf(clearanceAccentKey),
-            };
-
-            var avatar = new PersonPicture
-            {
-                Width = 32,
-                Height = 32,
-                DisplayName = student.FullName,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-
-            var nameStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
-            nameStack.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(this, student.FullName, query, fontSize: 13, baseWeight: FontWeights.SemiBold));
-            nameStack.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(
-                this,
-                string.IsNullOrWhiteSpace(student.Email) ? student.ProgramTitle : student.Email,
-                query,
-                fontSize: 11.5,
-                baseWeight: FontWeights.Normal,
-                defaultFgKey: "TextFillColorSecondaryBrush"));
-
-            Grid.SetColumn(accentStrip, 0);
-            Grid.SetColumn(avatar, 1);
-            Grid.SetColumn(nameStack, 2);
-            identityGrid.Children.Add(accentStrip);
-            identityGrid.Children.Add(avatar);
-            identityGrid.Children.Add(nameStack);
-            Grid.SetColumn(identityGrid, 0);
-            row.Children.Add(identityGrid);
-
-            // Col 1: Monospace Student ID with Search Match Highlight
-            var idText = EnterpriseVisualHelper.BuildHighlightedText(
-                this, student.StudentId, query, fontSize: 12, baseWeight: FontWeights.Normal, defaultFgKey: "TextFillColorSecondaryBrush", fontFamily: monoFont);
-            idText.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(idText, 1);
-            row.Children.Add(idText);
-
-            // Col 2: Color-Coded Program Badge + Year
-            var progStack = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-            progStack.Children.Add(EnterpriseVisualHelper.CreateProgramBadge(this, student.Program, query));
-            progStack.Children.Add(new TextBlock
-            {
-                Text = student.YearLevel,
-                FontSize = 11,
-                Margin = new Thickness(2, 0, 0, 0),
-                Foreground = BrushOf("TextFillColorSecondaryBrush"),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
-            Grid.SetColumn(progStack, 2);
-            row.Children.Add(progStack);
-
-            // Col 3: Crisp 4px Status Badge
-            var statusLabel = _activeFilter == "archived" ? "Archived" : student.Status;
-            var statusLower = statusLabel.ToLowerInvariant();
-            var (statusBgKey, statusFgKey) = statusLower switch
-            {
-                "enrolled" => ("KoSuccessSoftBrush", "KoSuccessBrush"),
-                "graduated" => ("KoInfoSoftBrush", "KoInfoBrush"),
-                "dropped" or "withdrawn" => ("KoDangerSoftBrush", "KoDangerBrush"),
-                "on leave" or "on_leave" => ("KoWarningSoftBrush", "KoWarningBrush"),
-                _ => ("KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"),
-            };
-            var statusBadge = CreateStatusTag(statusLabel, statusBgKey, statusFgKey, HorizontalAlignment.Left);
-            Grid.SetColumn(statusBadge, 3);
-            row.Children.Add(statusBadge);
-
-            // Col 4: Balance + Mini Settlement Bar
-            var balStack = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-            balStack.Children.Add(new TextBlock
-            {
-                Text = student.Balance > 0 ? student.BalanceFormatted : "Paid",
-                HorizontalAlignment = HorizontalAlignment.Right,
-                FontFamily = monoFont,
-                FontWeight = FontWeights.SemiBold,
-                FontSize = 12,
-                Foreground = BrushOf(student.Balance > 0 ? "TextFillColorPrimaryBrush" : "KoSuccessBrush"),
-            });
-            balStack.Children.Add(EnterpriseVisualHelper.CreateMiniBar(
-                this,
-                student.Balance <= 0 ? 100 : 35,
-                student.Balance <= 0 ? "KoSuccessBrush" : "KoWarningBrush",
-                width: 68));
-            Grid.SetColumn(balStack, 4);
-            row.Children.Add(balStack);
-
-            // Col 5: Clearance / Hold Tag (right-aligned)
-            Border clearanceTag;
-            if (student.ActiveHoldsCount > 0)
-            {
-                clearanceTag = CreateStatusTag(
-                    $"{student.ActiveHoldsCount} hold{(student.ActiveHoldsCount == 1 ? "" : "s")}",
-                    "KoDangerSoftBrush",
-                    "KoDangerBrush",
-                    HorizontalAlignment.Right);
-            }
-            else if (!student.IsCleared)
-            {
-                clearanceTag = CreateStatusTag("Not Cleared", "KoWarningSoftBrush", "KoWarningBrush", HorizontalAlignment.Right);
+                StudentsGridView.Items.Add(BuildStudentGridCard(student, query, monoFont));
             }
             else
             {
-                clearanceTag = CreateStatusTag("Cleared", "KoSuccessSoftBrush", "KoSuccessBrush", HorizontalAlignment.Right);
+                StudentsListView.Items.Add(BuildStudentTableRow(student, query, monoFont));
             }
-            Grid.SetColumn(clearanceTag, 5);
-            row.Children.Add(clearanceTag);
-
-            wrapper.Child = row;
-            StudentsListView.Items.Add(wrapper);
         }
 
         UpdateBulkSelectionState();
     }
+
+    private Border BuildStudentTableRow(StudentDirectoryItemDto student, string query, FontFamily monoFont)
+    {
+        var wrapper = new Border
+        {
+            BorderBrush = BrushOf("KoHairlineBorderBrush"),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(0, 8, 0, 9),
+            Tag = student,
+        };
+
+        var row = new Grid { ColumnSpacing = 6 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(116) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(74) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
+
+        // Col 0: Copyable Monospace Student ID + LRN subline (exact parity with web columns.tsx)
+        var idStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        var idPill = new Button
+        {
+            Height = 23,
+            Padding = new Thickness(5, 0, 5, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = BrushOf("KoSurfaceSubtleBrush"),
+            BorderBrush = BrushOf("KoHairlineBorderBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                Children =
+                {
+                    EnterpriseVisualHelper.BuildHighlightedText(this, student.StudentId, query, fontSize: 11, baseWeight: FontWeights.Medium, defaultFgKey: "TextFillColorPrimaryBrush", fontFamily: monoFont),
+                    new FontIcon { Glyph = "\uE8C8", FontSize = 9, Foreground = BrushOf("TextFillColorTertiaryBrush") },
+                },
+            },
+        };
+        ToolTipService.SetToolTip(idPill, $"Copy {student.StudentId}");
+        idPill.Click += (_, _) => CopyToClipboard(student.StudentId, $"Copied Student ID {student.StudentId}");
+        idStack.Children.Add(idPill);
+        if (!string.IsNullOrWhiteSpace(student.Lrn) && !string.Equals(student.Lrn, student.StudentId, StringComparison.OrdinalIgnoreCase))
+        {
+            idStack.Children.Add(new TextBlock
+            {
+                Text = $"LRN {student.Lrn}",
+                FontSize = 9.5,
+                FontFamily = monoFont,
+                Foreground = BrushOf("TextFillColorTertiaryBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+        }
+        Grid.SetColumn(idStack, 0);
+        row.Children.Add(idStack);
+
+        // Col 1: Avatar + Name Link + Email/Phone + optional IP marker (clean web columns.tsx layout)
+        var identityGrid = new Grid { ColumnSpacing = 8 };
+        identityGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        identityGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var avatar = new PersonPicture { Width = 30, Height = 30, DisplayName = student.FullName, VerticalAlignment = VerticalAlignment.Center };
+        var nameStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        var nameLink = new HyperlinkButton
+        {
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Content = EnterpriseVisualHelper.BuildHighlightedText(this, student.FullName, query, fontSize: 12.5, baseWeight: FontWeights.SemiBold),
+        };
+        nameLink.Click += (_, _) => NavigateToStudentDetail(student.Id);
+        nameStack.Children.Add(nameLink);
+        var contactLine = string.IsNullOrWhiteSpace(student.Email)
+            ? (string.IsNullOrWhiteSpace(student.Phone) ? "No contact info" : student.Phone)
+            : student.Email;
+        if (student.IsIndigenousPerson)
+        {
+            contactLine += " · IP";
+        }
+        nameStack.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(
+            this,
+            contactLine,
+            query,
+            fontSize: 11,
+            baseWeight: FontWeights.Normal,
+            defaultFgKey: "TextFillColorSecondaryBrush"));
+
+        Grid.SetColumn(avatar, 0);
+        Grid.SetColumn(nameStack, 1);
+        identityGrid.Children.Add(avatar);
+        identityGrid.Children.Add(nameStack);
+        Grid.SetColumn(identityGrid, 1);
+        row.Children.Add(identityGrid);
+
+        // Col 2: Program Code + Level Badge + Truncated Program Title
+        var progStack = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+        var progTop = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+        progTop.Children.Add(EnterpriseVisualHelper.CreateProgramBadge(this, student.Program, query));
+        progTop.Children.Add(CreateStatusTag(student.YearLevel, "KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush", HorizontalAlignment.Left));
+        progStack.Children.Add(progTop);
+        if (!string.IsNullOrWhiteSpace(student.ProgramTitle))
+        {
+            progStack.Children.Add(new TextBlock
+            {
+                Text = student.ProgramTitle,
+                FontSize = 10.5,
+                Foreground = BrushOf("TextFillColorTertiaryBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+        }
+        Grid.SetColumn(progStack, 2);
+        row.Children.Add(progStack);
+
+        // Col 3: Status Badge
+        var statusLabel = student.IsTrashed ? "Trashed" : student.Status;
+        var (statusBgKey, statusFgKey) = ResolveStatusTone(statusLabel);
+        var statusBadge = CreateStatusTag(statusLabel, statusBgKey, statusFgKey, HorizontalAlignment.Left);
+        Grid.SetColumn(statusBadge, 3);
+        row.Children.Add(statusBadge);
+
+        // Col 4: Clickable Docs Compliance Badge -> opens Inspector directly to Docs tab!
+        var docsBg = student.DocsRequiredTotal == 0
+            ? "KoSurfaceSubtleBrush"
+            : student.DocsPendingReviewCount > 0
+                ? "KoWarningSoftBrush"
+                : student.DocsCompliantCount >= student.DocsRequiredTotal
+                    ? "KoSuccessSoftBrush"
+                    : "KoDangerSoftBrush";
+        var docsFg = student.DocsRequiredTotal == 0
+            ? "TextFillColorSecondaryBrush"
+            : student.DocsPendingReviewCount > 0
+                ? "KoWarningBrush"
+                : student.DocsCompliantCount >= student.DocsRequiredTotal
+                    ? "KoSuccessBrush"
+                    : "KoDangerBrush";
+        var docsBtn = new Button
+        {
+            Height = 24,
+            Padding = new Thickness(7, 0, 7, 0),
+            Background = BrushOf(docsBg),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(4),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Content = new TextBlock
+            {
+                Text = student.DocsRequiredTotal == 0 ? "—" : student.DocsBadgeText,
+                FontSize = 11,
+                FontFamily = monoFont,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = BrushOf(docsFg),
+            },
+        };
+        ToolTipService.SetToolTip(docsBtn, $"{student.DocsCompliantCount} of {student.DocsRequiredTotal} required documents compliant — click to inspect Docs");
+        docsBtn.Click += async (_, _) => await OpenStudentDrawerAsync(student, tab: "documents");
+        Grid.SetColumn(docsBtn, 4);
+        row.Children.Add(docsBtn);
+
+        // Col 5: Holds & Clearance (compact vertical stack when holds exist so neither badge ever clips)
+        var holdsPanel = new StackPanel { Orientation = Orientation.Vertical, Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+        if (student.ActiveHoldsCount > 0)
+        {
+            holdsPanel.Children.Add(CreateStatusTag(
+                $"{student.ActiveHoldsCount} Hold{(student.ActiveHoldsCount == 1 ? "" : "s")}",
+                "KoDangerSoftBrush",
+                "KoDangerBrush",
+                HorizontalAlignment.Left));
+        }
+        holdsPanel.Children.Add(CreateStatusTag(
+            student.IsCleared ? "Cleared" : "Pending",
+            student.IsCleared ? "KoSuccessSoftBrush" : "KoWarningSoftBrush",
+            student.IsCleared ? "KoSuccessBrush" : "KoWarningBrush",
+            HorizontalAlignment.Left));
+        Grid.SetColumn(holdsPanel, 5);
+        row.Children.Add(holdsPanel);
+
+        // Col 6: Portal Status (clickable Unlinked button -> opens Inspector directly to Portal tab!)
+        UIElement portalEl;
+        if (student.HasPortalAccount)
+        {
+            portalEl = CreateStatusTag("Linked", "KoSuccessSoftBrush", "KoSuccessBrush", HorizontalAlignment.Left);
+        }
+        else
+        {
+            var portalBtn = new Button
+            {
+                Height = 23,
+                Padding = new Thickness(6, 0, 6, 0),
+                Background = BrushOf("KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 4,
+                    Children =
+                    {
+                        new FontIcon { Glyph = "\uE8D7", FontSize = 9.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+                        new TextBlock { Text = "Unlinked", FontSize = 10, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+                    },
+                },
+            };
+            ToolTipService.SetToolTip(portalBtn, "Provision or link student portal account");
+            portalBtn.Click += async (_, _) => await OpenStudentDrawerAsync(student, tab: "portal");
+            portalEl = portalBtn;
+        }
+        Grid.SetColumn((FrameworkElement)portalEl, 6);
+        row.Children.Add(portalEl);
+
+        // Col 7: Quick Inspect (Eye) + Row Overflow Actions Menu
+        var actStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        var eyeBtn = new Button
+        {
+            Width = 24,
+            Height = 26,
+            Padding = new Thickness(0),
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            Content = new FontIcon { Glyph = "\uE7B3", FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+        };
+        ToolTipService.SetToolTip(eyeBtn, "Quick Inspect");
+        eyeBtn.Click += async (_, _) => await OpenStudentDrawerAsync(student, tab: "overview");
+        actStack.Children.Add(eyeBtn);
+        var rowMenuBtn = BuildRowActionsButton(student);
+        rowMenuBtn.Width = 24;
+        actStack.Children.Add(rowMenuBtn);
+        Grid.SetColumn(actStack, 7);
+        row.Children.Add(actStack);
+
+        wrapper.Child = row;
+        return wrapper;
+    }
+
+    private Border BuildStudentGridCard(StudentDirectoryItemDto student, string query, FontFamily monoFont)
+    {
+        var card = new Border
+        {
+            Width = 286,
+            Padding = new Thickness(14, 12, 14, 12),
+            Margin = new Thickness(0, 0, 10, 10),
+            Background = BrushOf("KoSurfaceCardBrush"),
+            BorderBrush = BrushOf("KoHairlineBorderBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Tag = student,
+        };
+
+        var root = new StackPanel { Spacing = 10 };
+
+        // Top row: Avatar + Name + Menu
+        var header = new Grid { ColumnSpacing = 10 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var avatar = new PersonPicture { Width = 36, Height = 36, DisplayName = student.FullName };
+        var titleStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        titleStack.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(this, student.FullName, query, fontSize: 13.5, baseWeight: FontWeights.SemiBold));
+        titleStack.Children.Add(new TextBlock { Text = student.StudentId, FontFamily = monoFont, FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush") });
+        var menuBtn = BuildRowActionsButton(student);
+
+        Grid.SetColumn(avatar, 0);
+        Grid.SetColumn(titleStack, 1);
+        Grid.SetColumn(menuBtn, 2);
+        header.Children.Add(avatar);
+        header.Children.Add(titleStack);
+        header.Children.Add(menuBtn);
+        root.Children.Add(header);
+
+        // Program & Status Badges
+        var badges = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        badges.Children.Add(EnterpriseVisualHelper.CreateProgramBadge(this, student.Program, query));
+        var (sbg, sfg) = ResolveStatusTone(student.IsTrashed ? "Trashed" : student.Status);
+        badges.Children.Add(CreateStatusTag(student.IsTrashed ? "Trashed" : student.Status, sbg, sfg, HorizontalAlignment.Left));
+        badges.Children.Add(CreateStatusTag($"Docs {student.DocsBadgeText}", "KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush", HorizontalAlignment.Left));
+        root.Children.Add(badges);
+
+        // Info rows
+        root.Children.Add(new TextBlock
+        {
+            Text = $"{student.YearLevel} · {(string.IsNullOrWhiteSpace(student.Email) ? "No email" : student.Email)}",
+            FontSize = 11.5,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+
+        // Footer: Balance + Clearance + Open button
+        var footer = new Grid { ColumnSpacing = 8 };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var bal = new TextBlock
+        {
+            Text = student.Balance > 0 ? $"{student.BalanceFormatted} due" : "Settled",
+            FontFamily = monoFont,
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = BrushOf(student.Balance > 0 ? "TextFillColorPrimaryBrush" : "KoSuccessBrush"),
+        };
+        var clearance = BuildClearanceTag(student, HorizontalAlignment.Right);
+
+        Grid.SetColumn(bal, 0);
+        Grid.SetColumn(clearance, 1);
+        footer.Children.Add(bal);
+        footer.Children.Add(clearance);
+        root.Children.Add(footer);
+
+        card.Child = root;
+        return card;
+    }
+
+    private Button BuildRowActionsButton(StudentDirectoryItemDto student)
+    {
+        var captured = student;
+        var flyout = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
+
+        var openProfile = new MenuFlyoutItem { Text = "Open Full Profile", Icon = new FontIcon { Glyph = "\uE8A7" } };
+        openProfile.Click += (_, _) => NavigateToStudentDetail(captured.Id);
+
+        var inspectItem = new MenuFlyoutItem { Text = "Quick Inspect Drawer", Icon = new FontIcon { Glyph = "\uE7B3" } };
+        inspectItem.Click += async (_, _) => await OpenStudentDrawerAsync(captured);
+
+        var editItem = new MenuFlyoutItem { Text = "Edit Student", Icon = new FontIcon { Glyph = "\uE70F" }, IsEnabled = !captured.IsTrashed };
+        editItem.Click += (_, _) => NavigateToStudentForm(captured.Id, isEdit: true);
+
+        var docsItem = new MenuFlyoutItem { Text = "Manage Documents", Icon = new FontIcon { Glyph = "\uE8A5" }, IsEnabled = !captured.IsTrashed };
+        docsItem.Click += (_, _) => NavigateToStudentDocuments(captured.Id);
+
+        var copyIdItem = new MenuFlyoutItem { Text = $"Copy ID ({captured.StudentId})", Icon = new FontIcon { Glyph = "\uE8C8" } };
+        copyIdItem.Click += (_, _) => CopyToClipboard(captured.StudentId, $"Copied Student ID {captured.StudentId}");
+
+        flyout.Items.Add(openProfile);
+        flyout.Items.Add(inspectItem);
+        flyout.Items.Add(editItem);
+        flyout.Items.Add(docsItem);
+        flyout.Items.Add(copyIdItem);
+        flyout.Items.Add(new MenuFlyoutSeparator());
+
+        if (captured.IsTrashed)
+        {
+            var restoreItem = new MenuFlyoutItem { Text = "Restore Student", Icon = new FontIcon { Glyph = "\uE777" } };
+            restoreItem.Click += async (_, _) =>
+            {
+                var res = await _studentService.RestoreStudentAsync(captured.Id);
+                ShowPageActionResult(res);
+                if (res.IsSuccess) await LoadStudentsAsync();
+            };
+            flyout.Items.Add(restoreItem);
+        }
+        else
+        {
+            var trashItem = new MenuFlyoutItem { Text = "Move to Trash", Icon = new FontIcon { Glyph = "\uE74D" } };
+            trashItem.Click += async (_, _) => await ConfirmAndTrashStudentAsync(captured.Id, captured.FullName);
+            flyout.Items.Add(trashItem);
+        }
+
+        var forceDelItem = new MenuFlyoutItem { Text = "Force Delete Permanently...", Icon = new FontIcon { Glyph = "\uE945" } };
+        forceDelItem.Click += async (_, _) => await ConfirmAndForceDeleteStudentAsync(captured.Id, captured.FullName);
+        flyout.Items.Add(forceDelItem);
+
+        var btn = new Button
+        {
+            Width = 28,
+            Height = 28,
+            Padding = new Thickness(0),
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Flyout = flyout,
+            Content = new FontIcon { Glyph = "\uE712", FontSize = 13 },
+        };
+        ToolTipService.SetToolTip(btn, "Student actions");
+        return btn;
+    }
+
+    private Border BuildClearanceTag(StudentDirectoryItemDto student, HorizontalAlignment align)
+    {
+        if (student.ActiveHoldsCount > 0)
+        {
+            return CreateStatusTag($"{student.ActiveHoldsCount} hold{(student.ActiveHoldsCount == 1 ? "" : "s")}", "KoDangerSoftBrush", "KoDangerBrush", align);
+        }
+        if (!student.IsCleared)
+        {
+            return CreateStatusTag("Not Cleared", "KoWarningSoftBrush", "KoWarningBrush", align);
+        }
+        return CreateStatusTag("Cleared", "KoSuccessSoftBrush", "KoSuccessBrush", align);
+    }
+
+    private static (string BgKey, string FgKey) ResolveStatusTone(string statusLabel) => statusLabel.ToLowerInvariant() switch
+    {
+        "enrolled" => ("KoSuccessSoftBrush", "KoSuccessBrush"),
+        "graduated" => ("KoInfoSoftBrush", "KoInfoBrush"),
+        "dropped" or "dropped out" or "withdrawn" or "trashed" => ("KoDangerSoftBrush", "KoDangerBrush"),
+        "on leave" or "on_leave" or "applicant" => ("KoWarningSoftBrush", "KoWarningBrush"),
+        _ => ("KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"),
+    };
 
     private Border CreateStatusTag(string text, string bgResourceKey, string fgResourceKey, HorizontalAlignment align) =>
         new()
@@ -535,16 +1140,48 @@ public sealed partial class StudentsPage : Page
             HorizontalAlignment = align,
             VerticalAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(8, 2, 8, 3),
+            Padding = new Thickness(7, 2, 7, 3),
             Background = BrushOf(bgResourceKey),
             Child = new TextBlock
             {
                 Text = text,
-                FontSize = 11,
+                FontSize = 10.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = BrushOf(fgResourceKey),
             },
         };
+
+    // ========================================================================
+    // Navigation Helpers
+    // ========================================================================
+
+    private void NavigateToStudentDetail(string studentId, string? initialTab = null)
+    {
+        var queueIds = _students.Select(s => s.Id).ToList();
+        Frame?.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs(studentId, queueIds, initialTab));
+    }
+
+    private void NavigateToStudentForm(string? studentId = null, bool isEdit = false)
+    {
+        Frame?.Navigate(typeof(StudentFormPage), new StudentFormNavArgs(studentId, isEdit));
+    }
+
+    private void NavigateToStudentDocuments(string studentId)
+    {
+        Frame?.Navigate(typeof(StudentDocumentsPage), new StudentDocumentsNavArgs(studentId));
+    }
+
+    private void DocumentsHubButton_Click(object sender, RoutedEventArgs e) => Frame?.Navigate(typeof(StudentDocumentsHubPage));
+
+    private void DuplicatesButton_Click(object sender, RoutedEventArgs e) => Frame?.Navigate(typeof(StudentDuplicatesPage));
+
+    private void BatchIntakeButton_Click(object sender, RoutedEventArgs e) => Frame?.Navigate(typeof(StudentBatchIntakePage));
+
+    private void FullIntakeButton_Click(object sender, RoutedEventArgs e) => NavigateToStudentForm(null, isEdit: false);
+
+    // ========================================================================
+    // Inspector Drawer (4 Tabs: Overview + Inline Edit, Docs, Holds, Portal)
+    // ========================================================================
 
     private async void StudentsListView_ItemClick(object sender, ItemClickEventArgs e)
     {
@@ -553,7 +1190,7 @@ public sealed partial class StudentsPage : Page
             return;
         }
 
-        if (e.ClickedItem is FrameworkElement fe && fe.Tag is StudentItemDto summary)
+        if (e.ClickedItem is FrameworkElement fe && fe.Tag is StudentDirectoryItemDto summary)
         {
             await OpenStudentDrawerAsync(summary);
         }
@@ -567,12 +1204,34 @@ public sealed partial class StudentsPage : Page
         }
     }
 
-    private async Task OpenStudentDrawerAsync(StudentItemDto summary)
+    private async Task OpenStudentDrawerAsync(StudentDirectoryItemDto summary, string? tab = null)
     {
         _selectedStudentId = summary.Id;
+        if (!string.IsNullOrWhiteSpace(tab))
+        {
+            _activeInspectorTab = tab;
+            var matchItem = InspectorSelectorBar.Items.OfType<SelectorBarItem>()
+                .FirstOrDefault(i => string.Equals(i.Tag?.ToString(), tab, StringComparison.OrdinalIgnoreCase));
+            if (matchItem is not null)
+            {
+                InspectorSelectorBar.SelectedItem = matchItem;
+            }
+            ApplyActiveInspectorTab();
+        }
         InspectorSplitView.IsPaneOpen = true;
         UpdateDrawerStepperButtons();
         await LoadSelectedStudentDetailAsync(summary);
+    }
+
+    private async Task StepInspectorAsync(int delta)
+    {
+        var idx = _students.FindIndex(s => s.Id == _selectedStudentId);
+        var next = idx + delta;
+        if (next >= 0 && next < _students.Count)
+        {
+            StudentsListView.SelectedIndex = next;
+            await OpenStudentDrawerAsync(_students[next]);
+        }
     }
 
     private void UpdateDrawerStepperButtons()
@@ -582,47 +1241,41 @@ public sealed partial class StudentsPage : Page
         NextStudentButton.IsEnabled = idx >= 0 && idx < _students.Count - 1;
     }
 
-    private async void PrevStudentButton_Click(object sender, RoutedEventArgs e)
+    private async void PrevStudentButton_Click(object sender, RoutedEventArgs e) => await StepInspectorAsync(-1);
+
+    private async void NextStudentButton_Click(object sender, RoutedEventArgs e) => await StepInspectorAsync(+1);
+
+    private void CloseDrawerButton_Click(object sender, RoutedEventArgs e) => InspectorSplitView.IsPaneOpen = false;
+
+    private void InspectorSelectorBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        var idx = _students.FindIndex(s => s.Id == _selectedStudentId);
-        if (idx > 0)
+        if (sender.SelectedItem?.Tag is string tabKey)
         {
-            StudentsListView.SelectedIndex = idx - 1;
-            await OpenStudentDrawerAsync(_students[idx - 1]);
+            _activeInspectorTab = tabKey;
+            ApplyActiveInspectorTab();
         }
     }
 
-    private async void NextStudentButton_Click(object sender, RoutedEventArgs e)
+    private void ApplyActiveInspectorTab()
     {
-        var idx = _students.FindIndex(s => s.Id == _selectedStudentId);
-        if (idx >= 0 && idx < _students.Count - 1)
-        {
-            StudentsListView.SelectedIndex = idx + 1;
-            await OpenStudentDrawerAsync(_students[idx + 1]);
-        }
+        TabOverviewPanel.Visibility = _activeInspectorTab == "overview" ? Visibility.Visible : Visibility.Collapsed;
+        TabDocumentsPanel.Visibility = _activeInspectorTab == "documents" ? Visibility.Visible : Visibility.Collapsed;
+        TabHoldsPanel.Visibility = _activeInspectorTab == "holds" ? Visibility.Visible : Visibility.Collapsed;
+        TabPortalPanel.Visibility = _activeInspectorTab == "portal" ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void CloseDrawerButton_Click(object sender, RoutedEventArgs e)
-    {
-        InspectorSplitView.IsPaneOpen = false;
-    }
-
-    private async Task LoadSelectedStudentDetailAsync(StudentItemDto summary)
+    private async Task LoadSelectedStudentDetailAsync(StudentDirectoryItemDto summary)
     {
         DetailAvatar.DisplayName = summary.FullName;
         DetailNameText.Text = summary.FullName;
-        DetailProgramText.Text = $"{summary.ProgramTitle} · {summary.YearLevel}";
+        DetailProgramText.Text = $"{summary.StudentId} · {summary.Program} · {summary.YearLevel}";
 
-        var isArchived = _activeFilter == "archived";
-        MenuArchiveItem.Visibility = isArchived ? Visibility.Collapsed : Visibility.Visible;
-        MenuRestoreItem.Visibility = isArchived ? Visibility.Visible : Visibility.Collapsed;
-        EditStudentButton.IsEnabled = !isArchived;
-
-        if (isArchived)
-        {
-            RenderSummaryOnlyInspector(summary);
-            return;
-        }
+        var isTrashed = summary.IsTrashed || _activeTriage == "trashed";
+        MenuArchiveItem.Visibility = isTrashed ? Visibility.Collapsed : Visibility.Visible;
+        MenuRestoreItem.Visibility = isTrashed ? Visibility.Visible : Visibility.Collapsed;
+        DrawerFullEditButton.IsEnabled = !isTrashed;
+        DrawerDocStudioButton.IsEnabled = !isTrashed;
+        DrawerEnrollStudentButton.IsEnabled = !isTrashed;
 
         var res = await _studentService.GetStudentDetailAsync(summary.Id);
         if (_selectedStudentId != summary.Id)
@@ -641,22 +1294,25 @@ public sealed partial class StudentsPage : Page
         }
     }
 
-    private void RenderSummaryOnlyInspector(StudentItemDto s)
+    private void RenderSummaryOnlyInspector(StudentDirectoryItemDto s)
     {
         _selectedDetail = null;
         DetailAvatar.DisplayName = s.FullName;
         DetailNameText.Text = s.FullName;
-        DetailProgramText.Text = $"{s.ProgramTitle} · {s.YearLevel}";
+        DetailProgramText.Text = $"{s.StudentId} · {s.Program} · {s.YearLevel}";
+        DrawerPlacementCodeText.Text = Fallback(s.Program);
+        DrawerPlacementTitleText.Text = Fallback(s.ProgramTitle);
+        DrawerEmailText.Text = Fallback(s.Email);
+        DrawerPhoneText.Text = Fallback(s.Phone);
         DetailIdText.Text = s.StudentId;
-        DetailStatusText.Text = _activeFilter == "archived" ? "Archived" : s.Status;
-        DetailScholarshipText.Text = "—";
-        DetailRemarksText.Text = "—";
+        DetailLrnText.Text = Fallback(s.Lrn);
+        DetailScholarshipText.Text = Fallback(s.ScholarshipType);
+        DetailProfilePctText.Text = $"{s.ProfileCompletionPercent}%";
 
         DetailTuitionBar.Value = s.PaidPercent;
         DetailBalanceText.Text = s.Balance > 0 ? $"{s.BalanceFormatted} due" : "Fully Settled";
         DetailPaidText.Text = $"Paid {s.PaidFormatted}";
         DetailTotalTuitionText.Text = $"Total {s.TuitionFormatted}";
-
         ApplyClearanceVisual(s.IsCleared && s.ActiveHoldsCount == 0);
     }
 
@@ -664,60 +1320,72 @@ public sealed partial class StudentsPage : Page
     {
         DetailAvatar.DisplayName = d.FullName;
         DetailNameText.Text = d.FullName;
-        DetailProgramText.Text = $"{d.ProgramTitle} · {d.YearLevel}";
+        DetailProgramText.Text = $"{d.StudentId} · {d.Program} · {d.YearLevel}";
 
         var hasBlockingHolds = (d.ActiveHolds?.Count ?? 0) > 0;
         ApplyClearanceVisual(d.IsCleared && !hasBlockingHolds);
 
+        // Tab labels with live counts
+        var dossier = d.Dossier;
+        TabItemDocuments.Text = dossier is not null && dossier.Summary.RequiredTotal > 0
+            ? $"Docs ({dossier.Summary.CompliantCount}/{dossier.Summary.RequiredTotal})"
+            : "Docs";
+        TabItemHolds.Text = hasBlockingHolds ? $"Holds ({d.ActiveHolds!.Count})" : "Holds";
+
         // Overview Tab
+        DrawerPlacementCodeText.Text = Fallback(d.Program);
+        DrawerPlacementTitleText.Text = Fallback(d.ProgramTitle);
+        DrawerEmailText.Text = Fallback(d.Email);
+        DrawerPhoneText.Text = Fallback(d.Phone);
+
+        _suppressDrawerQuickEdit = true;
+        SelectComboByTag(DrawerQuickStatusCombo, d.StatusKey);
+        SelectComboByTag(DrawerQuickYearCombo, d.AcademicYear.ToString(CultureInfo.InvariantCulture));
+        DrawerQuickSaveButton.IsEnabled = false;
+        _suppressDrawerQuickEdit = false;
+
         DetailTuitionBar.Value = d.OverallTuition > 0 ? d.CollectionPercent : 100;
         DetailBalanceText.Text = d.Balance > 0 ? $"₱{d.Balance:N2} due" : "Fully Settled";
         DetailPaidText.Text = $"Paid ₱{d.TotalPaid:N2}";
         DetailTotalTuitionText.Text = $"Total ₱{d.OverallTuition:N2}";
-
         ClearanceHintText.Text = d.IsCleared
             ? (hasBlockingHolds ? "Cleared, but has active holds" : "Cleared for enrollment and grade release")
             : "Blocked until clearance is granted";
         ToggleClearanceButton.Content = d.IsCleared ? "Mark Not Cleared" : "Mark Cleared";
 
-        if (d.LinkedUser is not null)
-        {
-            PortalAccountStatusText.Text = $"Active · {d.LinkedUser.Email}";
-            ProvisionPortalButton.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            PortalAccountStatusText.Text = "No portal account linked yet";
-            ProvisionPortalButton.Visibility = Visibility.Visible;
-        }
+        // Documents Tab
+        RenderDrawerDocuments(d);
 
+        // Holds Tab
+        RenderHolds(d.Id, d.ActiveHolds ?? []);
+
+        // Portal Tab
         DetailIdText.Text = d.StudentId;
-        DetailStatusText.Text = d.Status;
+        DetailLrnText.Text = Fallback(d.Lrn);
         DetailScholarshipText.Text = string.IsNullOrWhiteSpace(d.ScholarshipType)
             ? "None"
             : (string.IsNullOrWhiteSpace(d.ScholarshipDetails) ? d.ScholarshipType : $"{d.ScholarshipType} ({d.ScholarshipDetails})");
-        DetailRemarksText.Text = string.IsNullOrWhiteSpace(d.Remarks) ? "None" : d.Remarks;
+        DetailProfilePctText.Text = d.ProfileCompletion is not null ? $"{d.ProfileCompletion.Percentage}%" : "—";
 
-        // Profile Tab
-        ProfileEmailText.Text = Fallback(d.Email);
-        ProfilePhoneText.Text = Fallback(d.Phone);
-        ProfileBirthText.Text = Fallback(d.BirthDateLabel);
-        ProfileGenderText.Text = JoinNonEmpty(" · ", d.Gender, d.CivilStatus, d.Nationality);
-        ProfileAddressText.Text = Fallback(d.Address);
-        ProfileEmergencyText.Text = JoinNonEmpty(" · ", d.EmergencyContactName, d.EmergencyContactRelationship, d.EmergencyContactPhone);
-        ProfileFatherText.Text = JoinNonEmpty(" · ", d.FatherName, d.FatherContact);
-        ProfileMotherText.Text = JoinNonEmpty(" · ", d.MotherName, d.MotherContact);
-        ProfileEducationText.Text = JoinNonEmpty(" · ", d.SeniorHighSchool, d.CollegeSchool);
-
-        // Academics Tab
-        AcadTypeText.Text = $"{d.StudentTypeLabel} · {d.YearLevel}";
-        AcadLrnText.Text = Fallback(d.Lrn);
-        RenderEnrolledClasses(d.EnrolledClasses ?? []);
-
-        // Records Tab (Holds, Documents, Payments)
-        RenderHolds(d.Id, d.ActiveHolds ?? []);
-        RenderDocuments(d.Id, d.Documents ?? []);
-        RenderPayments(d.RecentPayments ?? []);
+        if (d.LinkedUser is not null)
+        {
+            PortalBadgeBorder.Background = BrushOf(d.LinkedUser.IsSuspended ? "KoDangerSoftBrush" : "KoSuccessSoftBrush");
+            PortalBadgeText.Foreground = BrushOf(d.LinkedUser.IsSuspended ? "KoDangerBrush" : "KoSuccessBrush");
+            PortalBadgeText.Text = d.LinkedUser.IsSuspended ? "Suspended" : "Linked";
+            PortalAccountStatusText.Text = $"UID #{d.LinkedUser.Id} · {d.LinkedUser.Email}";
+            ProvisionPortalButton.Content = "Resync & Send Reset Link";
+        }
+        else
+        {
+            PortalBadgeBorder.Background = BrushOf("KoSurfaceSubtleBrush");
+            PortalBadgeText.Foreground = BrushOf("TextFillColorSecondaryBrush");
+            PortalBadgeText.Text = "Not Provisioned";
+            PortalAccountStatusText.Text = string.IsNullOrWhiteSpace(d.Email)
+                ? "Add an email address to this student before provisioning a portal account."
+                : $"Ready to provision login for {d.Email}.";
+            ProvisionPortalButton.Content = "Provision Portal Account";
+            ProvisionPortalButton.IsEnabled = !string.IsNullOrWhiteSpace(d.Email);
+        }
     }
 
     private void ApplyClearanceVisual(bool isCleared)
@@ -727,41 +1395,126 @@ public sealed partial class StudentsPage : Page
         DetailClearanceText.Text = isCleared ? "Cleared" : "Not Cleared";
     }
 
-    private void RenderEnrolledClasses(List<StudentEnrolledClassDto> classes)
+    private void RenderDrawerDocuments(StudentDetailDto d)
     {
-        EnrolledClassesListPanel.Children.Clear();
-        if (classes.Count == 0)
+        DocumentsListPanel.Children.Clear();
+        if (d.IsTrashed)
         {
-            EnrolledClassesListPanel.Children.Add(CreateMutedLabel("No enrolled classes for this term."));
+            DrawerDocsReadinessText.Text = "Record is in Trash";
+            DrawerDocsProgressBar.Value = 0;
+            DocumentsListPanel.Children.Add(CreateMutedLabel("Restore this student first to manage their documents."));
             return;
         }
 
-        foreach (var cls in classes)
+        var dossier = d.Dossier;
+        if (dossier is null || dossier.Slots.Count == 0)
         {
+            DrawerDocsReadinessText.Text = "Checklist Readiness";
+            DrawerDocsProgressBar.Value = 0;
+            DocumentsListPanel.Children.Add(CreateMutedLabel("No document slots configured."));
+            return;
+        }
+
+        DrawerDocsReadinessText.Text = $"Checklist Readiness ({dossier.Summary.CompliantCount}/{dossier.Summary.RequiredTotal} · {dossier.Summary.CompliancePercent}%)";
+        DrawerDocsProgressBar.Value = dossier.Summary.CompliancePercent;
+
+        foreach (var slot in dossier.Slots)
+        {
+            var capturedSlot = slot;
+            var (bgKey, fgKey) = slot.Status switch
+            {
+                "verified" => ("KoSuccessSoftBrush", "KoSuccessBrush"),
+                "physical_on_file" => ("KoInfoSoftBrush", "KoInfoBrush"),
+                "waived" => ("KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"),
+                "pending_review" => ("KoWarningSoftBrush", "KoWarningBrush"),
+                "rejected" => ("KoDangerSoftBrush", "KoDangerBrush"),
+                _ => ("KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"),
+            };
+
             var card = new Border
             {
-                Padding = new Thickness(12, 10, 12, 10),
-                Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-                BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                Padding = new Thickness(12, 9, 12, 9),
+                Background = BrushOf("KoSurfaceCardBrush"),
+                BorderBrush = BrushOf("KoHairlineBorderBrush"),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
             };
-            var stack = new StackPanel { Spacing = 2 };
-            stack.Children.Add(new TextBlock
+
+            var stack = new StackPanel { Spacing = 7 };
+            var top = new Grid { ColumnSpacing = 8 };
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var left = new StackPanel { Spacing = 2 };
+            left.Children.Add(new TextBlock { Text = slot.Label, FontWeight = FontWeights.SemiBold, FontSize = 12.5 });
+            left.Children.Add(new TextBlock
             {
-                Text = $"{cls.SubjectCode} · {cls.SubjectTitle}",
-                FontWeight = FontWeights.SemiBold,
-                FontSize = 13,
+                Text = slot.HasFile ? (slot.FileName ?? "Uploaded file") : (slot.Required ? "Required document" : "Optional"),
+                FontSize = 11,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
             });
-            stack.Children.Add(new TextBlock
+
+            var badge = CreateStatusTag(StudentManagementService.FormatDocStatus(slot.Status), bgKey, fgKey, HorizontalAlignment.Right);
+            Grid.SetColumn(left, 0);
+            Grid.SetColumn(badge, 1);
+            top.Children.Add(left);
+            top.Children.Add(badge);
+            stack.Children.Add(top);
+
+            if (!string.IsNullOrWhiteSpace(slot.RejectionReason))
             {
-                Text = JoinNonEmpty(" · ", cls.Section, cls.FacultyName, cls.Schedule),
-                FontSize = 11.5,
-                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-                TextWrapping = TextWrapping.Wrap,
-            });
+                stack.Children.Add(new TextBlock
+                {
+                    Text = $"Returned: {slot.RejectionReason}",
+                    FontSize = 11,
+                    Foreground = BrushOf("KoDangerBrush"),
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+            if (slot.HasFile)
+            {
+                var prevBtn = new Button { Content = "Preview", Padding = new Thickness(8, 3, 8, 3), FontSize = 11 };
+                prevBtn.Click += async (_, _) => await PreviewStudentDocAsync(d, capturedSlot);
+                actions.Children.Add(prevBtn);
+            }
+            if (slot.HasFile && slot.Status != "verified")
+            {
+                var verBtn = new Button { Content = "Verify", Padding = new Thickness(8, 3, 8, 3), FontSize = 11 };
+                verBtn.Click += async (_, _) =>
+                {
+                    var res = await _studentService.ReviewDocumentSlotAsync(d.Id, capturedSlot.Key, "verify");
+                    ShowActionResult(res.IsSuccess ? ApiResult<string>.Success($"Verified {capturedSlot.Label}.") : ApiResult<string>.Failure(res.ErrorMessage ?? "Failed."));
+                    if (res.IsSuccess) await LoadStudentsAsync(d.Id);
+                };
+                actions.Children.Add(verBtn);
+            }
+            if (slot.HasFile && slot.Status != "rejected")
+            {
+                var rejBtn = new Button { Content = "Reject", Padding = new Thickness(8, 3, 8, 3), FontSize = 11 };
+                rejBtn.Click += async (_, _) => await ShowRejectDocumentDialogAsync(d.Id, capturedSlot);
+                actions.Children.Add(rejBtn);
+            }
+            if (!slot.HasFile && slot.Status != "physical_on_file")
+            {
+                var physBtn = new Button { Content = "Physical", Padding = new Thickness(8, 3, 8, 3), FontSize = 11 };
+                physBtn.Click += async (_, _) =>
+                {
+                    var res = await _studentService.ReviewDocumentSlotAsync(d.Id, capturedSlot.Key, "physical");
+                    ShowActionResult(res.IsSuccess ? ApiResult<string>.Success($"Marked {capturedSlot.Label} as physical copy on file.") : ApiResult<string>.Failure(res.ErrorMessage ?? "Failed."));
+                    if (res.IsSuccess) await LoadStudentsAsync(d.Id);
+                };
+                actions.Children.Add(physBtn);
+            }
+            var upBtn = new Button { Content = slot.HasFile ? "Replace" : "Upload", Padding = new Thickness(8, 3, 8, 3), FontSize = 11 };
+            upBtn.Click += async (_, _) => await PickAndUploadFixedDocAsync(d.Id, capturedSlot.Key);
+            actions.Children.Add(upBtn);
+
+            stack.Children.Add(actions);
             card.Child = stack;
-            EnrolledClassesListPanel.Children.Add(card);
+            DocumentsListPanel.Children.Add(card);
         }
     }
 
@@ -770,7 +1523,7 @@ public sealed partial class StudentsPage : Page
         HoldsListPanel.Children.Clear();
         if (holds.Count == 0)
         {
-            HoldsListPanel.Children.Add(CreateMutedLabel("No active holds."));
+            HoldsListPanel.Children.Add(CreateMutedLabel("No active holds on this student record."));
             return;
         }
 
@@ -779,20 +1532,20 @@ public sealed partial class StudentsPage : Page
             var card = new Border
             {
                 Padding = new Thickness(12, 10, 12, 10),
-                Background = (Brush)Application.Current.Resources["KoDangerSoftBrush"],
+                Background = BrushOf("KoDangerSoftBrush"),
                 CornerRadius = new CornerRadius(6),
             };
             var grid = new Grid { ColumnSpacing = 10 };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var left = new StackPanel { Spacing = 2 };
+            var left = new StackPanel { Spacing = 3 };
             left.Children.Add(new TextBlock
             {
                 Text = hold.Title,
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 12.5,
-                Foreground = (Brush)Application.Current.Resources["KoDangerBrush"],
+                Foreground = BrushOf("KoDangerBrush"),
             });
             left.Children.Add(new TextBlock
             {
@@ -800,6 +1553,19 @@ public sealed partial class StudentsPage : Page
                 FontSize = 11.5,
                 TextWrapping = TextWrapping.Wrap,
             });
+            var flags = new List<string>();
+            if (hold.BlocksEnrollment) flags.Add("Blocks Enrollment");
+            if (hold.BlocksAddDrop) flags.Add("Blocks Add/Drop");
+            if (hold.BlocksGradeRelease) flags.Add("Blocks Grades");
+            if (flags.Count > 0)
+            {
+                left.Children.Add(new TextBlock
+                {
+                    Text = string.Join(" · ", flags),
+                    FontSize = 10.5,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                });
+            }
 
             var releaseBtn = new Button
             {
@@ -814,10 +1580,7 @@ public sealed partial class StudentsPage : Page
                 releaseBtn.IsEnabled = false;
                 var res = await _studentService.ReleaseHoldAsync(studentId, holdId, "Released via KoAkademy Desktop");
                 ShowActionResult(res);
-                if (res.IsSuccess)
-                {
-                    await LoadStudentsAsync(studentId);
-                }
+                if (res.IsSuccess) await LoadStudentsAsync(studentId);
             };
 
             Grid.SetColumn(left, 0);
@@ -829,206 +1592,466 @@ public sealed partial class StudentsPage : Page
         }
     }
 
-    private void RenderDocuments(string studentId, List<StudentDocumentItemDto> docs)
+    private void DrawerQuickEdit_Changed(object sender, SelectionChangedEventArgs e)
     {
-        DocumentsListPanel.Children.Clear();
-        if (docs.Count == 0)
+        if (_suppressDrawerQuickEdit || _selectedDetail is null)
         {
-            DocumentsListPanel.Children.Add(CreateMutedLabel("No submitted documents on file."));
             return;
         }
 
-        foreach (var doc in docs)
-        {
-            var card = new Border
-            {
-                Padding = new Thickness(12, 10, 12, 10),
-                Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-                BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-            };
-            var grid = new Grid { ColumnSpacing = 10 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var left = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            left.Children.Add(new TextBlock { Text = doc.Label, FontWeight = FontWeights.SemiBold, FontSize = 12.5 });
-            left.Children.Add(new TextBlock
-            {
-                Text = FormatDocStatus(doc.Status),
-                FontSize = 11.5,
-                Foreground = (Brush)Application.Current.Resources[
-                    doc.Status == "verified" ? "KoSuccessBrush" : (doc.Status == "rejected" ? "KoDangerBrush" : "KoWarningBrush")],
-            });
-
-            Grid.SetColumn(left, 0);
-            grid.Children.Add(left);
-
-            if (doc.Status != "verified")
-            {
-                var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-                var verifyBtn = new Button { Content = "Verify", Padding = new Thickness(10, 4, 10, 4), FontSize = 11.5 };
-                var returnBtn = new Button { Content = "Return", Padding = new Thickness(10, 4, 10, 4), FontSize = 11.5 };
-                var docId = doc.Id;
-
-                verifyBtn.Click += async (_, _) =>
-                {
-                    var res = await _studentService.DecideDocumentAsync(studentId, docId, "verified");
-                    ShowActionResult(res);
-                    if (res.IsSuccess)
-                    {
-                        await LoadStudentsAsync(studentId);
-                    }
-                };
-                returnBtn.Click += async (_, _) =>
-                {
-                    var res = await _studentService.DecideDocumentAsync(studentId, docId, "rejected", "Please upload a clearer copy.");
-                    ShowActionResult(res);
-                    if (res.IsSuccess)
-                    {
-                        await LoadStudentsAsync(studentId);
-                    }
-                };
-
-                actions.Children.Add(verifyBtn);
-                actions.Children.Add(returnBtn);
-                Grid.SetColumn(actions, 1);
-                grid.Children.Add(actions);
-            }
-
-            card.Child = grid;
-            DocumentsListPanel.Children.Add(card);
-        }
+        var nextStatus = DrawerQuickStatusCombo.SelectedItem is ComboBoxItem si ? si.Tag?.ToString() : _selectedDetail.StatusKey;
+        var nextYrStr = DrawerQuickYearCombo.SelectedItem is ComboBoxItem yi ? yi.Tag?.ToString() : _selectedDetail.AcademicYear.ToString(CultureInfo.InvariantCulture);
+        DrawerQuickSaveButton.IsEnabled = !string.Equals(nextStatus, _selectedDetail.StatusKey, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(nextYrStr, _selectedDetail.AcademicYear.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
     }
 
-    private void RenderPayments(List<StudentRecentPaymentDto> payments)
+    private async void DrawerQuickSaveButton_Click(object sender, RoutedEventArgs e)
     {
-        PaymentsListPanel.Children.Clear();
-        if (payments.Count == 0)
+        if (_selectedDetail is null)
         {
-            PaymentsListPanel.Children.Add(CreateMutedLabel("No payments recorded yet."));
             return;
         }
 
-        foreach (var pay in payments)
+        var nextStatus = DrawerQuickStatusCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? _selectedDetail.StatusKey) : _selectedDetail.StatusKey;
+        var nextYear = DrawerQuickYearCombo.SelectedItem is ComboBoxItem yi && int.TryParse(yi.Tag?.ToString(), out var y) ? y : _selectedDetail.AcademicYear;
+
+        DrawerQuickSaveButton.IsEnabled = false;
+        var res = await _studentService.QuickUpdateStudentAsync(_selectedDetail.Id, nextStatus, nextYear);
+        ShowActionResult(res);
+        if (res.IsSuccess)
         {
-            var row = new Grid { Padding = new Thickness(4, 6, 4, 6) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var left = new StackPanel { Spacing = 1 };
-            left.Children.Add(new TextBlock { Text = pay.ReceiptNumber, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, FontWeight = FontWeights.SemiBold });
-            left.Children.Add(new TextBlock { Text = $"{pay.PaymentMethod} · {pay.PaidAt}", FontSize = 11.5, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
-
-            var amt = new TextBlock
-            {
-                Text = pay.AmountFormatted,
-                VerticalAlignment = VerticalAlignment.Center,
-                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-                FontWeight = FontWeights.SemiBold,
-                FontSize = 12.5,
-            };
-
-            Grid.SetColumn(left, 0);
-            Grid.SetColumn(amt, 1);
-            row.Children.Add(left);
-            row.Children.Add(amt);
-            PaymentsListPanel.Children.Add(row);
+            await LoadStudentsAsync(_selectedDetail.Id);
         }
     }
 
-    // --- Dialogs & Actions ---
+    private void DrawerOpenFullProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_selectedStudentId))
+        {
+            InspectorSplitView.IsPaneOpen = false;
+            NavigateToStudentDetail(_selectedStudentId);
+        }
+    }
 
-    private async void NewStudentButton_Click(object sender, RoutedEventArgs e)
+    private void DrawerOpenFullEdit_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_selectedStudentId))
+        {
+            InspectorSplitView.IsPaneOpen = false;
+            NavigateToStudentForm(_selectedStudentId, isEdit: true);
+        }
+    }
+
+    private void DrawerOpenDocumentsStudio_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_selectedStudentId))
+        {
+            InspectorSplitView.IsPaneOpen = false;
+            NavigateToStudentDocuments(_selectedStudentId);
+        }
+    }
+
+    private void DrawerEnrollStudent_Click(object sender, RoutedEventArgs e)
+    {
+        InspectorSplitView.IsPaneOpen = false;
+        Frame?.Navigate(typeof(EnrollmentCreatePage));
+    }
+
+    // ========================================================================
+    // Walk-In Quick Add Dialog (Parity with school-adaptive-quick-create-drawer)
+    // ========================================================================
+
+    private async void QuickAddButton_Click(object sender, RoutedEventArgs e)
     {
         var opts = _options ?? (await _studentService.GetOptionsAsync()).Data;
+        var primaryStyle = (Style)Application.Current.Resources["KoPrimaryButtonStyle"];
+        var cardStyle = (Style)Application.Current.Resources["KoSettingsCardStyle"];
 
-        var firstBox = new TextBox { Header = "First Name *", PlaceholderText = "e.g. Maria" };
-        var middleBox = new TextBox { Header = "Middle Name", PlaceholderText = "Optional" };
-        var lastBox = new TextBox { Header = "Last Name *", PlaceholderText = "e.g. Clara" };
-        var idBox = new TextBox
+        // 1. Segmented Student Type Pills
+        var types = opts?.StudentTypes ?? [new("college", "College"), new("shs", "SHS"), new("jhs", "JHS")];
+        var selectedType = types.FirstOrDefault()?.Value ?? "college";
+        var typePillsPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var typeButtons = new List<Button>();
+
+        void SyncTypePills()
         {
-            Header = "Student ID (leave blank to auto-generate)",
-            PlaceholderText = opts?.SuggestedStudentId ?? "Auto-generated",
-        };
-        var emailBox = new TextBox { Header = "Email", PlaceholderText = "student@school.edu" };
-        var phoneBox = new TextBox { Header = "Phone", PlaceholderText = "09xx-xxx-xxxx" };
+            foreach (var b in typeButtons)
+            {
+                var active = string.Equals(b.Tag?.ToString(), selectedType, StringComparison.OrdinalIgnoreCase);
+                if (active)
+                {
+                    b.ClearValue(Button.BackgroundProperty);
+                    b.Style = primaryStyle;
+                }
+                else
+                {
+                    b.Style = null;
+                    b.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                }
+            }
+        }
 
-        var courseCombo = new ComboBox { Header = "Program / Course", HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var t in types.Take(4))
+        {
+            var shortLbl = t.Value.ToLowerInvariant() switch
+            {
+                "college" => "College",
+                "shs" or "senior_high" => "SHS",
+                "jhs" or "junior_high" => "JHS",
+                "elem" or "elementary" => "Elem",
+                "tesda" or "tvet" or "tesda_qualification" => "TESDA",
+                _ => t.Label.Length > 10 ? t.Label[..10] : t.Label,
+            };
+            var captured = t.Value;
+            var btn = new Button
+            {
+                Height = 26,
+                Padding = new Thickness(9, 0, 9, 0),
+                BorderThickness = new Thickness(0),
+                Tag = captured,
+                Content = new TextBlock { Text = shortLbl, FontSize = 11.5 },
+            };
+            btn.Click += (_, _) => { selectedType = captured; SyncTypePills(); };
+            typeButtons.Add(btn);
+            typePillsPanel.Children.Add(btn);
+        }
+        SyncTypePills();
+
+        var typePillHost = new Border
+        {
+            Padding = new Thickness(2),
+            CornerRadius = new CornerRadius(6),
+            Background = BrushOf("KoSurfaceSubtleBrush"),
+            BorderBrush = BrushOf("KoHairlineBorderBrush"),
+            BorderThickness = new Thickness(1),
+            Child = typePillsPanel,
+        };
+
+        // 2. Legal Name (Required)
+        var firstBox = new TextBox { Header = "First Name *", PlaceholderText = "e.g. Elena" };
+        var lastBox = new TextBox { Header = "Last Name *", PlaceholderText = "e.g. Marquez" };
+
+        // 3. Date of Birth (Native CalendarDatePicker + Live Age Pill) & Segmented Gender
+        var ageBadgeText = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = BrushOf("KoInfoBrush") };
+        var ageBadge = new Border
+        {
+            Padding = new Thickness(7, 3, 7, 3),
+            CornerRadius = new CornerRadius(4),
+            Background = BrushOf("KoInfoSoftBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            Child = ageBadgeText,
+        };
+        var dobPicker = new CalendarDatePicker
+        {
+            Header = "Date of Birth",
+            PlaceholderText = "Pick a date",
+            DateFormat = "{month.abbreviated} {day.integer}, {year.full}",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        dobPicker.DateChanged += (_, _) =>
+        {
+            if (dobPicker.Date.HasValue)
+            {
+                var dob = DateOnly.FromDateTime(dobPicker.Date.Value.DateTime);
+                var today = DateOnly.FromDateTime(DateTime.Today);
+                var age = today.Year - dob.Year;
+                if (dob > today.AddYears(-age)) age--;
+                ageBadgeText.Text = $"{age} yrs";
+                ageBadge.Visibility = age is >= 3 and <= 100 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else
+            {
+                ageBadge.Visibility = Visibility.Collapsed;
+            }
+        };
+
+        var selectedGender = "Male";
+        var genderPills = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var genderButtons = new List<Button>();
+        void SyncGenderPills()
+        {
+            foreach (var b in genderButtons)
+            {
+                var active = string.Equals(b.Tag?.ToString(), selectedGender, StringComparison.OrdinalIgnoreCase);
+                if (active)
+                {
+                    b.ClearValue(Button.BackgroundProperty);
+                    b.Style = primaryStyle;
+                }
+                else
+                {
+                    b.Style = null;
+                    b.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                }
+            }
+        }
+        foreach (var g in new[] { "Male", "Female", "Other" })
+        {
+            var capturedG = g;
+            var gb = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(10, 0, 10, 0),
+                BorderThickness = new Thickness(0),
+                Tag = capturedG,
+                Content = new TextBlock { Text = capturedG, FontSize = 11.5 },
+            };
+            gb.Click += (_, _) => { selectedGender = capturedG; SyncGenderPills(); };
+            genderButtons.Add(gb);
+            genderPills.Children.Add(gb);
+        }
+        SyncGenderPills();
+        var genderStack = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock { Text = "Gender", FontSize = 13.5 },
+                new Border
+                {
+                    Padding = new Thickness(2),
+                    CornerRadius = new CornerRadius(6),
+                    Background = BrushOf("KoSurfaceSubtleBrush"),
+                    BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                    BorderThickness = new Thickness(1),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Child = genderPills,
+                },
+            },
+        };
+
+        // 4. Program, Level & Status
+        var courseCombo = new ComboBox { Header = "Program / Course *", HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var c in opts?.Courses ?? [])
         {
             courseCombo.Items.Add(new ComboBoxItem { Content = c.DisplayLabel, Tag = c.Id });
         }
-        if (courseCombo.Items.Count > 0)
-        {
-            courseCombo.SelectedIndex = 0;
-        }
+        if (courseCombo.Items.Count > 0) courseCombo.SelectedIndex = 0;
 
-        var yearCombo = new ComboBox { Header = "Year Level", HorizontalAlignment = HorizontalAlignment.Stretch };
-        foreach (var yr in new[] { (1, "1st Year"), (2, "2nd Year"), (3, "3rd Year"), (4, "4th Year"), (11, "Grade 11"), (12, "Grade 12") })
+        var yearCombo = new ComboBox { Header = "Academic Level *", HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var yr in opts?.YearLevels ?? [new("1", "1st Year"), new("2", "2nd Year"), new("3", "3rd Year"), new("4", "4th Year")])
         {
-            yearCombo.Items.Add(new ComboBoxItem { Content = yr.Item2, Tag = yr.Item1 });
+            yearCombo.Items.Add(new ComboBoxItem { Content = yr.Label, Tag = yr.Value });
         }
         yearCombo.SelectedIndex = 0;
 
-        var typeCombo = new ComboBox { Header = "Student Type", HorizontalAlignment = HorizontalAlignment.Stretch };
-        foreach (var t in opts?.StudentTypes ?? [new("college", "College Student")])
+        var statusCombo = new ComboBox { Header = "Initial Status", HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var st in opts?.Statuses ?? [new("enrolled", "Enrolled"), new("applicant", "Applicant")])
         {
-            typeCombo.Items.Add(new ComboBoxItem { Content = t.Label, Tag = t.Value });
+            statusCombo.Items.Add(new ComboBoxItem { Content = st.Label, Tag = st.Value });
         }
-        typeCombo.SelectedIndex = 0;
+        statusCombo.SelectedIndex = 0;
 
-        var genderCombo = new ComboBox { Header = "Gender", HorizontalAlignment = HorizontalAlignment.Stretch };
-        genderCombo.Items.Add("Male");
-        genderCombo.Items.Add("Female");
-        genderCombo.SelectedIndex = 0;
+        // 5. Email + Guided Portal ToggleSwitch
+        var emailBox = new TextBox { Header = "Email Address", PlaceholderText = "Used for Student Portal login & alerts" };
+        var portalSwitch = new ToggleSwitch { IsOn = true, MinWidth = 0, OnContent = "Create", OffContent = "Skip" };
+        var activationSwitch = new ToggleSwitch { IsOn = true, MinWidth = 0, OnContent = "Send", OffContent = "Off" };
 
-        var nameGrid = new Grid { ColumnSpacing = 10 };
-        nameGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        nameGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Grid.SetColumn(firstBox, 0);
-        Grid.SetColumn(lastBox, 1);
-        nameGrid.Children.Add(firstBox);
-        nameGrid.Children.Add(lastBox);
+        var activationRow = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+        activationRow.Children.Add(new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = "Email password setup link right away", FontSize = 11.5, FontWeight = FontWeights.SemiBold },
+                new TextBlock { Text = "Student can activate their account immediately.", FontSize = 10.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+            },
+        });
+        activationSwitch.HorizontalAlignment = HorizontalAlignment.Right;
+        activationRow.Children.Add(activationSwitch);
 
-        var acadGrid = new Grid { ColumnSpacing = 10 };
-        acadGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        acadGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Grid.SetColumn(yearCombo, 0);
-        Grid.SetColumn(typeCombo, 1);
-        acadGrid.Children.Add(yearCombo);
-        acadGrid.Children.Add(typeCombo);
+        portalSwitch.Toggled += (_, _) => activationRow.Visibility = portalSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
 
-        var contactGrid = new Grid { ColumnSpacing = 10 };
-        contactGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        contactGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Grid.SetColumn(phoneBox, 0);
-        Grid.SetColumn(genderCombo, 1);
-        contactGrid.Children.Add(phoneBox);
-        contactGrid.Children.Add(genderCombo);
+        // 6. Auto-ID Toggle + Collapsible Optional Expander (Middle Name, LRN, Phone)
+        var idBox = new TextBox { PlaceholderText = opts?.SuggestedStudentId ?? "Custom Student ID" };
+        var genIdBtn = new Button { Content = "Generate", Height = 32 };
+        genIdBtn.Click += async (_, _) => idBox.Text = await _studentService.GenerateStudentIdAsync(selectedType);
+        var manualIdGrid = new Grid { ColumnSpacing = 8, Visibility = Visibility.Collapsed };
+        manualIdGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        manualIdGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(idBox, 0);
+        Grid.SetColumn(genIdBtn, 1);
+        manualIdGrid.Children.Add(idBox);
+        manualIdGrid.Children.Add(genIdBtn);
 
-        var body = new StackPanel { Width = 440, Spacing = 12 };
-        body.Children.Add(nameGrid);
-        body.Children.Add(middleBox);
-        body.Children.Add(idBox);
+        var autoIdSwitch = new ToggleSwitch { IsOn = true, MinWidth = 0, OnContent = "Auto", OffContent = "Manual" };
+        autoIdSwitch.Toggled += (_, _) => manualIdGrid.Visibility = autoIdSwitch.IsOn ? Visibility.Collapsed : Visibility.Visible;
+
+        var middleBox = new TextBox { Header = "Middle Name", PlaceholderText = "Optional" };
+        var phoneBox = new TextBox { Header = "Mobile Phone", PlaceholderText = "09xx-xxx-xxxx" };
+        var lrnBox = new TextBox { Header = "DepEd LRN (12 digits)", PlaceholderText = "Optional Learner Reference Number", MaxLength = 16 };
+
+        var dupWarningBar = new InfoBar
+        {
+            Title = "Possible duplicate student detected",
+            Severity = InfoBarSeverity.Warning,
+            IsClosable = false,
+            IsOpen = false,
+        };
+        var allowDupSwitch = new ToggleSwitch
+        {
+            Header = "Confirm creating a separate record anyway",
+            IsOn = false,
+            OnContent = "Confirmed",
+            OffContent = "Stop",
+            Visibility = Visibility.Collapsed,
+        };
+
+        Grid TwoCol(FrameworkElement a, FrameworkElement b)
+        {
+            var g = new Grid { ColumnSpacing = 10 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(a, 0);
+            Grid.SetColumn(b, 1);
+            g.Children.Add(a);
+            g.Children.Add(b);
+            return g;
+        }
+
+        Border GuidedRow(string title, string desc, UIElement rightControl, UIElement? below = null)
+        {
+            var stack = new StackPanel { Spacing = 8 };
+            var g = new Grid { ColumnSpacing = 10 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.Children.Add(new StackPanel
+            {
+                Spacing = 1,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock { Text = title, FontSize = 12.5, FontWeight = FontWeights.SemiBold },
+                    new TextBlock { Text = desc, FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush"), TextWrapping = TextWrapping.Wrap },
+                },
+            });
+            if (rightControl is FrameworkElement fe)
+            {
+                fe.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(fe, 1);
+            }
+            g.Children.Add(rightControl);
+            stack.Children.Add(g);
+            if (below is not null) stack.Children.Add(below);
+            return new Border { Padding = new Thickness(12, 10, 12, 10), Style = cardStyle, Child = stack };
+        }
+
+        var dobRow = new Grid { ColumnSpacing = 8 };
+        dobRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        dobRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(dobPicker, 0);
+        Grid.SetColumn(ageBadge, 1);
+        ageBadge.VerticalAlignment = VerticalAlignment.Bottom;
+        ageBadge.Margin = new Thickness(0, 0, 0, 4);
+        dobRow.Children.Add(dobPicker);
+        dobRow.Children.Add(ageBadge);
+
+        var optionalExpander = new Expander
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            IsExpanded = false,
+            Header = new StackPanel
+            {
+                Spacing = 1,
+                Children =
+                {
+                    new TextBlock { Text = "Optional Walk-In Details", FontSize = 12.5, FontWeight = FontWeights.SemiBold },
+                    new TextBlock { Text = "Middle name, mobile phone, and 12-digit DepEd LRN", FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+                },
+            },
+            Content = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    TwoCol(middleBox, phoneBox),
+                    lrnBox,
+                },
+            },
+        };
+
+        var body = new StackPanel { Width = 500, Spacing = 10 };
+        body.Children.Add(dupWarningBar);
+        body.Children.Add(allowDupSwitch);
+        body.Children.Add(GuidedRow("Student Type", "Sets available programs & required documents", typePillHost));
+        body.Children.Add(TwoCol(firstBox, lastBox));
+        body.Children.Add(TwoCol(dobRow, genderStack));
         body.Children.Add(courseCombo);
-        body.Children.Add(acadGrid);
+        body.Children.Add(TwoCol(yearCombo, statusCombo));
         body.Children.Add(emailBox);
-        body.Children.Add(contactGrid);
+        body.Children.Add(GuidedRow(
+            "Assign Student ID Automatically",
+            string.IsNullOrWhiteSpace(opts?.SuggestedStudentId)
+                ? "Auto-generates the next sequential Student ID on save."
+                : $"Next available ID is {opts.SuggestedStudentId}. Switch off for manual ID.",
+            autoIdSwitch,
+            manualIdGrid));
+        body.Children.Add(GuidedRow(
+            "Create Student Portal Account",
+            "Automatically provisions student login if an email address is provided.",
+            portalSwitch,
+            activationRow));
+        body.Children.Add(optionalExpander);
 
         var dialog = new ContentDialog
         {
-            Title = "New Student",
-            Content = new ScrollViewer { Content = body, MaxHeight = 480 },
+            Title = "Quick Walk-In Student",
+            Content = new ScrollViewer
+            {
+                Content = body,
+                MaxHeight = 520,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            },
             PrimaryButtonText = "Create Student",
+            SecondaryButtonText = "Create & Enroll",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot,
         };
 
+        string? GetQuickDobIso() => dobPicker.Date?.DateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        var checkDuplicatesChecked = false;
+        dialog.PrimaryButtonClick += async (_, args) =>
+        {
+            var deferral = args.GetDeferral();
+            try
+            {
+                if (string.IsNullOrWhiteSpace(firstBox.Text) || string.IsNullOrWhiteSpace(lastBox.Text))
+                {
+                    dupWarningBar.Title = "Required fields missing";
+                    dupWarningBar.Message = "Please enter both First Name and Last Name.";
+                    dupWarningBar.Severity = InfoBarSeverity.Error;
+                    dupWarningBar.IsOpen = true;
+                    args.Cancel = true;
+                    return;
+                }
+
+                if (!checkDuplicatesChecked || !allowDupSwitch.IsOn)
+                {
+                    var dups = await _studentService.FindQuickDuplicateCandidatesAsync(firstBox.Text, lastBox.Text, GetQuickDobIso(), emailBox.Text, lrnBox.Text);
+                    if (dups.Count > 0 && !allowDupSwitch.IsOn)
+                    {
+                        checkDuplicatesChecked = true;
+                        dupWarningBar.Severity = InfoBarSeverity.Warning;
+                        dupWarningBar.Title = $"Found {dups.Count} potential duplicate(s)";
+                        dupWarningBar.Message = string.Join(", ", dups.Select(d => $"{d.FullName} ({d.StudentId})"));
+                        dupWarningBar.IsOpen = true;
+                        allowDupSwitch.Visibility = Visibility.Visible;
+                        args.Cancel = true;
+                    }
+                }
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        };
+
         var confirmed = await dialog.ShowAsync();
-        if (confirmed != ContentDialogResult.Primary)
+        if (confirmed != ContentDialogResult.Primary && confirmed != ContentDialogResult.Secondary)
         {
             return;
         }
@@ -1040,183 +2063,201 @@ public sealed partial class StudentsPage : Page
         }
 
         int? courseId = courseCombo.SelectedItem is ComboBoxItem ci && int.TryParse(ci.Tag?.ToString(), out var parsedCourse) ? parsedCourse : null;
-        var yearVal = yearCombo.SelectedItem is ComboBoxItem yi && yi.Tag is int y ? y : 1;
-        var typeVal = typeCombo.SelectedItem is ComboBoxItem ti ? (ti.Tag?.ToString() ?? "college") : "college";
+        var yearVal = yearCombo.SelectedItem is ComboBoxItem yi && int.TryParse(yi.Tag?.ToString(), out var y) ? y : 1;
+        var statusVal = statusCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? "enrolled") : "enrolled";
 
         var req = new CreateStudentRequest(
-            StudentId: string.IsNullOrWhiteSpace(idBox.Text) ? null : idBox.Text.Trim(),
-            Lrn: null,
+            StudentId: autoIdSwitch.IsOn || string.IsNullOrWhiteSpace(idBox.Text) ? null : idBox.Text.Trim(),
+            Lrn: string.IsNullOrWhiteSpace(lrnBox.Text) ? null : lrnBox.Text.Trim(),
             FirstName: firstBox.Text.Trim(),
             MiddleName: string.IsNullOrWhiteSpace(middleBox.Text) ? null : middleBox.Text.Trim(),
             LastName: lastBox.Text.Trim(),
             Suffix: null,
-            StudentType: typeVal,
-            Status: "enrolled",
+            StudentType: selectedType,
+            Status: statusVal,
             CourseId: courseId,
             AcademicYear: yearVal,
             Email: string.IsNullOrWhiteSpace(emailBox.Text) ? null : emailBox.Text.Trim(),
             Phone: string.IsNullOrWhiteSpace(phoneBox.Text) ? null : phoneBox.Text.Trim(),
-            Gender: genderCombo.SelectedItem?.ToString(),
-            BirthDate: null,
+            Gender: selectedGender,
+            BirthDate: GetQuickDobIso(),
             Address: null,
-            Remarks: null);
+            Remarks: null,
+            ProvisionPortalAccount: portalSwitch.IsOn,
+            SendActivationLink: portalSwitch.IsOn && activationSwitch.IsOn);
 
-        var res = await _studentService.CreateStudentAsync(req);
-        ShowPageActionResult(res);
+        var res = await _studentService.CreateStudentWithIdAsync(req);
+        ShowPageActionResult(res.IsSuccess
+            ? ApiResult<string>.Success(res.Data.Message)
+            : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not create student."));
+
         if (res.IsSuccess)
         {
-            await LoadStudentsAsync();
+            if (confirmed == ContentDialogResult.Secondary)
+            {
+                Frame?.Navigate(typeof(EnrollmentCreatePage));
+            }
+            else
+            {
+                await LoadStudentsAsync();
+            }
         }
     }
 
-    private async void EditStudentButton_Click(object sender, RoutedEventArgs e)
+    // ========================================================================
+    // Drawer Action Dialogs
+    // ========================================================================
+
+    private async Task PreviewStudentDocAsync(StudentDetailDto d, StudentDocumentSlotDto slot)
     {
-        if (_selectedDetail is null)
+        var fetched = await _documentService.FetchDocumentAsync(
+            slot.PreviewUrl ?? $"api/v1/admin/students/{d.Id}/documents/fixed/{slot.Key}",
+            slot.FileName ?? $"{slot.Key}_{d.StudentId}.pdf",
+            $"{slot.Label} · {d.FullName}",
+            $"{d.StudentId} · {d.Program} · {StudentManagementService.FormatDocStatus(slot.Status)}",
+            [
+                "## STUDENT REQUIREMENT DOCUMENT",
+                $"Student: {d.FullName} ({d.StudentId})",
+                $"Document Type: {slot.Label}",
+                $"File: {slot.FileName ?? "Uploaded file"}",
+                $"Status: {StudentManagementService.FormatDocStatus(slot.Status)}",
+                $"Uploaded: {slot.UploadedAtLabel ?? "—"}   |   Verified By: {slot.VerifierName ?? "Pending"}",
+            ]);
+
+        var dlg = new DocumentPreviewDialog(fetched) { XamlRoot = XamlRoot };
+        await dlg.ShowAsync();
+    }
+
+    private async Task ShowRejectDocumentDialogAsync(string studentId, StudentDocumentSlotDto slot)
+    {
+        var presetCombo = new ComboBox { Header = "Quick Rejection Reason", HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var preset in StudentManagementService.DocumentRejectionPresets)
         {
-            return;
+            presetCombo.Items.Add(preset);
         }
+        presetCombo.SelectedIndex = 0;
 
-        var d = _selectedDetail;
-        var firstBox = new TextBox { Header = "First Name", Text = d.FirstName };
-        var middleBox = new TextBox { Header = "Middle Name", Text = d.MiddleName };
-        var lastBox = new TextBox { Header = "Last Name", Text = d.LastName };
-        var idBox = new TextBox { Header = "Student ID", Text = d.StudentId };
-        var lrnBox = new TextBox { Header = "LRN", Text = d.Lrn };
-        var yearBox = new NumberBox { Header = "Year Level", Value = Math.Max(1, d.AcademicYear), Minimum = 1, Maximum = 12, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
-        var remarksBox = new TextBox { Header = "Remarks", Text = d.Remarks, AcceptsReturn = true };
-
-        var emailBox = new TextBox { Header = "Email", Text = d.Email };
-        var phoneBox = new TextBox { Header = "Phone", Text = d.Phone };
-        var addressBox = new TextBox { Header = "Address", Text = d.Address };
-        var emergNameBox = new TextBox { Header = "Emergency Contact Name", Text = d.EmergencyContactName };
-        var emergPhoneBox = new TextBox { Header = "Emergency Phone", Text = d.EmergencyContactPhone };
-
-        var fatherBox = new TextBox { Header = "Father's Name", Text = d.FatherName };
-        var motherBox = new TextBox { Header = "Mother's Name", Text = d.MotherName };
-        var guardianBox = new TextBox { Header = "Guardian Name", Text = d.GuardianName };
-        var shsBox = new TextBox { Header = "Senior High School", Text = d.SeniorHighSchool };
-
-        var tabCore = new StackPanel { Spacing = 10, Padding = new Thickness(0, 10, 0, 0) };
-        tabCore.Children.Add(firstBox);
-        tabCore.Children.Add(middleBox);
-        tabCore.Children.Add(lastBox);
-        tabCore.Children.Add(idBox);
-        tabCore.Children.Add(lrnBox);
-        tabCore.Children.Add(yearBox);
-        tabCore.Children.Add(remarksBox);
-
-        var tabContact = new StackPanel { Spacing = 10, Padding = new Thickness(0, 10, 0, 0) };
-        tabContact.Children.Add(emailBox);
-        tabContact.Children.Add(phoneBox);
-        tabContact.Children.Add(addressBox);
-        tabContact.Children.Add(emergNameBox);
-        tabContact.Children.Add(emergPhoneBox);
-
-        var tabFamily = new StackPanel { Spacing = 10, Padding = new Thickness(0, 10, 0, 0) };
-        tabFamily.Children.Add(fatherBox);
-        tabFamily.Children.Add(motherBox);
-        tabFamily.Children.Add(guardianBox);
-        tabFamily.Children.Add(shsBox);
-
-        var pivot = new Pivot { Width = 440, Height = 400 };
-        pivot.Items.Add(new PivotItem { Header = "Core", Content = new ScrollViewer { Content = tabCore } });
-        pivot.Items.Add(new PivotItem { Header = "Contact", Content = new ScrollViewer { Content = tabContact } });
-        pivot.Items.Add(new PivotItem { Header = "Family", Content = new ScrollViewer { Content = tabFamily } });
-
-        var dialog = new ContentDialog
+        var reasonBox = new TextBox
         {
-            Title = $"Edit {d.FullName}",
-            Content = pivot,
-            PrimaryButtonText = "Save Changes",
+            Header = "Rejection Note *",
+            Text = StudentManagementService.DocumentRejectionPresets[0],
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            Height = 76,
+        };
+        presetCombo.SelectionChanged += (_, _) =>
+        {
+            if (presetCombo.SelectedItem is string s) reasonBox.Text = s;
+        };
+
+        var notifyCheck = new CheckBox { Content = "Notify student to upload a replacement", IsChecked = true };
+        var body = new StackPanel { Width = 400, Spacing = 10 };
+        body.Children.Add(presetCombo);
+        body.Children.Add(reasonBox);
+        body.Children.Add(notifyCheck);
+
+        var dlg = new ContentDialog
+        {
+            Title = $"Reject {slot.Label}",
+            Content = body,
+            PrimaryButtonText = "Reject & Return",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot,
         };
 
-        var result = await dialog.ShowAsync();
-        if (result != ContentDialogResult.Primary)
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(reasonBox.Text))
         {
-            return;
+            var res = await _studentService.ReviewDocumentSlotAsync(studentId, slot.Key, "reject", reasonBox.Text.Trim(), notifyCheck.IsChecked == true);
+            ShowActionResult(res.IsSuccess ? ApiResult<string>.Success($"Rejected {slot.Label}.") : ApiResult<string>.Failure(res.ErrorMessage ?? "Failed."));
+            if (res.IsSuccess) await LoadStudentsAsync(studentId);
         }
+    }
 
-        var req = new UpdateStudentRequest(
-            StudentId: idBox.Text.Trim(),
-            Lrn: lrnBox.Text.Trim(),
-            FirstName: firstBox.Text.Trim(),
-            MiddleName: middleBox.Text.Trim(),
-            LastName: lastBox.Text.Trim(),
-            AcademicYear: double.IsNaN(yearBox.Value) ? d.AcademicYear : (int)yearBox.Value,
-            Email: emailBox.Text.Trim(),
-            Phone: phoneBox.Text.Trim(),
-            Address: addressBox.Text.Trim(),
-            EmergencyContactName: emergNameBox.Text.Trim(),
-            EmergencyContactPhone: emergPhoneBox.Text.Trim(),
-            FatherName: fatherBox.Text.Trim(),
-            MotherName: motherBox.Text.Trim(),
-            GuardianName: guardianBox.Text.Trim(),
-            SeniorHighSchool: shsBox.Text.Trim(),
-            Remarks: remarksBox.Text.Trim());
-
-        var res = await _studentService.UpdateStudentAsync(d.Id, req);
-        ShowActionResult(res);
-        if (res.IsSuccess)
+    private async Task PickAndUploadFixedDocAsync(string studentId, string slotKey)
+    {
+        try
         {
-            await LoadStudentsAsync(d.Id);
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                ViewMode = PickerViewMode.List,
+            };
+            picker.FileTypeFilter.Add(".pdf");
+            picker.FileTypeFilter.Add(".png");
+            picker.FileTypeFilter.Add(".jpg");
+            picker.FileTypeFilter.Add(".jpeg");
+            if (App.MainWindowInstance is not null)
+            {
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
+            }
+
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
+
+            var bytes = await File.ReadAllBytesAsync(file.Path);
+            var ct = file.FileType.Equals(".pdf", StringComparison.OrdinalIgnoreCase) ? "application/pdf" : "image/jpeg";
+            var res = await _studentService.UploadFixedDocumentAsync(studentId, slotKey, file.Name, bytes, ct);
+            ShowActionResult(res.IsSuccess ? ApiResult<string>.Success($"Uploaded and verified {file.Name}.") : ApiResult<string>.Failure(res.ErrorMessage ?? "Upload failed."));
+            if (res.IsSuccess) await LoadStudentsAsync(studentId);
+        }
+        catch (Exception ex)
+        {
+            ShowActionResult(ApiResult<string>.Failure($"Upload error: {ex.Message}"));
         }
     }
 
     private async void ToggleClearanceButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedDetail is null)
-        {
-            return;
-        }
-
+        if (_selectedDetail is null) return;
         ToggleClearanceButton.IsEnabled = false;
         var nextCleared = !_selectedDetail.IsCleared;
         var res = await _studentService.ManageClearanceAsync(_selectedDetail.Id, nextCleared, nextCleared ? "Cleared via Desktop" : "Marked unclear via Desktop");
         ToggleClearanceButton.IsEnabled = true;
-
         ShowActionResult(res);
-        if (res.IsSuccess)
-        {
-            await LoadStudentsAsync(_selectedDetail.Id);
-        }
+        if (res.IsSuccess) await LoadStudentsAsync(_selectedDetail.Id);
     }
 
     private async void MenuChangeStatus_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedDetail is null)
-        {
-            return;
-        }
-
-        var statuses = _options?.Statuses ??
-        [
-            new("enrolled", "Enrolled"),
-            new("applicant", "Applicant"),
-            new("on_leave", "On Leave"),
-            new("graduated", "Graduated"),
-            new("withdrawn", "Withdrawn"),
-            new("dropped", "Dropped Out"),
-            new("transferred", "Transferred"),
-        ];
+        if (_selectedDetail is null) return;
+        var statuses = _options?.Statuses ?? [new("enrolled", "Enrolled"), new("applicant", "Applicant"), new("graduated", "Graduated")];
 
         var combo = new ComboBox { Header = "New Status", HorizontalAlignment = HorizontalAlignment.Stretch };
         var selectedIdx = 0;
         for (var i = 0; i < statuses.Count; i++)
         {
             combo.Items.Add(new ComboBoxItem { Content = statuses[i].Label, Tag = statuses[i].Value });
-            if (string.Equals(statuses[i].Value, _selectedDetail.StatusKey, StringComparison.OrdinalIgnoreCase))
-            {
-                selectedIdx = i;
-            }
+            if (string.Equals(statuses[i].Value, _selectedDetail.StatusKey, StringComparison.OrdinalIgnoreCase)) selectedIdx = i;
         }
         combo.SelectedIndex = selectedIdx;
 
+        var gradYearBox = new TextBox { Header = "Graduation Academic Year (optional)", PlaceholderText = "2025 - 2026", Text = _selectedDetail.GraduationSchoolYear ?? string.Empty };
+        var gradSemCombo = new ComboBox { Header = "Graduation Term", HorizontalAlignment = HorizontalAlignment.Stretch };
+        gradSemCombo.Items.Add(new ComboBoxItem { Content = "Unverified / Not recorded", Tag = "" });
+        gradSemCombo.Items.Add(new ComboBoxItem { Content = "1st Semester", Tag = "1" });
+        gradSemCombo.Items.Add(new ComboBoxItem { Content = "2nd Semester", Tag = "2" });
+        gradSemCombo.Items.Add(new ComboBoxItem { Content = "Summer Term", Tag = "3" });
+        gradSemCombo.SelectedIndex = _selectedDetail.GraduationSemester ?? 0;
+
+        var gradPanel = new StackPanel
+        {
+            Spacing = 8,
+            Visibility = _selectedDetail.StatusKey == "graduated" ? Visibility.Visible : Visibility.Collapsed,
+        };
+        gradPanel.Children.Add(gradYearBox);
+        gradPanel.Children.Add(gradSemCombo);
+
+        combo.SelectionChanged += (_, _) =>
+        {
+            var key = combo.SelectedItem is ComboBoxItem cbi ? cbi.Tag?.ToString() : null;
+            gradPanel.Visibility = string.Equals(key, "graduated", StringComparison.OrdinalIgnoreCase) ? Visibility.Visible : Visibility.Collapsed;
+        };
+
         var remarksBox = new TextBox { Header = "Remarks (optional)", Text = _selectedDetail.Remarks };
-        var body = new StackPanel { Width = 340, Spacing = 12 };
+        var body = new StackPanel { Width = 360, Spacing = 12 };
         body.Children.Add(combo);
+        body.Children.Add(gradPanel);
         body.Children.Add(remarksBox);
 
         var dialog = new ContentDialog
@@ -1231,21 +2272,21 @@ public sealed partial class StudentsPage : Page
 
         if (await dialog.ShowAsync() == ContentDialogResult.Primary && combo.SelectedItem is ComboBoxItem item && item.Tag is string statusKey)
         {
-            var res = await _studentService.UpdateStatusAsync(_selectedDetail.Id, statusKey, remarksBox.Text.Trim());
+            int? gradSem = gradSemCombo.SelectedItem is ComboBoxItem gsi && int.TryParse(gsi.Tag?.ToString(), out var gs) ? gs : null;
+            var res = await _studentService.UpdateStatusAsync(
+                _selectedDetail.Id,
+                statusKey,
+                remarksBox.Text.Trim(),
+                string.IsNullOrWhiteSpace(gradYearBox.Text) ? null : gradYearBox.Text.Trim(),
+                gradSem);
             ShowActionResult(res);
-            if (res.IsSuccess)
-            {
-                await LoadStudentsAsync(_selectedDetail.Id);
-            }
+            if (res.IsSuccess) await LoadStudentsAsync(_selectedDetail.Id);
         }
     }
 
     private async void MenuPlaceHold_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedDetail is null)
-        {
-            return;
-        }
+        if (_selectedDetail is null) return;
 
         var titleBox = new TextBox { Header = "Hold Title *", PlaceholderText = "e.g. Unpaid balance or missing credentials" };
         var officeCombo = new ComboBox { Header = "Office", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -1256,17 +2297,23 @@ public sealed partial class StudentsPage : Page
         officeCombo.SelectedIndex = 0;
 
         var severityCombo = new ComboBox { Header = "Severity", HorizontalAlignment = HorizontalAlignment.Stretch };
-        severityCombo.Items.Add(new ComboBoxItem { Content = "Blocking (blocks enrollment & grades)", Tag = "blocking" });
+        severityCombo.Items.Add(new ComboBoxItem { Content = "Blocking (restricts student actions)", Tag = "blocking" });
         severityCombo.Items.Add(new ComboBoxItem { Content = "Warning (advisory only)", Tag = "warning" });
         severityCombo.SelectedIndex = 0;
 
         var reasonBox = new TextBox { Header = "Details / Reason", PlaceholderText = "Optional explanation" };
+        var blockEnrollCheck = new CheckBox { Content = "Block Enrollment", IsChecked = true };
+        var blockAddDropCheck = new CheckBox { Content = "Block Add / Drop", IsChecked = true };
+        var blockGradesCheck = new CheckBox { Content = "Block Grade Release", IsChecked = true };
 
-        var body = new StackPanel { Width = 380, Spacing = 12 };
+        var body = new StackPanel { Width = 390, Spacing = 10 };
         body.Children.Add(titleBox);
         body.Children.Add(officeCombo);
         body.Children.Add(severityCombo);
         body.Children.Add(reasonBox);
+        body.Children.Add(blockEnrollCheck);
+        body.Children.Add(blockAddDropCheck);
+        body.Children.Add(blockGradesCheck);
 
         var dialog = new ContentDialog
         {
@@ -1283,42 +2330,44 @@ public sealed partial class StudentsPage : Page
             var office = officeCombo.SelectedItem is ComboBoxItem oi ? (oi.Tag?.ToString() ?? "registrar") : "registrar";
             var severity = severityCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? "blocking") : "blocking";
 
-            var res = await _studentService.PlaceHoldAsync(_selectedDetail.Id, titleBox.Text.Trim(), office, severity, reasonBox.Text.Trim());
+            var res = await _studentService.PlaceHoldAsync(
+                _selectedDetail.Id,
+                titleBox.Text.Trim(),
+                office,
+                severity,
+                reasonBox.Text.Trim(),
+                blockEnrollCheck.IsChecked == true,
+                blockAddDropCheck.IsChecked == true,
+                blockGradesCheck.IsChecked == true);
             ShowActionResult(res);
-            if (res.IsSuccess)
-            {
-                await LoadStudentsAsync(_selectedDetail.Id);
-            }
+            if (res.IsSuccess) await LoadStudentsAsync(_selectedDetail.Id);
         }
     }
 
     private async void MenuPortalAccount_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedDetail is null)
-        {
-            return;
-        }
-
-        var res = await _studentService.ProvisionPortalAccountAsync(_selectedDetail.Id, _selectedDetail.Email);
+        if (_selectedDetail is null) return;
+        var mode = _selectedDetail.LinkedUser is null ? "create" : "repair";
+        var res = await _studentService.ProvisionPortalAccountAsync(_selectedDetail.Id, _selectedDetail.Email, mode, PortalSendResetCheckBox.IsChecked == true);
         ShowActionResult(res);
-        if (res.IsSuccess)
-        {
-            await LoadStudentsAsync(_selectedDetail.Id);
-        }
+        if (res.IsSuccess) await LoadStudentsAsync(_selectedDetail.Id);
     }
 
     private async void MenuArchive_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedStudentId is null)
+        if (_selectedStudentId is not null)
         {
-            return;
+            await ConfirmAndTrashStudentAsync(_selectedStudentId, DetailNameText.Text);
         }
+    }
 
+    private async Task ConfirmAndTrashStudentAsync(string studentId, string fullName)
+    {
         var dialog = new ContentDialog
         {
-            Title = "Archive Student",
-            Content = $"Archive {DetailNameText.Text}? You can restore archived students at any time from the Archived queue.",
-            PrimaryButtonText = "Archive",
+            Title = "Move Student to Trash?",
+            Content = $"{fullName} will be moved to the Trashed queue and can be restored anytime.",
+            PrimaryButtonText = "Move to Trash",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = XamlRoot,
@@ -1326,12 +2375,15 @@ public sealed partial class StudentsPage : Page
 
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            var res = await _studentService.ArchiveStudentAsync(_selectedStudentId);
+            var res = await _studentService.ArchiveStudentAsync(studentId);
             ShowPageActionResult(res);
             if (res.IsSuccess)
             {
-                _selectedStudentId = null;
-                InspectorSplitView.IsPaneOpen = false;
+                if (_selectedStudentId == studentId)
+                {
+                    _selectedStudentId = null;
+                    InspectorSplitView.IsPaneOpen = false;
+                }
                 await LoadStudentsAsync();
             }
         }
@@ -1339,11 +2391,7 @@ public sealed partial class StudentsPage : Page
 
     private async void MenuRestore_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedStudentId is null)
-        {
-            return;
-        }
-
+        if (_selectedStudentId is null) return;
         var res = await _studentService.RestoreStudentAsync(_selectedStudentId);
         ShowPageActionResult(res);
         if (res.IsSuccess)
@@ -1354,12 +2402,63 @@ public sealed partial class StudentsPage : Page
         }
     }
 
-    // --- Bulk Actions ---
+    private async void MenuForceDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedStudentId is not null)
+        {
+            await ConfirmAndForceDeleteStudentAsync(_selectedStudentId, DetailNameText.Text);
+        }
+    }
+
+    private async Task ConfirmAndForceDeleteStudentAsync(string studentId, string fullName)
+    {
+        var confirmBox = new TextBox { Header = "Type DELETE to confirm permanent deletion", PlaceholderText = "DELETE" };
+        var body = new StackPanel { Width = 380, Spacing = 10 };
+        body.Children.Add(new TextBlock
+        {
+            Text = $"This permanently deletes {fullName} and associated records. This cannot be undone.",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        body.Children.Add(confirmBox);
+
+        var dlg = new ContentDialog
+        {
+            Title = "Permanently Delete Student?",
+            Content = body,
+            PrimaryButtonText = "Delete Permanently",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            IsPrimaryButtonEnabled = false,
+            XamlRoot = XamlRoot,
+        };
+        confirmBox.TextChanged += (_, _) => dlg.IsPrimaryButtonEnabled = confirmBox.Text.Trim() == "DELETE";
+
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        {
+            var res = await _studentService.ForceDeleteStudentAsync(studentId);
+            ShowPageActionResult(res);
+            if (res.IsSuccess)
+            {
+                if (_selectedStudentId == studentId)
+                {
+                    _selectedStudentId = null;
+                    InspectorSplitView.IsPaneOpen = false;
+                }
+                await LoadStudentsAsync();
+            }
+        }
+    }
+
+    // ========================================================================
+    // Full Bulk Action Bar (Parity with data-table.tsx)
+    // ========================================================================
 
     private void SelectModeToggle_Changed(object sender, RoutedEventArgs e)
     {
         _isMultiSelectMode = SelectModeToggle.IsChecked == true;
-        StudentsListView.SelectionMode = _isMultiSelectMode ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Single;
+        var mode = _isMultiSelectMode ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Single;
+        StudentsListView.SelectionMode = mode;
+        StudentsGridView.SelectionMode = mode;
         if (_isMultiSelectMode)
         {
             InspectorSplitView.IsPaneOpen = false;
@@ -1368,28 +2467,42 @@ public sealed partial class StudentsPage : Page
         UpdateBulkSelectionState();
     }
 
-    private void UpdateBulkBarButtons()
+    private void BulkDeselectAll_Click(object sender, RoutedEventArgs e)
     {
-        var isArchived = _activeFilter == "archived";
-        BulkClearButton.Visibility = isArchived ? Visibility.Collapsed : Visibility.Visible;
-        BulkPromoteButton.Visibility = isArchived ? Visibility.Collapsed : Visibility.Visible;
-        BulkArchiveButton.Visibility = isArchived ? Visibility.Collapsed : Visibility.Visible;
-        BulkRestoreButton.Visibility = isArchived ? Visibility.Visible : Visibility.Collapsed;
+        StudentsListView.SelectedItems.Clear();
+        StudentsGridView.SelectedItems.Clear();
+        UpdateBulkSelectionState();
     }
 
-    private void UpdateBulkSelectionState()
+    private void UpdateBulkBarButtons()
     {
-        var count = _isMultiSelectMode ? StudentsListView.SelectedItems.Count : 0;
-        BulkSelectionCountText.Text = $"{count} selected";
-        BulkActionBar.Visibility = _isMultiSelectMode && count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var isTrashed = _activeTriage == "trashed";
+        BulkPublishGradesButton.Visibility = isTrashed ? Visibility.Collapsed : Visibility.Visible;
+        BulkPromoteButton.Visibility = isTrashed ? Visibility.Collapsed : Visibility.Visible;
+        BulkTrashMenuItem.Visibility = isTrashed ? Visibility.Collapsed : Visibility.Visible;
+        BulkRestoreButton.Visibility = isTrashed ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private List<StudentDirectoryItemDto> GetSelectedStudents()
+    {
+        var source = _viewMode == "grid" ? StudentsGridView.SelectedItems : StudentsListView.SelectedItems;
+        var list = new List<StudentDirectoryItemDto>();
+        foreach (var item in source)
+        {
+            if (item is FrameworkElement fe && fe.Tag is StudentDirectoryItemDto s)
+            {
+                list.Add(s);
+            }
+        }
+        return list;
     }
 
     private List<int> GetSelectedStudentNumericIds()
     {
         var ids = new List<int>();
-        foreach (var selected in StudentsListView.SelectedItems)
+        foreach (var s in GetSelectedStudents())
         {
-            if (selected is FrameworkElement fe && fe.Tag is StudentItemDto student && int.TryParse(student.Id, out var numericId))
+            if (int.TryParse(s.Id, out var numericId))
             {
                 ids.Add(numericId);
             }
@@ -1397,28 +2510,326 @@ public sealed partial class StudentsPage : Page
         return ids;
     }
 
+    private void UpdateBulkSelectionState()
+    {
+        var count = _isMultiSelectMode ? GetSelectedStudents().Count : 0;
+        BulkSelectionCountText.Text = $"{count} selected";
+        BulkActionBar.Visibility = _isMultiSelectMode && count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private async void BulkClearButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("clear");
 
-    private async void BulkPromoteButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("promote");
+    private async void BulkUnclearButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("unclear");
+
+    private async void BulkPublishComplete_Click(object sender, RoutedEventArgs e) => await ConfirmAndBulkPublishAsync(force: false);
+
+    private async void BulkForcePublish_Click(object sender, RoutedEventArgs e) => await ConfirmAndBulkPublishAsync(force: true);
+
+    private async void BulkRemindDocsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ids = GetSelectedStudentNumericIds();
+        if (ids.Count == 0) return;
+        var res = await _studentService.SendBulkDocumentRemindersAsync(ids);
+        ShowPageActionResult(res);
+        if (res.IsSuccess) SelectModeToggle.IsChecked = false;
+    }
+
+    private async void BulkPortalButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("provision_portal");
+
+    private async void BulkEmailButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ids = GetSelectedStudentNumericIds();
+        if (ids.Count == 0) return;
+
+        var subjectBox = new TextBox
+        {
+            Header = "Subject *",
+            Text = "Important Update Regarding Your Student Record",
+        };
+        var msgBox = new TextBox
+        {
+            Header = "Message *",
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            Height = 140,
+            Text = "We are writing to inform you of an important update to your student record. Please review your portal at your earliest convenience and contact the Registrar's Office if any details require clarification.",
+        };
+
+        var body = new StackPanel { Width = 440, Spacing = 10 };
+        body.Children.Add(new TextBlock
+        {
+            Text = $"Sending email to {ids.Count} selected student(s).",
+            Style = (Style)Application.Current.Resources["KoCaptionMutedStyle"],
+        });
+        body.Children.Add(subjectBox);
+        body.Children.Add(msgBox);
+
+        var dlg = new ContentDialog
+        {
+            Title = "Send Bulk Email",
+            Content = body,
+            PrimaryButtonText = "Send Email",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        {
+            var res = await _studentService.SendBulkEmailAsync(ids, subjectBox.Text, msgBox.Text);
+            ShowPageActionResult(res);
+            if (res.IsSuccess) SelectModeToggle.IsChecked = false;
+        }
+    }
+
+    private async void BulkExportButton_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = GetSelectedStudents();
+        if (selected.Count == 0) return;
+
+        var sb = new StringBuilder();
+        sb.AppendLine("Student ID,Full Name,Email,Phone,Program,Year Level,Status,Docs,Balance,Cleared,Portal Account");
+        foreach (var s in selected)
+        {
+            sb.AppendLine(string.Join(",", new[]
+            {
+                Csv(s.StudentId), Csv(s.FullName), Csv(s.Email), Csv(s.Phone),
+                Csv(s.Program), Csv(s.YearLevel), Csv(s.Status), Csv(s.DocsBadgeText),
+                s.Balance.ToString("F2", CultureInfo.InvariantCulture),
+                s.IsCleared ? "Cleared" : "Not Cleared",
+                s.HasPortalAccount ? "Linked" : "Not Provisioned",
+            }));
+        }
+
+        var path = await DesktopDocumentService.SaveToDownloadsAsync(
+            Encoding.UTF8.GetBytes(sb.ToString()),
+            $"KoAkademy_Students_{DateTime.Now:yyyyMMdd_HHmm}.csv");
+        ShowPageActionResult(ApiResult<string>.Success($"Exported {selected.Count} student(s) to {path}"));
+    }
 
     private async void BulkArchiveButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("archive");
 
     private async void BulkRestoreButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("restore");
 
-    private async Task ExecuteBulkAsync(string action)
+    private async void BulkForceDeleteButton_Click(object sender, RoutedEventArgs e)
     {
         var ids = GetSelectedStudentNumericIds();
-        if (ids.Count == 0)
-        {
-            return;
-        }
+        if (ids.Count == 0) return;
 
-        var res = await _studentService.RunBulkActionAsync(ids, action);
+        var expected = $"PERMANENTLY DELETE {ids.Count} STUDENT{(ids.Count == 1 ? "" : "S")}";
+        var confirmBox = new TextBox { Header = $"Type \"{expected}\" to confirm", PlaceholderText = expected };
+        var body = new StackPanel { Width = 440, Spacing = 10 };
+        body.Children.Add(new TextBlock
+        {
+            Text = $"This will permanently delete {ids.Count} student record(s) and cannot be undone.",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        body.Children.Add(confirmBox);
+
+        var dlg = new ContentDialog
+        {
+            Title = "Force Delete Selected Students?",
+            Content = body,
+            PrimaryButtonText = "Force Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            IsPrimaryButtonEnabled = false,
+            XamlRoot = XamlRoot,
+        };
+        confirmBox.TextChanged += (_, _) => dlg.IsPrimaryButtonEnabled = confirmBox.Text.Trim() == expected;
+
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await ExecuteBulkAsync("force_delete", confirmText: expected);
+        }
+    }
+
+    private async Task ConfirmAndBulkPublishAsync(bool force)
+    {
+        var ids = GetSelectedStudentNumericIds();
+        if (ids.Count == 0) return;
+
+        var dlg = new ContentDialog
+        {
+            Title = force ? "Force Publish Available Grades?" : "Publish Complete Grades?",
+            Content = force
+                ? $"Release available admin-entered grades for {ids.Count} selected student(s) even when some subjects are still ungraded?"
+                : $"Publish complete current-semester grades for {ids.Count} selected student(s)?",
+            PrimaryButtonText = force ? "Force Publish" : "Publish Grades",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await ExecuteBulkAsync(force ? "force_publish_grades" : "publish_grades", force: force);
+        }
+    }
+
+    private async Task ExecuteBulkAsync(
+        string action,
+        string? status = null,
+        int? targetYearLevel = null,
+        bool? force = null,
+        string? confirmText = null)
+    {
+        var ids = GetSelectedStudentNumericIds();
+        if (ids.Count == 0) return;
+
+        var res = await _studentService.RunBulkActionAsync(ids, action, status, null, targetYearLevel, force, confirmText);
         ShowPageActionResult(res);
         if (res.IsSuccess)
         {
             SelectModeToggle.IsChecked = false;
             await LoadStudentsAsync();
+        }
+    }
+
+    // ========================================================================
+    // Toolbar Events (Filters, Sort, View Switcher, Pagination, Search)
+    // ========================================================================
+
+    private async void FilterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressFilters) return;
+
+        _selectedCourseId = ProgramFilterComboBox.SelectedItem is ComboBoxItem c ? (c.Tag?.ToString() ?? "all") : "all";
+        _selectedStatus = StatusFilterComboBox.SelectedItem is ComboBoxItem st ? (st.Tag?.ToString() ?? "all") : "all";
+        _selectedType = TypeFilterComboBox.SelectedItem is ComboBoxItem tp ? (tp.Tag?.ToString() ?? "all") : "all";
+        _selectedYear = YearFilterComboBox.SelectedItem is ComboBoxItem yr ? (yr.Tag?.ToString() ?? "all") : "all";
+        _selectedTermEnroll = TermEnrollFilterComboBox.SelectedItem is ComboBoxItem te ? (te.Tag?.ToString() ?? "all") : "all";
+        _selectedClearance = ClearanceFilterComboBox.SelectedItem is ComboBoxItem cl ? (cl.Tag?.ToString() ?? "all") : "all";
+        _selectedScholarship = ScholarshipFilterComboBox.SelectedItem is ComboBoxItem sc ? (sc.Tag?.ToString() ?? "all") : "all";
+        _selectedIndigenous = IndigenousFilterComboBox.SelectedItem is ComboBoxItem ip ? (ip.Tag?.ToString() ?? "all") : "all";
+
+        _currentPage = 1;
+        await LoadStudentsAsync(isSoftRefresh: true);
+    }
+
+    private async void SortComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressFilters) return;
+        if (SortComboBox.SelectedItem is ComboBoxItem item && item.Tag is string raw)
+        {
+            var parts = raw.Split(':');
+            _sortField = parts[0];
+            _sortDir = parts.Length > 1 ? parts[1] : "desc";
+            _currentPage = 1;
+            await LoadStudentsAsync(isSoftRefresh: true);
+        }
+    }
+
+    private void ListViewModeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _viewMode = "list";
+        ListViewModeToggle.IsChecked = true;
+        GridViewModeToggle.IsChecked = false;
+        RenderStudents();
+    }
+
+    private void GridViewModeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _viewMode = "grid";
+        ListViewModeToggle.IsChecked = false;
+        GridViewModeToggle.IsChecked = true;
+        RenderStudents();
+    }
+
+    private async void ResetFiltersButton_Click(object sender, RoutedEventArgs e)
+    {
+        _suppressFilters = true;
+        _activeTriage = "all";
+        SearchBox.Text = string.Empty;
+        _selectedCourseId = _selectedStatus = _selectedType = _selectedYear = _selectedTermEnroll = _selectedClearance = _selectedScholarship = _selectedIndigenous = "all";
+        _sortField = "created_at";
+        _sortDir = "desc";
+        _currentPage = 1;
+
+        SelectComboByTag(ProgramFilterComboBox, "all");
+        SelectComboByTag(StatusFilterComboBox, "all");
+        SelectComboByTag(TypeFilterComboBox, "all");
+        SelectComboByTag(YearFilterComboBox, "all");
+        SelectComboByTag(TermEnrollFilterComboBox, "all");
+        SelectComboByTag(ClearanceFilterComboBox, "all");
+        SelectComboByTag(ScholarshipFilterComboBox, "all");
+        SelectComboByTag(IndigenousFilterComboBox, "all");
+        SortComboBox.SelectedIndex = 0;
+        _suppressFilters = false;
+
+        UpdateBulkBarButtons();
+        BuildTriageRail();
+        await LoadStudentsAsync(isSoftRefresh: true);
+    }
+
+    private async void PerPageComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (PerPageComboBox.SelectedItem is ComboBoxItem ci && int.TryParse(ci.Tag?.ToString(), out var n) && n != _perPage)
+        {
+            _perPage = n;
+            _currentPage = 1;
+            await LoadStudentsAsync(isSoftRefresh: true);
+        }
+    }
+
+    private async void PrevPageButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentPage > 1)
+        {
+            _currentPage--;
+            await LoadStudentsAsync(isSoftRefresh: true);
+        }
+    }
+
+    private async void NextPageButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentPage < _lastPage)
+        {
+            _currentPage++;
+            await LoadStudentsAsync(isSoftRefresh: true);
+        }
+    }
+
+    private async void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+        {
+            return;
+        }
+
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts = new CancellationTokenSource();
+        var ct = _searchDebounceCts.Token;
+
+        try
+        {
+            await Task.Delay(200, ct);
+            _currentPage = 1;
+            await LoadStudentsAsync(isSoftRefresh: true, ct: ct);
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await LoadStudentsAsync(_selectedStudentId);
+
+    // ========================================================================
+    // Shared Utility Helpers
+    // ========================================================================
+
+    private void CopyToClipboard(string value, string toastMsg)
+    {
+        try
+        {
+            var pkg = new DataPackage();
+            pkg.SetText(value);
+            Clipboard.SetContent(pkg);
+            ShowPageActionResult(ApiResult<string>.Success(toastMsg));
+        }
+        catch
+        {
         }
     }
 
@@ -1436,12 +2847,13 @@ public sealed partial class StudentsPage : Page
         PageActionInfoBar.IsOpen = true;
     }
 
-    private static TextBlock CreateMutedLabel(string text) =>
+    private TextBlock CreateMutedLabel(string text) =>
         new()
         {
             Text = text,
             FontSize = 12,
-            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            TextWrapping = TextWrapping.Wrap,
         };
 
     private static string Fallback(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
@@ -1452,45 +2864,11 @@ public sealed partial class StudentsPage : Page
         return filtered.Length == 0 ? "—" : string.Join(separator, filtered);
     }
 
-    private static string FormatDocStatus(string status) => status.ToLowerInvariant() switch
+    private static string Csv(string? value)
     {
-        "verified" => "Verified",
-        "rejected" => "Returned",
-        "pending_review" => "Pending Review",
-        _ => status,
-    };
-
-    private async void ProgramFilterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressProgramChange)
-        {
-            return;
-        }
-
-        _selectedCourseId = ProgramFilterComboBox.SelectedItem is ComboBoxItem ci ? (ci.Tag?.ToString() ?? "all") : "all";
-        await LoadStudentsAsync(isSoftRefresh: true);
+        var v = value ?? string.Empty;
+        return v.Contains(',') || v.Contains('"') || v.Contains('\n')
+            ? $"\"{v.Replace("\"", "\"\"")}\""
+            : v;
     }
-
-    private async void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
-    {
-        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
-        {
-            return;
-        }
-
-        _searchDebounceCts?.Cancel();
-        _searchDebounceCts = new CancellationTokenSource();
-        var ct = _searchDebounceCts.Token;
-
-        try
-        {
-            await Task.Delay(200, ct);
-            await LoadStudentsAsync(isSoftRefresh: true, ct: ct);
-        }
-        catch (TaskCanceledException)
-        {
-        }
-    }
-
-    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await LoadStudentsAsync(_selectedStudentId);
 }
