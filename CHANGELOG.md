@@ -4,6 +4,21 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-09
+
+### Changed
+- **KoAkademy Web Parity on New Enrollment (`EnrollmentCreatePage`):**
+  - Aligned the create flow 1:1 with KoAkademy Admin Web Portal's `create.tsx` ReUI workbench: compact header (`New Enrollment`, active term, window badge, `Back to Enrollments`), full-width contextual `GuardBanners` (duplicate check with `Open Existing`, closed/late window with inline override, active blocking holds with office badges and audited justification), 4-step horizontal stepper (`Student & Term` → `Subjects & Load` → `Sections & Time` → `Tuition & Confirm`), sticky right **Assessment & Load** rail, and persistent bottom tally & navigation dock.
+  - **Step 1 (`Find Student` + `Selected Student & Term`):** Instant search list with circular initials, `✓ Selected` badges, `+ Quick-Create Student`, and inline profile/curriculum progress/term verification card right below.
+  - **Step 2 (`Subject Catalog` + `Draft Subject Load`):** Added `/` keyboard shortcut to focus subject search, `Load Recommended (N)`, live-count filter pills (`Recommended`, `All`, `Has Classes`, `Retakes`), `+ Add` / `✓ Added` actions, and hairline-divided load rows with inline Lec/Lab **Units**, **Mod**, **Excl**, fee, and remove controls.
+  - **Step 3 (`Section Assignment & Capacity` + `Weekly Schedule Matrix`):** Hairline-divided subject rows with inline section picker showing capacity & overlaps, Quick Blocks, `Auto-Assign`, and bidirectional hover-to-highlight with the timetable.
+  - **Step 4 (`Additional Fees` + `Pre-Submission Review Checklist`):** Inline additional-fee row editor, structured key-value readiness checklist, 3 financial summary tiles, and **Confirm Class Capacity Overload** dialog on submit.
+- **KoAkademy Web Parity on Edit Enrollment (`EnrollmentEditPage`):**
+  - Aligned `EnrollmentEditPage` 1:1 with KoAkademy's `edit.tsx` workbench: compact header (`Edit Enrollment #id`, status, term, live diff pill, `Add/Drop (COL)`, `Shift / Transfer`, `Dossier`), `Identity & Term` strip with active-holds indicator, collapsible **Subject Catalog** drawer with `/` shortcut, `Load Recommended (N)` and live-count filter pills, hairline-divided subject rows with timetable hover-highlight, `Removed in this draft` restore bar, 4-tab dock (`Schedule Preview`, `Additional Fees`, `Transactions`, `Audit History`), and the unified 4-panel **Assessment & Load** diff rail (`Pending Changes`, `Paid` & `Projected Balance`, `Overpayment credit`, `Remarks`, `Notify student of changes` toggle switch, `Change reason / audit note`, and grade-loss + capacity-overload confirmation dialogs).
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.12.0` to `0.13.0`.
+
+---
+
 ## [0.12.0] - 2026-12-09
 
 ### Changed
