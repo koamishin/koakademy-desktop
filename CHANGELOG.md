@@ -4,6 +4,22 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-09
+
+### Added
+- **Live Student Checklist Hydration (`StudentManagementService`):**
+  - Hydrates full curriculum checklists on live KoAkademy servers when `/api/v1/admin/records/students/{student}` omits `checklist` or `grade_release_periods`, combining `/api/v1/admin/enrollments/intake/subjects`, `/api/enrollments`, and `/api/class-enrollments` with graceful fallbacks for SHS students without a college `course_id` and `403`/`404` endpoints.
+  - Added live student document dossier synthesis and preview URL fallback (`BuildFixedDocumentPreviewUrl`) across Student Profile, Documents Studio, and Documents Hub.
+- **Responsive `FlowWrapPanel` (`Views/Common/FlowWrapPanel.cs`):**
+  - Lightweight native WinUI 3 wrapping layout panel for filter chips, visibility status pills, inline GWA bars, and year-level checklist tabs.
+
+### Changed
+- **KoAkademy Web Parity on Student Checklist (`StudentDetailPage`):**
+  - Redesigned the Student Profile Checklist section 1:1 with KoAkademy Admin Web Portal's `student-checklist-section.tsx`: top header with segmented `Admin View (Live)` / `Student View Preview` switcher and `Grade releases & clearance`, `Transcript of Records`, and `+ Add Non-Credited Subject` actions; Student View Preview callout banner; inline **Student Grade Visibility & Quick Publish** card with live visibility counts (`visible`, `unpublished`, `blocked / clearance`, `missing grade`) and inline `Publish grades` / `Force publish` / `Clearance →` controls; sleek inline **Overall GWA**, **Year GWA**, and semester-card header GWA bars; rounded visibility quick-filter chips with live counts; **Year-Level Tabs** (`1st Year`, `2nd Year`, `3rd Year`, `4th Year` / `Grade 11–12`); structured 7-column clickable semester tables (`Code`, `Title`, `Units`, `Classification`, `Status`, `Admin Grade` / `Student Grade`, and `Student View` in Admin mode); and nested retake history sub-rows.
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.13.0` to `0.14.0`.
+
+---
+
 ## [0.13.0] - 2026-12-09
 
 ### Changed
