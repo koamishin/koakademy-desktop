@@ -686,7 +686,7 @@
                         FontSize="11"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         VerticalAlignment="Center"
-                        Text="v0.11.1" />
+                        Text="v0.12.0" />
                     <TextBlock
                         FontSize="11"
                         Foreground="{ThemeResource TextFillColorTertiaryBrush}"

@@ -4,6 +4,19 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-09
+
+### Changed
+- **Fluid 3-Stage New Enrollment Studio (`EnrollmentCreatePage`):**
+  - Replaced the rigid 4-step boxed wizard and empty right billing sidebar with a seamless **3-stage studio** (`1. Student` → `2. Subjects & Load` → `3. Schedule & Billing`) featuring compact pill breadcrumbs and smooth 160 ms stage cross-fades.
+  - **Stage 1 — Full-Canvas Student Spotlight:** Centered search spotlight (*"Who are we enrolling today?"*) with instant Enter-to-enroll, prominent **Register Walk-In Student** button, scrollable **Program Quick-Filter Chips**, and a spacious 2-column student card grid that glides directly into Stage 2 on click.
+  - **Stage 2 — Side-by-Side Dual-Pane Subject Studio:** Compact 2-row **Student & Term Ribbon** (avatar, ID/program/scholarship badges, checklist progress bar, **Switch Student**, and full-width Course/Year/Semester/Intake selectors) above independent left (**Subject Catalog**) and right (**Selected Study Load Cart** + sticky **Estimated Assessment** bar) panes—eliminating up-and-down scrolling while building study loads, adjusting Lec/Lab units, toggling Modular/Exclude, or picking class sections.
+  - **Stage 3 — Schedule, Billing & Finalize Studio:** Full-width **Quick Blocks** strip + **Auto-Assign Free**, horizontal clickable **Class Section** chips, interactive **Weekly Timetable**, and right-hand **Final Assessment**, **Readiness Check**, **Discounts & Adjustments**, and **Additional Fees** dock.
+- **Draft Recovery Polish (`EnrollmentCreatePage`):** Auto-dismisses the saved-draft banner as soon as a student is selected and prevents offline demo previews from writing local drafts.
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.11.1` to `0.12.0`.
+
+---
+
 ## [0.11.1] - 2026-12-09
 
 ### Changed
