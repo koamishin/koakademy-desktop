@@ -1,0 +1,89 @@
+# Changelog
+
+All notable changes to **KoAkademy Desktop** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.7.0] - 2026-12-09
+
+Full Student Management suite achieving complete feature parity with the KoAkademy Admin workspace, redesigned into a native Windows 11 / Fluent Design 2 desktop experience across three milestones.
+
+### Added
+- **Full Student Management Suite & API Parity (`StudentManagementService` & Models):**
+  - Complete Student Detail workspace (`StudentDetailPage`) with 8 tabs (**Academic & Schedule** with live weekly timetable, **Checklist & Grades** with Live/Student preview & inline grade editor, **Clearance & Grade Releases**, **Parents & Family**, **Education**, **Contact & Equity**, **Documents Studio**, and **Tuition & Audit**), plus a 6-card contextual sidebar and administrative dialogs.
+  - Batch Spreadsheet Intake workspace (`StudentBatchIntakePage`) with CSV/TSV parsing, column mapping, server validation preview, and bulk commit workflow.
+  - Duplicate Student Scanner & Merge workbench (`StudentDuplicatesPage`) with email and Name + DOB cluster detection, side-by-side Target/Source role toggles, 7-category transfer impact preview, and guarded merge confirmation.
+  - Wired all Student sub-pages into the main navigation sidebar, multi-tab workspace, command palette (`Ctrl+K`), and quick search.
+- **Milestone 1 — Native Guided Student Intake Studio & Quick Walk-In (`StudentFormPage`, `StudentsPage`):**
+  - Redesigned `StudentFormPage` into a 2-pane Windows 11 Settings Studio with a pinned 6-section outline rail, live Student ID Card preview, `KoSettingsCardStyle` guided property rows, segmented option pills, native `CalendarDatePicker` with live age badge, `ToggleSwitch` toggles (Auto-ID, Same Address, Equity, Portal Provisioning), collapsible `Expander` optional groups, `AutoSuggestBox` program filter, Explorer drag-and-drop 1×1 photo upload, live duplicate warnings, draft recovery, and `Ctrl+S` save.
+  - Upgraded the Quick Walk-In Student dialog with segmented pills, `CalendarDatePicker` + age badge, guided `ToggleSwitch` rows, and collapsible optional details.
+- **Milestone 2 — Native Master-Detail Student Hub, Command Bar & Context Menus (`StudentsPage`):**
+  - Elevated Students into an always-live **Master-Detail Split Hub** (`Split` default | `Table` | `Cards` segmented switcher) with zero modal overlays blocking the roster.
+  - Added a native desktop Command Header (`+ New Student` `Ctrl+N`, `Walk-In` `Ctrl+Shift+Q`, `Verify Docs` with live pending count badge, `Tools ▾`, `Refresh` `F5`), 1-click triage chips, unified Filter & Saved Views flyout, and keyboard roster browsing (`↑`/`↓`, `J`/`K`, `Ctrl+Enter` open in new tab, `/` search).
+  - Built a live 6-tab Student Dossier (**Summary** with clickable KPI tiles, inline Status/Level quick-edit, and 1-click `ToggleSwitch` Term Clearance; **Docs**; **Holds**; **Portal**; **Tuition**; **Profile**) with official PDF print previews (SOA, TOR, Study Schedule).
+  - Attached full native Right-Click `ContextFlyout` menus across Split, Table, and Card Grid views while preserving full Table/Cards multi-select bulk operations.
+- **Milestone 3 — Explorer Drag-and-Drop Documents Desk & Keyboard Triage (`StudentDocumentsHubPage`, `StudentDocumentsPage`):**
+  - Upgraded the 3-pane Split Triage Desk with a sticky rapid-decision bar and keyboard triage shortcuts (**`V`** Verify, **`R`** Reject, **`P`** Physical Copy, **`W`** Waive, **`Space`/`Enter`** Lightbox, **`Alt+←/→`** Prev/Next Student, **`J`/`K`** Prev/Next Slot) plus an **`Auto`** advance toggle.
+  - Added native Windows Explorer drag-and-drop upload & auto-verification onto the Split Preview Stage, right-rail checklist cards, Matrix requirement pills, every Required Checklist card in `StudentDocumentsPage`, and a multi-file **Additional Vault** drop zone with filename-based category auto-detection.
+  - Added Right-Click context menus, guided segmented review dialogs with clickable rejection preset chips and notification `ToggleSwitch`, and `Ctrl+1/2/3` tab accelerators.
+
+### Changed
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.6.0` to `0.7.0`.
+
+---
+
+## [0.6.0] - 2026-12-09
+
+### Changed
+- Replaced MSIX distribution packaging with self-contained Windows Setup `.exe` (Inno Setup) and enterprise `.msi` (WiX) installers with SHA-256 verification.
+- Updated release workflow and auto-updater pipeline for EXE/MSI delivery.
+
+---
+
+## [0.5.0] - 2026-12-09
+
+### Added
+- Live WinUI 3 Fluent 2 theming engine with real-time visual tree refresh and system accent overrides.
+- Redesigned `SettingsPage` into a categorized, searchable Windows 11 Fluent 2 studio.
+- Redesigned `ProfilePage` with hero banner, live receipt signature preview, and password strength meter.
+
+### Fixed
+- Avoided mutating `XamlControlsResources` and polished high-DPI titlebar and profile banner rendering.
+
+---
+
+## [0.4.0] - 2026-12-09
+
+### Added
+- Modern transport security and secure API delegating handler hardening.
+- My Profile self-service customization, avatar upload, 2FA/TOTP setup, and active device management.
+- Rich desktop preferences: live accent presets, backdrop materials, startup & tab persistence, audio cues, and profile import/export.
+
+---
+
+## [0.3.0] - 2026-12-08
+
+### Added
+- Counter superpowers, walk-up document OCR scanning, desktop ergonomics, and offline resilience enhancements.
+
+---
+
+## [0.2.0] - 2026-12-08
+
+### Added
+- Multi-tab desktop shell, command palette, quick search, and initial Enrollment, Finance, Academics, and Administration workspaces.
+
+---
+
+## [0.1.0] - 2026-12-08
+
+### Added
+- Initial WinUI 3 / Windows App SDK desktop application foundation for KoAkademy.
+
+[0.7.0]: https://github.com/koamishin/koakademy-desktop/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/koamishin/koakademy-desktop/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/koamishin/koakademy-desktop/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/koamishin/koakademy-desktop/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/koamishin/koakademy-desktop/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/koamishin/koakademy-desktop/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/koamishin/koakademy-desktop/releases/tag/v0.1.0
