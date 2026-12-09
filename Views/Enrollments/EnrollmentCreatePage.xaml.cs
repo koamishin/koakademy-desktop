@@ -1,3 +1,4 @@
+using System.Globalization;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
@@ -6,6 +7,7 @@ using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Enrollments.Controls;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -23,34 +25,33 @@ public sealed partial class EnrollmentCreatePage : Page
     private readonly AppSessionContext _session;
     private readonly LocalResilienceStore _resilienceStore;
 
-    private string? _preselectStudentId;
-    private string? _fromEnrollmentId;
-    private EnrollmentOptionsDto? _options;
-    private IntakeStudentContextDto? _studentContext;
-    private EnrollmentStudentOptionDto? _selectedStudent;
-    private List<EnrollmentStudentOptionDto> _allStudents = [];
-    private List<EnrollmentStudentOptionDto>? _serverSearchStudents;
-    private List<IntakeSubjectDto> _catalogSubjects = [];
-    private IntakeFeeCalculationDto? _calculatedFees;
-    private EnrollmentDraftRecord? _pendingDraftToRestore;
-
-    private int _currentStage = 1;
-    private string _studentProgramFilter = "all";
-    private string _catalogFilter = "recommended";
+    private int _currentStep = 1;
     private bool _suppressEvents;
     private bool _isDirty;
     private bool _userEditedDownpayment;
-    private bool _draftCheckDone;
+    private string _activeCatalogFilter = "recommended";
+    private int? _highlightedSubjectId;
 
+    private EnrollmentCreateNavArgs? _navArgs;
+    private EnrollmentOptionsDto? _options;
+    private IntakeStudentContextDto? _studentContext;
+    private EnrollmentStudentOptionDto? _selectedStudent;
+    private EnrollmentDraftRecord? _pendingDraftToRestore;
+
+    private List<EnrollmentStudentOptionDto> _studentResults = [];
+    private List<IntakeSubjectDto> _catalogSubjects = [];
     private readonly List<EnrollmentSubjectDraft> _selectedSubjects = [];
+    private readonly Dictionary<int, List<IntakeSectionDto>> _loadedSectionsBySubject = new();
+    private readonly Dictionary<int, Button> _sectionButtons = new();
     private readonly List<EditableAdditionalFeeItem> _additionalFees = [];
-    private readonly Dictionary<int, List<IntakeSectionDto>> _loadedSectionsBySubject = [];
-    private readonly Dictionary<int, Button> _stage3SectionChipButtons = [];
     private IReadOnlyList<ScheduleConflictDto> _activeConflicts = [];
+    private IntakeFeeCalculationDto? _calculatedFees;
 
     private CancellationTokenSource? _studentSearchCts;
     private CancellationTokenSource? _catalogSearchCts;
     private CancellationTokenSource? _feeCalcCts;
+
+    private static readonly CultureInfo PhpCulture = CultureInfo.GetCultureInfo("en-PH");
 
     public EnrollmentCreatePage()
     {
@@ -62,168 +63,244 @@ public sealed partial class EnrollmentCreatePage : Page
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _resilienceStore = App.Services.GetRequiredService<LocalResilienceStore>();
 
-        EnterpriseVisualHelper.AttachSmoothOpacityTransition(Stage1View, 160);
-        EnterpriseVisualHelper.AttachSmoothOpacityTransition(Stage2View, 160);
-        EnterpriseVisualHelper.AttachSmoothOpacityTransition(Stage3View, 160);
+        EnterpriseVisualHelper.AttachSmoothOpacityTransition(Step1Panel, 150);
+        EnterpriseVisualHelper.AttachSmoothOpacityTransition(Step2Panel, 150);
+        EnterpriseVisualHelper.AttachSmoothOpacityTransition(Step3Panel, 150);
+        EnterpriseVisualHelper.AttachSmoothOpacityTransition(Step4Panel, 150);
 
-        CreateTimetable.SubjectHovered += OnTimetableSubjectHovered;
-        CreateTimetable.SubjectClicked += OnTimetableSubjectClicked;
-
-        Loaded += EnrollmentCreatePage_Loaded;
-        Unloaded += EnrollmentCreatePage_Unloaded;
-        ActualThemeChanged += EnrollmentCreatePage_ActualThemeChanged;
+        Step3Timetable.SubjectClicked += OnTimetableSubjectClicked;
+        Step3Timetable.SubjectHovered += OnTimetableSubjectHovered;
+        Loaded += OnPageLoaded;
+        Unloaded += OnPageUnloaded;
+        KeyDown += OnPageKeyDown;
+        ActualThemeChanged += OnActualThemeChanged;
     }
 
-    private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);
+    private Brush BrushOf(string resourceKey) => ThemeBrushHelper.GetBrush(this, resourceKey);
 
-    private bool CanManageTuitionFees => _studentContext?.CanManageTuitionFees ?? _options?.CanManageTuitionFees ?? true;
+    private string DraftServerId => _session.ActiveServer?.Id ?? "default";
+    private int? DraftSchoolId => _session.Context?.CurrentSchoolId;
 
     private EnrollmentBillingConfigDto ActiveBillingConfig =>
         _studentContext?.BillingConfiguration
         ?? _options?.BillingDefaults
         ?? new EnrollmentBillingConfigDto();
 
-    private string DraftServerId => _session.ActiveServer?.Id ?? "default";
-    private int? DraftSchoolId => _session.Context?.CurrentSchoolId;
-    private int TotalSelectedUnits => _selectedSubjects.Sum(s => s.TotalEnrolledUnits);
+    private EnrollmentPeriodDto? ActivePeriod =>
+        _studentContext?.EnrollmentPeriod ?? _options?.EnrollmentPeriod;
+
+    private bool CanManageTuitionFees =>
+        _studentContext?.CanManageTuitionFees ?? _options?.CanManageTuitionFees ?? true;
+
     private bool HasDuplicateEnrollment => _studentContext?.ExistingEnrollment is not null;
-    private bool CanEnterStage2 => _selectedStudent is not null;
-    private bool CanEnterStage3 => _selectedStudent is not null && !HasDuplicateEnrollment && !string.IsNullOrWhiteSpace(GetSelectedCourseId()) && _selectedSubjects.Count > 0;
+    private bool CanProceedStep1 => _selectedStudent is not null && !HasDuplicateEnrollment;
+    private bool CanProceedStep2 => CanProceedStep1 && _selectedSubjects.Count > 0;
+
+    private bool WindowRequiresOverride =>
+        ActivePeriod is { EnforceWindows: true, CanEnroll: false };
+
+    private List<EnrollmentHoldDto> BlockingHolds =>
+        (_studentContext?.ActiveHolds ?? [])
+            .Where(h => string.Equals(h.Status, "active", StringComparison.OrdinalIgnoreCase) && h.BlocksEnrollment)
+            .ToList();
+
+    private bool HoldsRequireOverride =>
+        BlockingHolds.Count > 0 || (_studentContext?.BlockingHoldsCount ?? 0) > 0;
+
+    private bool WindowBlockerActive =>
+        WindowRequiresOverride && OverrideWindowCheck.IsChecked != true;
+
+    private bool HoldsBlockerActive =>
+        HoldsRequireOverride &&
+        (OverrideHoldsCheck.IsChecked != true || (OverrideHoldsReasonBox.Text?.Trim().Length ?? 0) < 5);
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
         if (e.Parameter is EnrollmentCreateNavArgs nav)
         {
-            _preselectStudentId = nav.PreselectStudentId;
-            _fromEnrollmentId = nav.FromEnrollmentId;
-            if (nav.Options is not null) _options = nav.Options;
-        }
-        else if (e.Parameter is EnrollmentOptionsDto opts)
-        {
-            _options = opts;
+            _navArgs = nav;
         }
     }
 
-    private void EnrollmentCreatePage_Unloaded(object sender, RoutedEventArgs e)
+    private async void OnPageLoaded(object sender, RoutedEventArgs e)
+    {
+        Loaded -= OnPageLoaded;
+        await InitializeWorkbenchAsync();
+    }
+
+    private void OnPageUnloaded(object sender, RoutedEventArgs e)
     {
         _studentSearchCts?.Cancel();
         _catalogSearchCts?.Cancel();
         _feeCalcCts?.Cancel();
     }
 
-    private void EnrollmentCreatePage_ActualThemeChanged(FrameworkElement sender, object args)
+    private void OnActualThemeChanged(FrameworkElement sender, object args)
     {
-        UpdatePeriodBadge();
-        UpdateStageChrome();
-        RenderStudentProgramChips();
-        RenderStudentCards();
-        RenderStudentRibbon();
+        UpdateStepChrome();
+        RenderStudentResultsList();
+        RenderCatalogFilterPills();
         RenderCatalogSubjects();
-        RenderSelectedSubjects();
-        RenderQuickBlocks();
-        RenderStage3SectionChips();
-        RebuildTimetable();
-        RenderAdditionalFees();
-        RenderStage3ChecklistAndOverrides();
-        RenderAssessmentViews();
+        RenderSelectedSubjectsViews();
+        if (_currentStep == 3) RenderStep3SectionRowsAndTimetable();
+        if (_currentStep == 4) RenderPreSubmissionChecklist();
+        RenderAssessmentRail();
     }
 
-    private async void EnrollmentCreatePage_Loaded(object sender, RoutedEventArgs e)
+    private void OnPageKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        SpotlightSubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay} — Search by student name or ID, filter by program, or register a walk-in student.";
+        // Match KoAkademy SubjectPickerPanel: press "/" in Step 2 to focus subject search
+        if (_currentStep != 2 || e.Key != (VirtualKey)191) return;
+        if (FocusManager.GetFocusedElement(XamlRoot) is TextBox or NumberBox or PasswordBox or RichEditBox) return;
 
-        if (_options is null)
-        {
-            var res = await _service.GetOptionsAsync();
-            if (res.IsSuccess) _options = res.Data;
-        }
-
-        PopulateInitialPickers();
-        UpdatePeriodBadge();
-        RenderStudentProgramChips();
-        RenderStudentCards();
-        UpdateStageChrome();
-        RenderAssessmentViews();
-
-        if (!string.IsNullOrWhiteSpace(_fromEnrollmentId))
-        {
-            var prevRes = await _service.GetDetailAsync(_fromEnrollmentId);
-            if (prevRes.IsSuccess && prevRes.Data is { } prev)
-            {
-                var nextYear = prev.Semester >= 2 ? Math.Min(5, prev.YearLevel + 1) : prev.YearLevel;
-                await SelectStudentByIdAsync(prev.StudentRecordId, prev.StudentName, prev.StudentId, prev.CourseId, prev.Program, nextYear, advanceToStage2: true);
-            }
-        }
-        else if (!string.IsNullOrWhiteSpace(_preselectStudentId))
-        {
-            await SelectStudentByIdAsync(_preselectStudentId, advanceToStage2: true);
-        }
-        else if (!_draftCheckDone)
-        {
-            _draftCheckDone = true;
-            CheckForSavedDraft();
-        }
+        e.Handled = true;
+        CatalogSearchBox.Focus(FocusState.Programmatic);
     }
 
-    private void PopulateInitialPickers()
+    // ======================== INITIALIZATION ========================
+
+    private async Task InitializeWorkbenchAsync()
     {
         _suppressEvents = true;
-        _allStudents = _options?.Students ?? [];
-
-        CourseComboBox.Items.Clear();
-        foreach (var c in _options?.Courses ?? [])
-        {
-            CourseComboBox.Items.Add(new ComboBoxItem { Content = c.DisplayLabel, Tag = c.Id });
-        }
-        if (CourseComboBox.Items.Count > 0) CourseComboBox.SelectedIndex = 0;
-
-        SemesterComboBox.Items.Clear();
-        var sems = _options?.AvailableSemesters is { Count: > 0 }
-            ? _options.AvailableSemesters
-            : [new("1", "1st Semester"), new("2", "2nd Semester"), new("3", "Summer")];
-        foreach (var s in sems)
-        {
-            SemesterComboBox.Items.Add(new ComboBoxItem { Content = s.Label, Tag = s.Value });
-        }
-        SelectComboByTag(SemesterComboBox, (_options?.Semester ?? 1).ToString());
         SelectComboByTag(YearLevelComboBox, "1");
+        SelectComboByTag(SemesterComboBox, "1");
         SelectComboByTag(IntakeCategoryComboBox, "");
+        _suppressEvents = false;
 
-        PopulateDiscountPicker(_options?.Discounts ?? [], selectedId: null);
+        var optRes = await _service.GetOptionsAsync();
+        if (optRes.IsSuccess && optRes.Data is not null)
+        {
+            _options = optRes.Data;
+            PopulateCoursesAndDiscounts();
+            _suppressEvents = true;
+            SelectComboByTag(SemesterComboBox, Math.Max(1, _options.Semester).ToString());
+            MiscFeeBox.Value = ActiveBillingConfig.MiscellaneousFeeFallback;
+            DownpaymentBox.Value = ActiveBillingConfig.DefaultDownpayment;
+            _suppressEvents = false;
+            UpdateHeaderTermAndPeriod();
+            RenderGuardBanners();
+            ApplyTuitionPermissions();
+        }
+        else if (!string.IsNullOrWhiteSpace(optRes.ErrorMessage))
+        {
+            ShowFeedback(InfoBarSeverity.Warning, optRes.ErrorMessage);
+        }
 
-        var cfg = ActiveBillingConfig;
-        MiscFeeBox.Value = cfg.MiscellaneousFeeFallback;
-        DownpaymentBox.Value = cfg.DefaultDownpayment;
-        ManualOverallTuitionBox.Value = double.NaN;
-        CustomDiscountPercentBox.Value = 0;
+        UpdateStepChrome();
+        RenderStudentDetailsCard();
+        RenderCatalogFilterPills();
+        RenderSelectedSubjectsViews();
+        RenderAdditionalFees();
+        RenderAssessmentRail();
 
-        UpdateTermHeaderBadge();
-        UpdateTuitionPermissionControls();
+        CheckForSavedDraft();
+
+        if (_navArgs is not null && (!string.IsNullOrWhiteSpace(_navArgs.PreselectStudentId) || !string.IsNullOrWhiteSpace(_navArgs.FromEnrollmentId)))
+        {
+            await ApplyNavArgsPrefillAsync(_navArgs);
+        }
+        else
+        {
+            await SearchStudentsAsync(string.Empty);
+        }
+    }
+
+    private void PopulateCoursesAndDiscounts()
+    {
+        _suppressEvents = true;
+        CourseComboBox.Items.Clear();
+        if (_options?.Courses is not null)
+        {
+            foreach (var c in _options.Courses)
+            {
+                CourseComboBox.Items.Add(new ComboBoxItem { Content = c.DisplayLabel, Tag = c.Id });
+            }
+            if (CourseComboBox.Items.Count > 0)
+            {
+                CourseComboBox.SelectedIndex = 0;
+            }
+        }
+
+        PopulateDiscountPicker(_options?.Discounts ?? [], null);
         _suppressEvents = false;
     }
 
-    private void PopulateDiscountPicker(List<EnrollmentDiscountOptionDto> discounts, string? selectedId)
+    private void PopulateDiscountPicker(IReadOnlyList<EnrollmentDiscountOptionDto> discounts, string? keepSelectedId)
     {
-        Step4DiscountCombo.Items.Clear();
-        Step4DiscountCombo.Items.Add(new ComboBoxItem { Content = "No Discount Preset (0%)", Tag = "" });
+        var prev = _suppressEvents;
+        _suppressEvents = true;
+        DiscountComboBox.Items.Clear();
+        DiscountComboBox.Items.Add(new ComboBoxItem { Content = "No Discount", Tag = "" });
         foreach (var d in discounts)
         {
-            Step4DiscountCombo.Items.Add(new ComboBoxItem { Content = d.DisplayLabel, Tag = d.Id });
+            DiscountComboBox.Items.Add(new ComboBoxItem { Content = d.DisplayLabel, Tag = d.Id });
         }
-        SelectComboByTag(Step4DiscountCombo, selectedId ?? "");
+
+        if (!string.IsNullOrWhiteSpace(keepSelectedId))
+        {
+            SelectComboByTag(DiscountComboBox, keepSelectedId);
+        }
+        if (DiscountComboBox.SelectedIndex < 0)
+        {
+            DiscountComboBox.SelectedIndex = 0;
+        }
+        _suppressEvents = prev;
     }
 
-    private void UpdateTermHeaderBadge()
+    private void ApplyTuitionPermissions()
     {
-        var sy = (_options?.SchoolYear ?? "2025 - 2026").Replace(" - ", "–");
-        var semLabel = GetSelectedSemester() switch { 2 => "2nd Sem", 3 => "Summer", _ => "1st Sem" };
+        var editable = CanManageTuitionFees;
+        DiscountComboBox.IsEnabled = editable;
+        CreateDiscountPresetBtn.IsEnabled = editable;
+        MiscFeeBox.IsEnabled = editable;
+        CustomDiscountPercentBox.IsEnabled = editable;
+        ManualOverallTuitionBox.IsEnabled = editable;
+        DownpaymentBox.IsEnabled = editable;
+        AddFeeRowBtn.IsEnabled = editable;
+    }
+
+    private async Task ApplyNavArgsPrefillAsync(EnrollmentCreateNavArgs nav)
+    {
+        if (!string.IsNullOrWhiteSpace(nav.FromEnrollmentId))
+        {
+            var detailRes = await _service.GetDetailAsync(nav.FromEnrollmentId);
+            if (detailRes.IsSuccess && detailRes.Data is { } src)
+            {
+                var nextSem = src.Semester == 1 ? 2 : 1;
+                var nextYear = src.Semester == 1 ? src.YearLevel : Math.Min(4, src.YearLevel + 1);
+                _suppressEvents = true;
+                SelectComboByTag(SemesterComboBox, nextSem.ToString());
+                SelectComboByTag(YearLevelComboBox, nextYear.ToString());
+                _suppressEvents = false;
+                UpdateHeaderTermAndPeriod();
+
+                var studentRecordId = !string.IsNullOrWhiteSpace(src.StudentRecordId) ? src.StudentRecordId : nav.PreselectStudentId;
+                if (!string.IsNullOrWhiteSpace(studentRecordId))
+                {
+                    await SearchStudentsAsync(src.StudentName);
+                    await SelectStudentByIdAsync(studentRecordId, src.StudentName, src.StudentId, src.CourseId, src.Program, nextYear);
+                    ShowFeedback(InfoBarSeverity.Informational, $"Pre-filled re-enrollment for {src.StudentName} into {GetYearLevelLabel(nextYear)} · {GetSemesterLabel(nextSem)}.");
+                    return;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(nav.PreselectStudentId))
+        {
+            await SearchStudentsAsync(string.Empty);
+            await SelectStudentByIdAsync(nav.PreselectStudentId, null, null, null, null, null);
+        }
+    }
+
+    private void UpdateHeaderTermAndPeriod()
+    {
+        var sy = _options?.SchoolYear ?? "2025 - 2026";
+        var semLabel = GetSemesterLabel(GetSelectedSemester());
         TermHeaderBadgeText.Text = $"{sy} · {semLabel}";
-    }
+        SemesterComboBox.Header = $"Semester ({sy})";
 
-    private void UpdatePeriodBadge()
-    {
-        var period = _studentContext?.EnrollmentPeriod ?? _options?.EnrollmentPeriod;
+        var period = ActivePeriod;
         if (period is null)
         {
             PeriodBadge.Visibility = Visibility.Collapsed;
@@ -231,451 +308,532 @@ public sealed partial class EnrollmentCreatePage : Page
         }
 
         PeriodBadge.Visibility = Visibility.Visible;
-        PeriodBadgeText.Text = string.IsNullOrWhiteSpace(period.PhaseLabel) ? "Open" : period.PhaseLabel;
+        PeriodBadgeText.Text = string.IsNullOrWhiteSpace(period.PhaseLabel) ? "Enrollment Open" : period.PhaseLabel;
         var (bg, fg) = (period.Tone ?? "success").ToLowerInvariant() switch
         {
-            "warning" => ("KoWarningSoftBrush", "KoWarningBrush"),
-            "danger" or "destructive" => ("KoDangerSoftBrush", "KoDangerBrush"),
-            "info" => ("KoInfoSoftBrush", "KoInfoBrush"),
-            _ => ("KoSuccessSoftBrush", "KoSuccessBrush"),
+            "danger" or "destructive" or "error" => (BrushOf("KoDangerSoftBrush"), BrushOf("KoDangerBrush")),
+            "warning" or "amber" => (BrushOf("KoWarningSoftBrush"), BrushOf("KoWarningBrush")),
+            "info" => (BrushOf("KoInfoSoftBrush"), BrushOf("KoInfoBrush")),
+            _ => (BrushOf("KoSuccessSoftBrush"), BrushOf("KoSuccessBrush")),
         };
-        PeriodBadge.Background = BrushOf(bg);
-        PeriodBadgeText.Foreground = BrushOf(fg);
+        PeriodBadge.Background = bg;
+        PeriodBadgeText.Foreground = fg;
+        PeriodBadgeIcon.Foreground = fg;
+        ToolTipService.SetToolTip(PeriodBadge, period.Notes ?? period.PhaseLabel);
     }
 
-    // ======================== FLUID 3-STAGE NAVIGATION ========================
+    // ======================== 4-STEP NAVIGATION (matches create.tsx Stepper) ========================
 
-    private async void StagePill_Click(object sender, RoutedEventArgs e)
+    private async void StepNav_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: string raw } || !int.TryParse(raw, out var target)) return;
-        await GoToStageAsync(target);
-    }
-
-    private async void ChangeStudent_Click(object sender, RoutedEventArgs e) => await GoToStageAsync(1);
-    private async void BackToStage2_Click(object sender, RoutedEventArgs e) => await GoToStageAsync(2);
-    private async void GoToStage3Button_Click(object sender, RoutedEventArgs e) => await GoToStageAsync(3);
-
-    private async Task GoToStageAsync(int targetStage)
-    {
-        targetStage = Math.Clamp(targetStage, 1, 3);
-        if (targetStage >= 2 && !CanEnterStage2)
+        if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out var step))
         {
-            ShowFeedback(InfoBarSeverity.Warning, "Select or register a student first.");
-            return;
+            await GoToStepAsync(step);
         }
-        if (targetStage >= 3 && !CanEnterStage3)
+    }
+
+    private async void PreviousStepButton_Click(object sender, RoutedEventArgs e) => await GoToStepAsync(_currentStep - 1);
+
+    private async void NextStepButton_Click(object sender, RoutedEventArgs e) => await GoToStepAsync(_currentStep + 1);
+
+    private async Task GoToStepAsync(int targetStep)
+    {
+        targetStep = Math.Clamp(targetStep, 1, 4);
+        if (targetStep >= 2 && !CanProceedStep1)
         {
             ShowFeedback(InfoBarSeverity.Warning, HasDuplicateEnrollment
-                ? "This student already has an active enrollment for the selected term. Open it or switch semester/student."
-                : "Add at least one subject to the study load before continuing to Schedule & Billing.");
+                ? "This student already has an enrollment for the selected term."
+                : "Select a student first before picking subjects.");
+            return;
+        }
+        if (targetStep >= 3 && !CanProceedStep2)
+        {
+            ShowFeedback(InfoBarSeverity.Warning, "Add at least one subject to continue to sections and schedule.");
             return;
         }
 
-        _currentStage = targetStage;
+        _currentStep = targetStep;
 
-        // Smooth visual cross-fade via WinUI OpacityTransition
-        SetStageVisible(Stage1View, _currentStage == 1);
-        SetStageVisible(Stage2View, _currentStage == 2);
-        SetStageVisible(Stage3View, _currentStage == 3);
+        Step1Panel.Visibility = _currentStep == 1 ? Visibility.Visible : Visibility.Collapsed;
+        Step2Panel.Visibility = _currentStep == 2 ? Visibility.Visible : Visibility.Collapsed;
+        Step3Panel.Visibility = _currentStep == 3 ? Visibility.Visible : Visibility.Collapsed;
+        Step4Panel.Visibility = _currentStep == 4 ? Visibility.Visible : Visibility.Collapsed;
 
-        UpdateStageChrome();
+        StepContentScroller.ChangeView(null, 0, null, disableAnimation: true);
 
-        if (_currentStage == 1)
+        UpdateStepChrome();
+
+        if (_currentStep == 2 && _catalogSubjects.Count == 0 && _selectedStudent is not null)
         {
-            RenderStudentProgramChips();
-            RenderStudentCards();
-            StudentSearchBox.Focus(FocusState.Programmatic);
+            await LoadCatalogSubjectsAsync();
         }
-        else if (_currentStage == 2)
+        else if (_currentStep == 3)
         {
-            RenderStudentRibbon();
-            if (_catalogSubjects.Count == 0 && !string.IsNullOrWhiteSpace(GetSelectedCourseId()))
-            {
-                await LoadCatalogSubjectsAsync();
-            }
-            else
-            {
-                RenderCatalogSubjects();
-                RenderSelectedSubjects();
-            }
-            RenderAssessmentViews();
+            await EnsureAllSelectedSectionsLoadedAsync();
+            RenderStep3SectionRowsAndTimetable();
         }
-        else if (_currentStage == 3)
+        else if (_currentStep == 4)
         {
-            await EnsureSelectedSectionsLoadedAsync();
-            RenderQuickBlocks();
-            RenderStage3SectionChips();
-            RebuildTimetable();
             RenderAdditionalFees();
-            RenderStage3ChecklistAndOverrides();
-            await RecalculateFeesAsync();
+            RenderPreSubmissionChecklist();
+            ScheduleFeeRecalc();
         }
 
         PersistDraftIfArmed();
     }
 
-    private static void SetStageVisible(UIElement view, bool visible)
+    private void UpdateStepChrome()
     {
-        if (visible)
+        if (_currentStep > 1 && !CanProceedStep1)
         {
-            view.Opacity = 0.01;
-            view.Visibility = Visibility.Visible;
-            view.Opacity = 1.0;
+            _currentStep = 1;
+            Step1Panel.Visibility = Visibility.Visible;
+            Step2Panel.Visibility = Visibility.Collapsed;
+            Step3Panel.Visibility = Visibility.Collapsed;
+            Step4Panel.Visibility = Visibility.Collapsed;
         }
-        else
+        else if (_currentStep > 2 && !CanProceedStep2)
         {
-            view.Visibility = Visibility.Collapsed;
-            view.Opacity = 0;
+            _currentStep = 2;
+            Step1Panel.Visibility = Visibility.Collapsed;
+            Step2Panel.Visibility = Visibility.Visible;
+            Step3Panel.Visibility = Visibility.Collapsed;
+            Step4Panel.Visibility = Visibility.Collapsed;
         }
-    }
-
-    private void UpdateStageChrome()
-    {
-        var stages = new[]
-        {
-            (1, Stage1PillBtn, Stage1Dot, Stage1Num, Stage1Label, _selectedStudent is not null ? _selectedStudent.FullName : "Student", CanEnterStage2 && !HasDuplicateEnrollment),
-            (2, Stage2PillBtn, Stage2Dot, Stage2Num, Stage2Label, _selectedSubjects.Count > 0 ? $"Subjects ({_selectedSubjects.Count})" : "Subjects & Load", CanEnterStage3),
-            (3, Stage3PillBtn, Stage3Dot, Stage3Num, Stage3Label, "Schedule & Billing", false),
-        };
 
         var infoBg = BrushOf("KoInfoBrush");
         var infoSoft = BrushOf("KoInfoSoftBrush");
         var successBg = BrushOf("KoSuccessBrush");
-        var successSoft = BrushOf("KoSuccessSoftBrush");
-        var onAccentFg = BrushOf("TextOnAccentFillColorPrimaryBrush");
-        var subtleBg = BrushOf("SubtleFillColorSecondaryBrush");
-        var mutedFg = BrushOf("TextFillColorSecondaryBrush");
-        var transparent = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+        var neutralDot = BrushOf("SubtleFillColorSecondaryBrush");
+        var onAccent = BrushOf("TextOnAccentFillColorPrimaryBrush");
+        var primaryText = BrushOf("TextFillColorPrimaryBrush");
+        var secondaryText = BrushOf("TextFillColorSecondaryBrush");
+        var hairline = BrushOf("KoHairlineBorderBrush");
 
-        foreach (var (num, btn, dot, numTxt, labelTxt, label, done) in stages)
+        var steps = new[]
         {
-            labelTxt.Text = label.Length > 20 ? label[..19] + "…" : label;
-            var isCurrent = _currentStage == num;
-            var isCompleted = done && num < _currentStage;
+            (Num: 1, Btn: Step1Btn, Dot: Step1Dot, NumText: Step1Num, Title: Step1Title, Completed: CanProceedStep1, Enabled: true),
+            (Num: 2, Btn: Step2Btn, Dot: Step2Dot, NumText: Step2Num, Title: Step2Title, Completed: CanProceedStep2, Enabled: CanProceedStep1),
+            (Num: 3, Btn: Step3Btn, Dot: Step3Dot, NumText: Step3Num, Title: Step3Title, Completed: CanProceedStep2 && _currentStep > 3, Enabled: CanProceedStep2),
+            (Num: 4, Btn: Step4Btn, Dot: Step4Dot, NumText: Step4Num, Title: Step4Title, Completed: false, Enabled: CanProceedStep2),
+        };
 
-            btn.Background = isCurrent ? infoSoft : (isCompleted ? successSoft : transparent);
-            btn.BorderBrush = isCurrent ? infoBg : (isCompleted ? successBg : BrushOf("CardStrokeColorDefaultBrush"));
-            btn.BorderThickness = new Thickness(isCurrent ? 1.5 : 1);
+        foreach (var s in steps)
+        {
+            var isActive = _currentStep == s.Num;
+            s.Btn.IsEnabled = s.Enabled;
+            s.Btn.Opacity = s.Enabled ? 1.0 : 0.48;
+            s.Btn.Background = isActive ? infoSoft : new SolidColorBrush(Colors.Transparent);
 
-            if (isCurrent)
+            if (isActive)
             {
-                dot.Background = infoBg;
-                numTxt.Foreground = onAccentFg;
-                numTxt.Text = num.ToString();
-                labelTxt.Foreground = infoBg;
+                s.Dot.Background = infoBg;
+                s.NumText.Foreground = onAccent;
+                s.NumText.Text = s.Num.ToString();
+                s.Title.Foreground = infoBg;
             }
-            else if (isCompleted)
+            else if (s.Completed)
             {
-                dot.Background = successBg;
-                numTxt.Foreground = onAccentFg;
-                numTxt.Text = "✓";
-                labelTxt.Foreground = successBg;
+                s.Dot.Background = successBg;
+                s.NumText.Foreground = onAccent;
+                s.NumText.Text = "✓";
+                s.Title.Foreground = primaryText;
             }
             else
             {
-                dot.Background = subtleBg;
-                numTxt.Foreground = mutedFg;
-                numTxt.Text = num.ToString();
-                labelTxt.Foreground = mutedFg;
+                s.Dot.Background = neutralDot;
+                s.NumText.Foreground = secondaryText;
+                s.NumText.Text = s.Num.ToString();
+                s.Title.Foreground = secondaryText;
             }
         }
 
-        GoToStage3Button.IsEnabled = CanEnterStage3;
+        StepSep12.Background = CanProceedStep1 ? successBg : hairline;
+        StepSep23.Background = CanProceedStep2 ? successBg : hairline;
+        StepSep34.Background = (CanProceedStep2 && _currentStep >= 4) ? successBg : hairline;
+
+        PreviousStepButton.Visibility = _currentStep > 1 ? Visibility.Visible : Visibility.Collapsed;
+        NextStepButton.Visibility = _currentStep < 4 ? Visibility.Visible : Visibility.Collapsed;
+        DockSubmitButton.Visibility = _currentStep == 4 ? Visibility.Visible : Visibility.Collapsed;
+
+        NextStepButton.IsEnabled = _currentStep switch
+        {
+            1 => CanProceedStep1,
+            2 => CanProceedStep2,
+            3 => CanProceedStep2,
+            _ => false,
+        };
+
+        RailSubmitButton.Visibility = _currentStep == 4 ? Visibility.Visible : Visibility.Collapsed;
+        var canSubmit = CanProceedStep2 && !WindowBlockerActive && !HoldsBlockerActive;
+        DockSubmitButton.IsEnabled = canSubmit;
+        RailSubmitButton.IsEnabled = canSubmit;
     }
 
-    // ======================== STAGE 1: FULL-CANVAS STUDENT SPOTLIGHT ========================
+    // ======================== GUARD BANNERS (matches GuardBanners) ========================
 
-    private void RenderStudentProgramChips()
+    private void RenderGuardBanners()
     {
-        StudentProgramChipsPanel.Children.Clear();
-        var codes = new List<string> { "all" };
-        foreach (var c in _options?.Courses ?? [])
+        if (_studentContext?.ExistingEnrollment is { } dup)
         {
-            if (!string.IsNullOrWhiteSpace(c.Code) && !codes.Contains(c.Code, StringComparer.OrdinalIgnoreCase))
-            {
-                codes.Add(c.Code);
-            }
+            DuplicateEnrollmentBar.Message =
+                $"{_selectedStudent?.FullName ?? "This student"} already has an active enrollment (#{dup.Id} · {dup.Status}) for {dup.SchoolYear} Sem {dup.Semester}. Edit the existing record instead of creating a duplicate.";
+            DuplicateEnrollmentBar.IsOpen = true;
+            OpenDuplicateHeaderBtn.Content = $"Open Enrollment #{dup.Id}";
+            OpenDuplicateHeaderBtn.Visibility = Visibility.Visible;
         }
-        foreach (var s in _allStudents)
+        else
         {
-            if (!string.IsNullOrWhiteSpace(s.CourseCode) && !codes.Contains(s.CourseCode, StringComparer.OrdinalIgnoreCase))
-            {
-                codes.Add(s.CourseCode);
-            }
+            DuplicateEnrollmentBar.IsOpen = false;
+            OpenDuplicateHeaderBtn.Visibility = Visibility.Collapsed;
         }
 
-        foreach (var code in codes.Take(10))
+        var period = ActivePeriod;
+        if (period is not null && (WindowRequiresOverride || period.IsLate))
         {
-            var isActive = string.Equals(_studentProgramFilter, code, StringComparison.OrdinalIgnoreCase);
-            var captured = code;
-            var btn = new Button
+            var isBlocking = WindowRequiresOverride;
+            var accent = isBlocking ? BrushOf("KoDangerBrush") : BrushOf("KoWarningBrush");
+            var soft = isBlocking ? BrushOf("KoDangerSoftBrush") : BrushOf("KoWarningSoftBrush");
+
+            WindowGuardBanner.Background = soft;
+            WindowGuardBanner.BorderBrush = accent;
+            WindowGuardIcon.Foreground = accent;
+            WindowGuardTitle.Foreground = accent;
+            WindowGuardTitle.Text = isBlocking
+                ? $"Registration window: {period.PhaseLabel}"
+                : $"Late registration active ({period.PhaseLabel})";
+            WindowGuardBadge.Background = soft;
+            WindowGuardBadgeText.Foreground = accent;
+            WindowGuardBadgeText.Text = period.PhaseLabel;
+
+            WindowGuardMessage.Text = isBlocking
+                ? (string.IsNullOrWhiteSpace(period.Notes) ? "The active enrollment window is closed. Enable administrator window override to continue." : period.Notes)
+                : (period.AutoApplyLateFee && period.LateFeeAmount > 0
+                    ? $"A late fee ({period.LateFeeLabel ?? "Late Registration Fee"}: {FormatPhp(period.LateFeeAmount)}) will be appended automatically on submit."
+                    : (period.Notes ?? "Late enrollment period is active."));
+
+            OverrideWindowCheck.Visibility = isBlocking ? Visibility.Visible : Visibility.Collapsed;
+            WindowGuardBanner.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            WindowGuardBanner.Visibility = Visibility.Collapsed;
+        }
+
+        var holds = BlockingHolds;
+        var count = Math.Max(holds.Count, _studentContext?.BlockingHoldsCount ?? 0);
+        HoldsListPanel.Children.Clear();
+        if (count > 0)
+        {
+            HoldsGuardTitle.Text = $"{count} active blocking hold{(count == 1 ? "" : "s")}";
+            if (holds.Count > 0)
             {
-                Height = 28,
-                Padding = new Thickness(11, 0, 11, 0),
-                CornerRadius = new CornerRadius(14),
-                FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Content = code == "all" ? "All Programs" : code,
-                Background = BrushOf(isActive ? "KoInfoBrush" : "KoSurfaceSubtleBrush"),
-                BorderBrush = BrushOf(isActive ? "KoInfoBrush" : "CardStrokeColorDefaultBrush"),
-                Foreground = BrushOf(isActive ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorPrimaryBrush"),
-            };
-            btn.Click += (_, _) =>
+                foreach (var h in holds)
+                {
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
+                    row.Children.Add(MakePill(
+                        string.IsNullOrWhiteSpace(h.OfficeLabel) ? "Registrar" : h.OfficeLabel,
+                        BrushOf("CardBackgroundFillColorDefaultBrush"),
+                        BrushOf("TextFillColorPrimaryBrush"),
+                        fontSize: 10.5,
+                        borderBrush: BrushOf("CardStrokeColorDefaultBrush")));
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = string.IsNullOrWhiteSpace(h.Reason) ? h.Title : $"{h.Title} — {h.Reason}",
+                        FontSize = 12,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextWrapping = TextWrapping.Wrap,
+                    });
+                    HoldsListPanel.Children.Add(row);
+                }
+            }
+            else
             {
-                _studentProgramFilter = captured;
-                RenderStudentProgramChips();
-                RenderStudentCards();
-            };
-            StudentProgramChipsPanel.Children.Add(btn);
+                HoldsListPanel.Children.Add(new TextBlock
+                {
+                    Text = "One or more office clearance holds are currently blocking enrollment.",
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            HoldsOverrideContainer.Visibility = Visibility.Visible;
+            OverrideHoldsReasonBox.Visibility = OverrideHoldsCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            HoldsGuardBanner.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            HoldsGuardBanner.Visibility = Visibility.Collapsed;
         }
     }
 
-    private async void StudentSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    private void OverrideToggle_Changed(object sender, RoutedEventArgs e)
     {
-        var q = StudentSearchBox.Text.Trim();
+        if (!IsLoaded || _suppressEvents) return;
+        OverrideHoldsReasonBox.Visibility = OverrideHoldsCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        _isDirty = true;
+        UpdateStepChrome();
+        if (_currentStep == 4) RenderPreSubmissionChecklist();
+        PersistDraftIfArmed();
+    }
+
+    private void OverrideReasonBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsLoaded || _suppressEvents) return;
+        _isDirty = true;
+        UpdateStepChrome();
+        if (_currentStep == 4) RenderPreSubmissionChecklist();
+        PersistDraftIfArmed();
+    }
+
+    // ======================== STEP 1: FIND STUDENT & SELECTED STUDENT/TERM ========================
+
+    private void StudentSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsLoaded || _suppressEvents) return;
+        var q = StudentSearchBox.Text?.Trim() ?? string.Empty;
         ClearStudentSearchBtn.Visibility = string.IsNullOrEmpty(q) ? Visibility.Collapsed : Visibility.Visible;
+
         _studentSearchCts?.Cancel();
+        _studentSearchCts = new CancellationTokenSource();
+        var token = _studentSearchCts.Token;
 
-        if (q.Length < 2)
+        _ = Task.Run(async () =>
         {
-            _serverSearchStudents = null;
-            StudentSearchRing.IsActive = false;
-            StudentSearchRing.Visibility = Visibility.Collapsed;
-            RenderStudentCards();
-            return;
-        }
-
-        var cts = new CancellationTokenSource();
-        _studentSearchCts = cts;
-        StudentSearchRing.IsActive = true;
-        StudentSearchRing.Visibility = Visibility.Visible;
-
-        try
-        {
-            await Task.Delay(200, cts.Token);
-            var res = await _service.SearchIntakeStudentsAsync(q, cts.Token);
-            if (cts.IsCancellationRequested) return;
-            if (res.IsSuccess) _serverSearchStudents = res.Data ?? [];
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        finally
-        {
-            if (!cts.IsCancellationRequested)
+            try
             {
-                StudentSearchRing.IsActive = false;
-                StudentSearchRing.Visibility = Visibility.Collapsed;
+                await Task.Delay(220, token);
+                if (!token.IsCancellationRequested)
+                {
+                    DispatcherQueue.TryEnqueue(() => _ = SearchStudentsAsync(q));
+                }
             }
-        }
-
-        RenderStudentCards();
-    }
-
-    private async void StudentSearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key != VirtualKey.Enter) return;
-        var top = GetFilteredStudents().FirstOrDefault();
-        if (top is not null)
-        {
-            e.Handled = true;
-            await SelectStudentAsync(top, advanceToStage2: true);
-        }
+            catch (TaskCanceledException) { }
+        });
     }
 
     private void ClearStudentSearchBtn_Click(object sender, RoutedEventArgs e)
     {
         StudentSearchBox.Text = string.Empty;
-        StudentSearchBox.Focus(FocusState.Programmatic);
+        ClearStudentSearchBtn.Visibility = Visibility.Collapsed;
+        _ = SearchStudentsAsync(string.Empty);
     }
 
-    private List<EnrollmentStudentOptionDto> GetFilteredStudents()
+    private async void StudentSearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        var q = StudentSearchBox.Text.Trim();
-        var source = _serverSearchStudents ?? _allStudents;
-        IEnumerable<EnrollmentStudentOptionDto> filtered = source;
+        if (e.Key != VirtualKey.Enter || _studentResults.Count == 0) return;
 
-        if (!string.Equals(_studentProgramFilter, "all", StringComparison.OrdinalIgnoreCase))
+        e.Handled = true;
+        var first = _studentResults[0];
+        if (_selectedStudent is not null && string.Equals(_selectedStudent.Id, first.Id, StringComparison.OrdinalIgnoreCase) && CanProceedStep1)
         {
-            filtered = filtered.Where(s => string.Equals(s.CourseCode, _studentProgramFilter, StringComparison.OrdinalIgnoreCase));
+            await GoToStepAsync(2);
         }
-
-        if (!string.IsNullOrWhiteSpace(q))
+        else
         {
-            filtered = filtered.Where(s =>
-                s.FullName.Contains(q, StringComparison.OrdinalIgnoreCase)
-                || s.StudentId.Contains(q, StringComparison.OrdinalIgnoreCase)
-                || s.CourseCode.Contains(q, StringComparison.OrdinalIgnoreCase));
+            await SelectStudentAsync(first);
         }
-
-        return filtered.Take(24).ToList();
     }
 
-    private void RenderStudentCards()
+    private async Task SearchStudentsAsync(string query)
     {
-        StudentCardsGrid.Children.Clear();
-        StudentCardsGrid.RowDefinitions.Clear();
-        StudentCardsGrid.ColumnDefinitions.Clear();
-        StudentCardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        StudentCardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-        var q = StudentSearchBox.Text.Trim();
-        var matches = GetFilteredStudents();
-        StudentResultsCountText.Text = matches.Count == 0
-            ? "No matches"
-            : $"{matches.Count} student{(matches.Count == 1 ? "" : "s")} · Press Enter or click to enroll";
-
-        if (matches.Count == 0)
+        StudentSearchRing.IsActive = true;
+        StudentSearchRing.Visibility = Visibility.Visible;
+        try
         {
-            StudentCardsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var empty = new Border
+            var res = await _service.SearchIntakeStudentsAsync(query);
+            if (res.IsSuccess && res.Data is { Count: > 0 })
             {
-                Padding = new Thickness(24, 24, 24, 24),
-                CornerRadius = new CornerRadius(10),
-                Background = BrushOf("CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = BrushOf("CardStrokeColorDefaultBrush"),
-                BorderThickness = new Thickness(1),
-                Child = new StackPanel
-                {
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Spacing = 8,
-                    Children =
-                    {
-                        new FontIcon { Glyph = "\uE721", FontSize = 24, Foreground = BrushOf("TextFillColorSecondaryBrush") },
-                        new TextBlock { Text = "No matching students found", FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center },
-                        new TextBlock { Text = "Try clearing the filter or click 'Register Walk-In Student' above to add a new student.", FontSize = 12, Foreground = BrushOf("TextFillColorSecondaryBrush"), HorizontalAlignment = HorizontalAlignment.Center },
-                    },
-                },
+                _studentResults = res.Data;
+            }
+            else if (string.IsNullOrWhiteSpace(query) && _options?.Students is { Count: > 0 })
+            {
+                _studentResults = _options.Students;
+            }
+            else
+            {
+                _studentResults = res.IsSuccess && res.Data is not null ? res.Data : [];
+            }
+            RenderStudentResultsList();
+        }
+        finally
+        {
+            StudentSearchRing.IsActive = false;
+            StudentSearchRing.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void RenderStudentResultsList()
+    {
+        StudentResultsPanel.Children.Clear();
+        StudentShownCountText.Text = $"{_studentResults.Count} shown";
+
+        if (_studentResults.Count == 0)
+        {
+            var empty = new StackPanel
+            {
+                Padding = new Thickness(18, 26, 18, 26),
+                Spacing = 8,
+                HorizontalAlignment = HorizontalAlignment.Center,
             };
-            Grid.SetRow(empty, 0);
-            Grid.SetColumnSpan(empty, 2);
-            StudentCardsGrid.Children.Add(empty);
+            empty.Children.Add(new TextBlock { Text = "No matching students found", FontSize = 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+            empty.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(StudentSearchBox.Text)
+                    ? "Type a student name or ID number to search."
+                    : $"No student records matched \"{StudentSearchBox.Text.Trim()}\".",
+                FontSize = 12,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+            });
+            var quickBtn = new Button { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
+            var qSp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            qSp.Children.Add(new FontIcon { Glyph = "\uE710", FontSize = 11 });
+            qSp.Children.Add(new TextBlock { Text = "Quick-Create Walk-In Student", FontSize = 12, FontWeight = FontWeights.SemiBold });
+            quickBtn.Content = qSp;
+            quickBtn.Click += QuickCreateStudent_Click;
+            empty.Children.Add(quickBtn);
+            StudentResultsPanel.Children.Add(empty);
             return;
         }
 
-        var mono = new FontFamily("Cascadia Mono, Consolas");
-        var totalRows = (matches.Count + 1) / 2;
-        for (var r = 0; r < totalRows; r++)
-        {
-            StudentCardsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        }
+        var hairline = BrushOf("KoHairlineBorderBrush");
+        var infoBrush = BrushOf("KoInfoBrush");
+        var infoSoft = BrushOf("KoInfoSoftBrush");
+        var onAccent = BrushOf("TextOnAccentFillColorPrimaryBrush");
+        var mutedBg = BrushOf("KoSurfaceSubtleBrush");
 
-        for (var i = 0; i < matches.Count; i++)
+        for (int i = 0; i < _studentResults.Count; i++)
         {
-            var student = matches[i];
-            var isSelected = _selectedStudent is not null && string.Equals(_selectedStudent.Id, student.Id, StringComparison.OrdinalIgnoreCase);
+            var student = _studentResults[i];
+            var isSelected = _selectedStudent is not null &&
+                string.Equals(_selectedStudent.Id, student.Id, StringComparison.OrdinalIgnoreCase);
 
-            var cardBtn = new Button
+            var rowBtn = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(14, 12, 14, 12),
-                CornerRadius = new CornerRadius(10),
-                Background = BrushOf(isSelected ? "KoSuccessSoftBrush" : "CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = BrushOf(isSelected ? "KoSuccessBrush" : "CardStrokeColorDefaultBrush"),
-                BorderThickness = new Thickness(isSelected ? 1.5 : 1),
+                Padding = new Thickness(14, 10, 14, 10),
+                CornerRadius = new CornerRadius(0),
+                BorderThickness = i < _studentResults.Count - 1 ? new Thickness(0, 0, 0, 1) : new Thickness(0),
+                BorderBrush = hairline,
+                Background = isSelected ? infoSoft : new SolidColorBrush(Colors.Transparent),
             };
 
-            var g = new Grid { ColumnSpacing = 12 };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var grid = new Grid { ColumnSpacing = 12 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var avatar = new PersonPicture { Width = 40, Height = 40, DisplayName = student.FullName, VerticalAlignment = VerticalAlignment.Center };
-
-            var info = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-            info.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(this, student.FullName, q, fontSize: 14, baseWeight: FontWeights.Bold));
-
-            var pills = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            pills.Children.Add(new Border
+            var initialsBorder = new Border
             {
-                Padding = new Thickness(6, 1, 6, 2),
-                CornerRadius = new CornerRadius(4),
-                Background = BrushOf("KoSurfaceSubtleBrush"),
-                Child = EnterpriseVisualHelper.BuildHighlightedText(this, student.StudentId, q, fontSize: 11, baseWeight: FontWeights.SemiBold, defaultFgKey: "TextFillColorSecondaryBrush", fontFamily: mono),
+                Width = 34,
+                Height = 34,
+                CornerRadius = new CornerRadius(17),
+                Background = isSelected ? infoBrush : mutedBg,
+                BorderBrush = isSelected ? infoBrush : BrushOf("CardStrokeColorDefaultBrush"),
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            initialsBorder.Child = new TextBlock
+            {
+                Text = GetInitials(student.FullName),
+                FontSize = 12,
+                FontWeight = FontWeights.Bold,
+                Foreground = isSelected ? onAccent : BrushOf("TextFillColorPrimaryBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(initialsBorder, 0);
+            grid.Children.Add(initialsBorder);
+
+            var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(new TextBlock
+            {
+                Text = student.FullName,
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis,
             });
+
+            var metaRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            if (!string.IsNullOrWhiteSpace(student.StudentId))
+            {
+                metaRow.Children.Add(new TextBlock
+                {
+                    Text = student.StudentId,
+                    FontSize = 11.5,
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            }
             if (!string.IsNullOrWhiteSpace(student.CourseCode))
             {
-                pills.Children.Add(EnterpriseVisualHelper.CreateProgramBadge(this, student.CourseCode, q));
+                metaRow.Children.Add(new TextBlock { Text = "·", FontSize = 11.5, Foreground = BrushOf("TextFillColorTertiaryBrush"), VerticalAlignment = VerticalAlignment.Center });
+                metaRow.Children.Add(EnterpriseVisualHelper.CreateProgramBadge(this, student.CourseCode));
             }
-            pills.Children.Add(BuildMiniBadge($"Year {student.AcademicYear}", "KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"));
-            info.Children.Add(pills);
-
-            var ctaBadge = new Border
+            if (student.AcademicYear > 0)
             {
-                Width = 30,
-                Height = 30,
-                CornerRadius = new CornerRadius(15),
-                VerticalAlignment = VerticalAlignment.Center,
-                Background = BrushOf(isSelected ? "KoSuccessBrush" : "KoInfoSoftBrush"),
-                Child = new FontIcon
+                metaRow.Children.Add(new TextBlock { Text = "·", FontSize = 11.5, Foreground = BrushOf("TextFillColorTertiaryBrush"), VerticalAlignment = VerticalAlignment.Center });
+                metaRow.Children.Add(new TextBlock
                 {
-                    Glyph = isSelected ? "\uE73E" : "\uE72A",
-                    FontSize = 12,
-                    Foreground = BrushOf(isSelected ? "TextOnAccentFillColorPrimaryBrush" : "KoInfoBrush"),
-                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Text = GetYearLevelLabel(student.AcademicYear),
+                    FontSize = 11.5,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
                     VerticalAlignment = VerticalAlignment.Center,
-                },
-            };
-
-            Grid.SetColumn(avatar, 0);
+                });
+            }
+            info.Children.Add(metaRow);
             Grid.SetColumn(info, 1);
-            Grid.SetColumn(ctaBadge, 2);
-            g.Children.Add(avatar);
-            g.Children.Add(info);
-            g.Children.Add(ctaBadge);
-            cardBtn.Content = g;
+            grid.Children.Add(info);
 
-            var captured = student;
-            cardBtn.Click += async (_, _) => await SelectStudentAsync(captured, advanceToStage2: true);
+            if (isSelected)
+            {
+                var selBadge = MakePill("✓ Selected", infoBrush, onAccent, fontSize: 11);
+                selBadge.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(selBadge, 2);
+                grid.Children.Add(selBadge);
+            }
+            else
+            {
+                var selText = new TextBlock
+                {
+                    Text = "Select",
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                Grid.SetColumn(selText, 2);
+                grid.Children.Add(selText);
+            }
 
-            Grid.SetRow(cardBtn, i / 2);
-            Grid.SetColumn(cardBtn, i % 2);
-            StudentCardsGrid.Children.Add(cardBtn);
+            rowBtn.Content = grid;
+            rowBtn.Click += async (_, _) => await SelectStudentAsync(student);
+            rowBtn.DoubleTapped += async (_, _) =>
+            {
+                await SelectStudentAsync(student);
+                if (CanProceedStep1) await GoToStepAsync(2);
+            };
+            StudentResultsPanel.Children.Add(rowBtn);
         }
     }
 
-    private async Task SelectStudentByIdAsync(
-        string studentRecordId,
-        string? fallbackName = null,
-        string? fallbackStudentNo = null,
-        string? fallbackCourseId = null,
-        string? fallbackCourseCode = null,
-        int? overrideYearLevel = null,
-        bool advanceToStage2 = true)
+    private async Task SelectStudentByIdAsync(string id, string? name, string? studentIdNumber, string? courseId, string? courseCode, int? yearLevel)
     {
-        var existing = _allStudents.FirstOrDefault(s =>
-            string.Equals(s.Id, studentRecordId, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(s.StudentId, studentRecordId, StringComparison.OrdinalIgnoreCase));
-
-        if (existing is null)
-        {
-            var ctxRes = await _service.GetIntakeStudentContextAsync(studentRecordId);
-            if (ctxRes.IsSuccess && ctxRes.Data is { } ctx)
-            {
-                existing = new EnrollmentStudentOptionDto(ctx.Id, ctx.StudentId, ctx.FullName, ctx.CourseId, ctx.CourseCode, overrideYearLevel ?? ctx.AcademicYear);
-                _allStudents.Insert(0, existing);
-            }
-            else if (!string.IsNullOrWhiteSpace(fallbackName))
-            {
-                existing = new EnrollmentStudentOptionDto(
-                    studentRecordId,
-                    fallbackStudentNo ?? studentRecordId,
-                    fallbackName,
-                    fallbackCourseId ?? "",
-                    fallbackCourseCode ?? "",
-                    overrideYearLevel ?? 1);
-            }
-        }
-
-        if (existing is not null)
-        {
-            await SelectStudentAsync(existing, overrideYearLevel, advanceToStage2);
-        }
+        var existing = _studentResults.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
+        var target = existing ?? new EnrollmentStudentOptionDto(
+            Id: id,
+            StudentId: studentIdNumber ?? string.Empty,
+            FullName: name ?? "Selected Student",
+            CourseId: courseId ?? string.Empty,
+            CourseCode: courseCode ?? string.Empty,
+            AcademicYear: yearLevel ?? 1);
+        await SelectStudentAsync(target, overrideYearLevel: yearLevel);
     }
 
-    private async Task SelectStudentAsync(EnrollmentStudentOptionDto student, int? overrideYearLevel = null, bool advanceToStage2 = true)
+    private async Task SelectStudentAsync(EnrollmentStudentOptionDto student, int? overrideYearLevel = null)
     {
         var changingStudent = _selectedStudent is null || !string.Equals(_selectedStudent.Id, student.Id, StringComparison.OrdinalIgnoreCase);
         _selectedStudent = student;
@@ -688,6 +846,10 @@ public sealed partial class EnrollmentCreatePage : Page
             _activeConflicts = [];
             _calculatedFees = null;
             _userEditedDownpayment = false;
+            _suppressEvents = true;
+            OverrideHoldsCheck.IsChecked = false;
+            OverrideHoldsReasonBox.Text = string.Empty;
+            _suppressEvents = false;
         }
 
         _suppressEvents = true;
@@ -698,24 +860,23 @@ public sealed partial class EnrollmentCreatePage : Page
         var year = overrideYearLevel ?? Math.Max(1, student.AcademicYear);
         SelectComboByTag(YearLevelComboBox, year.ToString());
         UpdateIntakeCategoryVisibility();
-        UpdateTermHeaderBadge();
         _suppressEvents = false;
 
-        RenderStudentRibbon();
-
-        // Seamlessly enter Stage 2 right away while context & catalog hydrate in parallel!
-        if (advanceToStage2)
-        {
-            await GoToStageAsync(2);
-        }
+        RenderStudentResultsList();
+        RenderStudentDetailsCard();
+        UpdateHeaderTermAndPeriod();
 
         var ctxTask = LoadStudentContextAsync();
         var catTask = LoadCatalogSubjectsAsync();
         await Task.WhenAll(ctxTask, catTask);
 
-        UpdateStageChrome();
-        RenderStudentRibbon();
-        RenderAssessmentViews();
+        UpdateHeaderTermAndPeriod();
+        ApplyTuitionPermissions();
+        RenderStudentDetailsCard();
+        RenderGuardBanners();
+        UpdateStepChrome();
+        RenderSelectedSubjectsViews();
+        RenderAssessmentRail();
         PersistDraftIfArmed();
     }
 
@@ -727,6 +888,16 @@ public sealed partial class EnrollmentCreatePage : Page
 
         _studentContext = res.Data;
         _suppressEvents = true;
+        if (!string.IsNullOrWhiteSpace(_studentContext.FullName))
+        {
+            _selectedStudent = _selectedStudent with
+            {
+                FullName = _studentContext.FullName,
+                StudentId = string.IsNullOrWhiteSpace(_studentContext.StudentId) ? _selectedStudent.StudentId : _studentContext.StudentId,
+                CourseId = string.IsNullOrWhiteSpace(_studentContext.CourseId) ? _selectedStudent.CourseId : _studentContext.CourseId,
+                CourseCode = string.IsNullOrWhiteSpace(_studentContext.CourseCode) ? _selectedStudent.CourseCode : _studentContext.CourseCode,
+            };
+        }
         if (!string.IsNullOrWhiteSpace(_studentContext.CourseId))
         {
             SelectComboByTag(CourseComboBox, _studentContext.CourseId);
@@ -748,98 +919,72 @@ public sealed partial class EnrollmentCreatePage : Page
                 : ActiveBillingConfig.DefaultDownpayment;
         }
         _suppressEvents = false;
-
-        UpdateTuitionPermissionControls();
-        UpdatePeriodBadge();
-        RenderStudentRibbon();
-        RenderStage3ChecklistAndOverrides();
     }
 
-    private async void QuickRegisterStudentButton_Click(object sender, RoutedEventArgs e)
+    private void RenderStudentDetailsCard()
     {
-        var dlg = new QuickCreateStudentDialog(_options?.Courses ?? []) { XamlRoot = XamlRoot };
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary && dlg.CreatedStudent is { } created)
+        if (_selectedStudent is null)
         {
-            _allStudents.Insert(0, created);
-            _serverSearchStudents = null;
-            StudentSearchBox.Text = string.Empty;
-            ShowFeedback(InfoBarSeverity.Success, $"Registered {created.FullName} ({created.StudentId}) — ready to pick subjects.");
-            await SelectStudentAsync(created, advanceToStage2: true);
+            NoStudentEmptyState.Visibility = Visibility.Visible;
+            SelectedStudentDetailsPanel.Visibility = Visibility.Collapsed;
+            return;
         }
-    }
 
-    // ======================== STAGE 2: STUDENT RIBBON & DUAL-PANE SUBJECT STUDIO ========================
-
-    private void RenderStudentRibbon()
-    {
-        if (_selectedStudent is null) return;
+        NoStudentEmptyState.Visibility = Visibility.Collapsed;
+        SelectedStudentDetailsPanel.Visibility = Visibility.Visible;
 
         SelectedStudentAvatar.DisplayName = _selectedStudent.FullName;
         SelectedStudentNameText.Text = _selectedStudent.FullName;
-        RibbonAccentBar.Background = BrushOf(HasDuplicateEnrollment ? "KoDangerBrush" : "KoSuccessBrush");
 
-        SelectedStudentBadgesPanel.Children.Clear();
-        SelectedStudentBadgesPanel.Children.Add(BuildMiniBadge($"ID {_selectedStudent.StudentId}", "KoSurfaceSubtleBrush", "TextFillColorPrimaryBrush"));
-        var progCode = GetSelectedCourseCode();
-        if (!string.IsNullOrWhiteSpace(progCode))
-        {
-            SelectedStudentBadgesPanel.Children.Add(EnterpriseVisualHelper.CreateProgramBadge(this, progCode));
-        }
+        var idNum = !string.IsNullOrWhiteSpace(_studentContext?.StudentId)
+            ? _studentContext.StudentId
+            : _selectedStudent.StudentId;
+        SelectedStudentIdBadge.Visibility = string.IsNullOrWhiteSpace(idNum) ? Visibility.Collapsed : Visibility.Visible;
+        SelectedStudentIdText.Text = idNum;
 
-        if (!string.IsNullOrWhiteSpace(_studentContext?.ScholarshipLabel))
-        {
-            SelectedScholarshipBadge.Visibility = Visibility.Visible;
-            SelectedScholarshipText.Text = _studentContext.ScholarshipLabel;
-        }
-        else
-        {
-            SelectedScholarshipBadge.Visibility = Visibility.Collapsed;
-        }
+        var scholarship = _studentContext?.ScholarshipLabel ?? _studentContext?.ScholarshipType;
+        var hasScholar = !string.IsNullOrWhiteSpace(scholarship) && !string.Equals(scholarship, "none", StringComparison.OrdinalIgnoreCase);
+        SelectedScholarshipBadge.Visibility = hasScholar ? Visibility.Visible : Visibility.Collapsed;
+        if (hasScholar) SelectedScholarshipText.Text = scholarship!;
+
+        var courseCode = !string.IsNullOrWhiteSpace(_studentContext?.CourseCode) ? _studentContext.CourseCode : (_selectedStudent.CourseCode ?? GetSelectedCourseCode());
+        var courseName = _studentContext?.CourseName ?? _options?.Courses?.FirstOrDefault(c => c.Id == GetSelectedCourseId())?.Title;
+        SelectedStudentProgramText.Text = string.IsNullOrWhiteSpace(courseCode)
+            ? "No Program Assigned"
+            : (string.IsNullOrWhiteSpace(courseName) ? courseCode : $"{courseCode} · {courseName}");
 
         if (_studentContext?.ChecklistSummary is { } chk)
         {
             ChecklistProgressPanel.Visibility = Visibility.Visible;
-            ChecklistProgressBar.Value = Math.Clamp(chk.ProgressPercentage, 0, 100);
-            ChecklistProgressBar.Foreground = BrushOf(chk.ProgressPercentage >= 75 ? "KoSuccessBrush" : (chk.ProgressPercentage >= 40 ? "KoInfoBrush" : "KoWarningBrush"));
-            ChecklistSummaryText.Text = $"{chk.ProgressPercentage:0.#}% · {chk.CompletedSubjectsCount} passed";
+            var pct = Math.Clamp(chk.ProgressPercentage, 0, 100);
+            ChecklistPercentText.Text = $"{pct:0}%";
+            ChecklistProgressBar.Value = pct;
+            ChecklistPassedText.Text = $"{chk.CompletedSubjectsCount} passed";
+            if (chk.FailedRetakesCount > 0)
+            {
+                ChecklistRetakesText.Text = $"{chk.FailedRetakesCount} retake(s)";
+                ChecklistRetakesText.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ChecklistRetakesText.Visibility = Visibility.Collapsed;
+            }
         }
         else
         {
             ChecklistProgressPanel.Visibility = Visibility.Collapsed;
         }
-
-        if (_studentContext?.ExistingEnrollment is { } dup)
-        {
-            DuplicateEnrollmentBar.IsOpen = true;
-            DuplicateEnrollmentBar.Message = $"{_selectedStudent.FullName} already has an active enrollment (#{dup.Id}, Status: {dup.Status}) for SY {dup.SchoolYear} (Sem {dup.Semester}).";
-        }
-        else
-        {
-            DuplicateEnrollmentBar.IsOpen = false;
-        }
-
-        var blockingHolds = _studentContext?.BlockingHoldsCount ?? 0;
-        var activeHolds = _studentContext?.ActiveHolds ?? [];
-        if (blockingHolds > 0 || activeHolds.Count > 0)
-        {
-            StudentHoldsBar.IsOpen = true;
-            StudentHoldsBar.Severity = blockingHolds > 0 ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
-            var titles = activeHolds.Take(3).Select(h => $"{h.OfficeLabel}: {h.Title}");
-            StudentHoldsBar.Message = blockingHolds > 0
-                ? $"{blockingHolds} blocking hold(s) require an audited override in Schedule & Billing ({string.Join("; ", titles)})."
-                : $"{activeHolds.Count} advisory hold(s) on record ({string.Join("; ", titles)}).";
-        }
-        else
-        {
-            StudentHoldsBar.IsOpen = false;
-        }
     }
 
-    private void OpenDuplicateEnrollmentBtn_Click(object sender, RoutedEventArgs e)
+    private async void QuickCreateStudent_Click(object sender, RoutedEventArgs e)
     {
-        if (_studentContext?.ExistingEnrollment is { } dup)
+        var dlg = new QuickCreateStudentDialog(_options?.Courses ?? []) { XamlRoot = XamlRoot };
+        await dlg.ShowAsync();
+        if (dlg.CreatedStudent is { } created)
         {
-            Frame?.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(dup.Id, [dup.Id]));
+            ShowFeedback(InfoBarSeverity.Success, $"Registered walk-in student {created.FullName} ({created.StudentId}).");
+            await SearchStudentsAsync(created.FullName);
+            await SelectStudentAsync(created);
         }
     }
 
@@ -847,26 +992,18 @@ public sealed partial class EnrollmentCreatePage : Page
     {
         if (!IsLoaded || _suppressEvents) return;
         _isDirty = true;
-        UpdateTermHeaderBadge();
         UpdateIntakeCategoryVisibility();
-
-        var course = _options?.Courses?.FirstOrDefault(c => c.Id == GetSelectedCourseId());
-        if (course is not null && course.MiscellaneousFee > 0)
-        {
-            _suppressEvents = true;
-            MiscFeeBox.Value = course.MiscellaneousFee;
-            _suppressEvents = false;
-        }
+        UpdateHeaderTermAndPeriod();
+        RenderStudentDetailsCard();
 
         if (_selectedStudent is not null)
         {
-            _loadedSectionsBySubject.Clear();
-            await LoadStudentContextAsync();
             await LoadCatalogSubjectsAsync();
-            RenderStudentRibbon();
-            ScheduleFeeRecalc();
+            await LoadStudentContextAsync();
+            RenderGuardBanners();
+            UpdateStepChrome();
         }
-        UpdateStageChrome();
+        ScheduleFeeRecalc();
         PersistDraftIfArmed();
     }
 
@@ -882,1083 +1019,1555 @@ public sealed partial class EnrollmentCreatePage : Page
         IntakeCategoryComboBox.Visibility = GetSelectedYearLevel() == 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void UpdateTuitionPermissionControls()
+    private void OpenDuplicateEnrollmentBtn_Click(object sender, RoutedEventArgs e)
     {
-        var canManage = CanManageTuitionFees;
-        Step4DiscountCombo.IsEnabled = canManage;
-        CustomDiscountPercentBox.IsEnabled = canManage;
-        MiscFeeBox.IsEnabled = canManage;
-        ManualOverallTuitionBox.IsEnabled = canManage;
-        NewDiscountPresetButton.IsEnabled = canManage;
-        AddAdditionalFeeButton.IsEnabled = canManage;
-        TuitionPermissionHintText.Visibility = canManage ? Visibility.Collapsed : Visibility.Visible;
-        TuitionPermissionHintText.Text = "Read-only tuition permissions: standard course rates apply automatically.";
+        if (_studentContext?.ExistingEnrollment is { } dup)
+        {
+            Frame?.Navigate(typeof(EnrollmentDetailPage), dup.Id);
+        }
     }
+
+    // ======================== STEP 2: SUBJECT CATALOG & DRAFT SUBJECT LOAD ========================
 
     private async Task LoadCatalogSubjectsAsync()
     {
         var courseId = GetSelectedCourseId();
-        if (string.IsNullOrWhiteSpace(courseId)) return;
+        var year = GetSelectedYearLevel();
+        var sem = GetSelectedSemester();
+        CatalogSubtitleText.Text = $"Year {year} · Sem {sem} Curriculum";
+
+        if (string.IsNullOrWhiteSpace(courseId))
+        {
+            _catalogSubjects = [];
+            RenderCatalogFilterPills();
+            RenderCatalogSubjects();
+            return;
+        }
 
         CatalogLoadingRing.IsActive = true;
         CatalogLoadingRing.Visibility = Visibility.Visible;
+        try
+        {
+            var res = await _service.GetIntakeSubjectsAsync(
+                courseId,
+                _selectedStudent?.Id,
+                year,
+                sem,
+                CatalogSearchBox.Text?.Trim(),
+                "all");
 
-        var res = await _service.GetIntakeSubjectsAsync(
-            courseId,
-            _selectedStudent?.Id,
-            GetSelectedYearLevel(),
-            GetSelectedSemester(),
-            CatalogSearchBox.Text.Trim(),
-            _catalogFilter);
+            _catalogSubjects = res.IsSuccess && res.Data is not null ? res.Data : [];
+            await EnsureCourseRatesAsync();
 
-        CatalogLoadingRing.IsActive = false;
-        CatalogLoadingRing.Visibility = Visibility.Collapsed;
+            if (_activeCatalogFilter == "recommended" && !_catalogSubjects.Any(s => s.Recommended) && _catalogSubjects.Count > 0)
+            {
+                _activeCatalogFilter = "all";
+            }
 
-        _catalogSubjects = res.IsSuccess ? (res.Data ?? []) : [];
-        await EnsureCourseRatesAsync(_catalogSubjects);
-        RenderCatalogSubjects();
-        RenderSelectedSubjects();
+            RenderCatalogFilterPills();
+            RenderCatalogSubjects();
+        }
+        finally
+        {
+            CatalogLoadingRing.IsActive = false;
+            CatalogLoadingRing.Visibility = Visibility.Collapsed;
+        }
     }
 
-    private async Task EnsureCourseRatesAsync(IEnumerable<IntakeSubjectDto> subjects)
+    private async Task EnsureCourseRatesAsync()
     {
         var courseId = GetSelectedCourseId();
         if (_options?.Courses is null || string.IsNullOrWhiteSpace(courseId) || !int.TryParse(_selectedStudent?.Id, out var studentRecordId))
-        {
             return;
-        }
 
         var course = _options.Courses.FirstOrDefault(c => c.Id == courseId);
-        if (course is null || course.LecPerUnit > 0)
-        {
-            return;
-        }
+        if (course is null || course.LecPerUnit > 0) return;
 
-        var candidates = subjects
-            .Select(s => new RateProbeCandidate(
-                int.TryParse(s.Id, out var probeId) ? probeId : 0, s.Code, (int)Math.Round(s.Lecture), (int)Math.Round(s.Laboratory)))
-            .ToList();
+        var candidates = _catalogSubjects.Select(s => new RateProbeCandidate(
+            int.TryParse(s.Id, out var id) ? id : 0,
+            s.Code,
+            (int)Math.Round(s.Lecture),
+            (int)Math.Round(s.Laboratory))).ToList();
+        if (candidates.Count == 0) return;
+
         var (lec, lab) = await _service.ProbeCourseRatesAsync(
-            studentRecordId, courseId, candidates, ActiveBillingConfig, _options.SchoolYear, _options.Semester);
-        if (lec <= 0 && lab <= 0)
-        {
-            return;
-        }
+            studentRecordId, courseId, candidates, ActiveBillingConfig, _options.SchoolYear, GetSelectedSemester());
+        if (lec <= 0 && lab <= 0) return;
 
-        var updated = _options.Courses
+        var updatedCourses = _options.Courses
             .Select(c => c.Id == courseId
                 ? c with { LecPerUnit = lec > 0 ? lec : c.LecPerUnit, LabPerUnit = lab > 0 ? lab : c.LabPerUnit }
                 : c)
             .ToList();
-        _options = _options with { Courses = updated };
+        _options = _options with { Courses = updatedCourses };
 
-        foreach (var draft in _selectedSubjects)
+        foreach (var item in _selectedSubjects)
         {
-            if (draft.LecPerUnit <= 0) draft.LecPerUnit = lec;
-            if (draft.LabPerUnit <= 0) draft.LabPerUnit = lab;
+            if (item.LecPerUnit <= 0 && lec > 0) item.LecPerUnit = lec;
+            if (item.LabPerUnit <= 0 && lab > 0) item.LabPerUnit = lab;
         }
     }
 
-    private async void CatalogFilterBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    private void CatalogSearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (!IsLoaded || _suppressEvents) return;
-        if (sender.SelectedItem?.Tag is string tag)
-        {
-            _catalogFilter = tag;
-            if (_selectedStudent is not null) await LoadCatalogSubjectsAsync();
-        }
-    }
+        var q = CatalogSearchBox.Text?.Trim() ?? string.Empty;
+        ClearCatalogSearchBtn.Visibility = string.IsNullOrEmpty(q) ? Visibility.Collapsed : Visibility.Visible;
 
-    private async void CatalogSearchBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
         _catalogSearchCts?.Cancel();
-        var cts = new CancellationTokenSource();
-        _catalogSearchCts = cts;
-        try
+        _catalogSearchCts = new CancellationTokenSource();
+        var token = _catalogSearchCts.Token;
+
+        _ = Task.Run(async () =>
         {
-            await Task.Delay(200, cts.Token);
-            if (!cts.IsCancellationRequested && _selectedStudent is not null)
+            try
             {
-                await LoadCatalogSubjectsAsync();
+                await Task.Delay(200, token);
+                if (!token.IsCancellationRequested)
+                {
+                    DispatcherQueue.TryEnqueue(() => _ = LoadCatalogSubjectsAsync());
+                }
             }
-        }
-        catch (OperationCanceledException) { }
+            catch (TaskCanceledException) { }
+        });
     }
 
-    private async void LoadRecommendedButton_Click(object sender, RoutedEventArgs e)
+    private void ClearCatalogSearchBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(GetSelectedCourseId())) return;
-        var res = await _service.GetIntakeSubjectsAsync(
-            GetSelectedCourseId()!,
-            _selectedStudent?.Id,
-            GetSelectedYearLevel(),
-            GetSelectedSemester(),
-            null,
-            "recommended");
-        var recommended = res.IsSuccess ? (res.Data ?? []) : _catalogSubjects.Where(s => s.Recommended).ToList();
-        await EnsureCourseRatesAsync(recommended);
+        CatalogSearchBox.Text = string.Empty;
+        ClearCatalogSearchBtn.Visibility = Visibility.Collapsed;
+        _ = LoadCatalogSubjectsAsync();
+    }
 
-        var added = 0;
-        var course = _options?.Courses?.FirstOrDefault(c => c.Id == GetSelectedCourseId());
-        foreach (var sub in recommended)
+    private void RenderCatalogFilterPills()
+    {
+        CatalogFilterPillsPanel.Children.Clear();
+        var enrolledIds = _selectedSubjects.Select(s => s.SubjectId).ToHashSet();
+
+        int recCount = 0, recPending = 0, hasClassesCount = 0, retakesCount = 0;
+        foreach (var s in _catalogSubjects)
         {
-            if (!int.TryParse(sub.Id, out var sid) || _selectedSubjects.Any(x => x.SubjectId == sid)) continue;
-            _selectedSubjects.Add(EnrollmentSubjectDraft.FromIntakeSubject(sub, course?.LecPerUnit ?? 0, course?.LabPerUnit ?? 0));
-            added++;
+            var parsedId = int.TryParse(s.Id, out var sid) ? sid : 0;
+            if (s.Recommended)
+            {
+                recCount++;
+                if (parsedId > 0 && !enrolledIds.Contains(parsedId)) recPending++;
+            }
+            if (s.HasClasses) hasClassesCount++;
+            if (s.IsFailedRetake) retakesCount++;
         }
 
-        _isDirty = true;
-        RenderCatalogSubjects();
-        RenderSelectedSubjects();
-        UpdateStageChrome();
-        ScheduleFeeRecalc();
-        PersistDraftIfArmed();
-        ShowFeedback(InfoBarSeverity.Success, added > 0
-            ? $"Added {added} recommended subject(s) to the study load."
-            : "All recommended subjects are already in the study load.");
-    }
+        LoadRecommendedBtnText.Text = $"Load Recommended ({recPending})";
+        LoadRecommendedButton.IsEnabled = recPending > 0;
 
-    private void ClearLoadButton_Click(object sender, RoutedEventArgs e)
-    {
-        _selectedSubjects.Clear();
-        _activeConflicts = [];
-        _calculatedFees = null;
-        _isDirty = true;
-        RenderCatalogSubjects();
-        RenderSelectedSubjects();
-        UpdateStageChrome();
-        RenderAssessmentViews();
-        PersistDraftIfArmed();
+        var tabs = new[]
+        {
+            ("recommended", "Recommended", recCount),
+            ("all", "All", _catalogSubjects.Count),
+            ("has_classes", "Has Classes", hasClassesCount),
+            ("retakes", "Retakes", retakesCount),
+        };
+
+        var infoBg = BrushOf("KoInfoBrush");
+        var infoSoft = BrushOf("KoInfoSoftBrush");
+        var secondary = BrushOf("TextFillColorSecondaryBrush");
+        var mutedBg = BrushOf("KoSurfaceSubtleBrush");
+
+        foreach (var (id, label, count) in tabs)
+        {
+            var isActive = string.Equals(_activeCatalogFilter, id, StringComparison.OrdinalIgnoreCase);
+            var btn = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(9, 0, 8, 0),
+                CornerRadius = new CornerRadius(6),
+                Background = isActive ? infoSoft : new SolidColorBrush(Colors.Transparent),
+                BorderBrush = isActive ? infoBg : new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(1),
+            };
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            sp.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 11.5,
+                FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = isActive ? infoBg : secondary,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            var countBadge = new Border
+            {
+                Padding = new Thickness(5, 0, 5, 1),
+                CornerRadius = new CornerRadius(4),
+                Background = isActive ? infoBg : mutedBg,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            countBadge.Child = new TextBlock
+            {
+                Text = count.ToString(),
+                FontSize = 10,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                FontWeight = FontWeights.SemiBold,
+                Foreground = isActive ? BrushOf("TextOnAccentFillColorPrimaryBrush") : secondary,
+            };
+            sp.Children.Add(countBadge);
+            btn.Content = sp;
+            var tabId = id;
+            btn.Click += (_, _) =>
+            {
+                _activeCatalogFilter = tabId;
+                RenderCatalogFilterPills();
+                RenderCatalogSubjects();
+            };
+            CatalogFilterPillsPanel.Children.Add(btn);
+        }
     }
 
     private void RenderCatalogSubjects()
     {
         CatalogSubjectsPanel.Children.Clear();
-        CatalogCountText.Text = $"{_catalogSubjects.Count} available";
-
-        var recUnadded = _catalogSubjects.Count(s => s.Recommended && int.TryParse(s.Id, out var id) && _selectedSubjects.All(x => x.SubjectId != id));
-        LoadRecommendedBtnText.Text = recUnadded > 0 ? $"Add All Recommended ({recUnadded})" : "Add All Recommended";
-
-        if (_catalogSubjects.Count == 0)
+        var filtered = _activeCatalogFilter switch
         {
-            CatalogSubjectsPanel.Children.Add(new Border
-            {
-                Padding = new Thickness(16, 20, 16, 20),
-                CornerRadius = new CornerRadius(8),
-                Background = BrushOf("KoSurfaceSubtleBrush"),
-                Child = new TextBlock
-                {
-                    Text = "No subjects match the current filter or search term. Try switching to 'All Subjects'.",
-                    FontSize = 12.5,
-                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
-                    TextWrapping = TextWrapping.Wrap,
-                },
-            });
-            return;
-        }
+            "recommended" => _catalogSubjects.Where(s => s.Recommended).ToList(),
+            "has_classes" => _catalogSubjects.Where(s => s.HasClasses).ToList(),
+            "retakes" => _catalogSubjects.Where(s => s.IsFailedRetake).ToList(),
+            _ => _catalogSubjects.ToList(),
+        };
 
-        var mono = new FontFamily("Cascadia Mono, Consolas");
-        var course = _options?.Courses?.FirstOrDefault(c => c.Id == GetSelectedCourseId());
-        var lecRate = course?.LecPerUnit ?? 0;
-        var labRate = course?.LabPerUnit ?? 0;
-
-        foreach (var sub in _catalogSubjects)
+        if (filtered.Count == 0)
         {
-            if (!int.TryParse(sub.Id, out var sid)) continue;
-            var isAdded = _selectedSubjects.Any(x => x.SubjectId == sid);
-
-            var (estLec, estLab, _) = EnrollmentSubjectDraft.ComputeSubjectFee(
-                sub.Code, (int)Math.Round(sub.Lecture), (int)Math.Round(sub.Laboratory),
-                false, false, null, null,
-                sub.LecPerUnit > 0 ? sub.LecPerUnit : lecRate,
-                sub.LabPerUnit > 0 ? sub.LabPerUnit : labRate,
-                ActiveBillingConfig);
-            var estFee = estLec + estLab;
-
-            // Entire catalog card is a 1-click toggle button!
-            var cardBtn = new Button
-            {
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(12, 10, 12, 10),
-                CornerRadius = new CornerRadius(8),
-                Background = BrushOf(isAdded ? "KoSuccessSoftBrush" : "CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = BrushOf(isAdded ? "KoSuccessBrush" : "CardStrokeColorDefaultBrush"),
-                BorderThickness = new Thickness(isAdded ? 1.5 : 1),
-            };
-
-            var g = new Grid { ColumnSpacing = 10 };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var left = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-
-            // Top: Code pill + full title
-            var head = new Grid { ColumnSpacing = 8 };
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var codePill = new Border
-            {
-                Padding = new Thickness(7, 2, 7, 2),
-                CornerRadius = new CornerRadius(4),
-                Background = BrushOf(isAdded ? "KoSuccessBrush" : "KoInfoSoftBrush"),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock
-                {
-                    Text = sub.Code,
-                    FontFamily = mono,
-                    FontSize = 11.5,
-                    FontWeight = FontWeights.Bold,
-                    Foreground = BrushOf(isAdded ? "TextOnAccentFillColorPrimaryBrush" : "KoInfoBrush"),
-                },
-            };
-            var titleTxt = new TextBlock
-            {
-                Text = sub.Title,
-                FontSize = 13,
-                FontWeight = FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            };
-            Grid.SetColumn(codePill, 0);
-            Grid.SetColumn(titleTxt, 1);
-            head.Children.Add(codePill);
-            head.Children.Add(titleTxt);
-            left.Children.Add(head);
-
-            // Bottom meta pills (units, year/sem, price, smart badges)
-            var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-            meta.Children.Add(BuildMiniBadge($"{(int)sub.Lecture}L + {(int)sub.Laboratory}Lab ({sub.Units:0.#}u)", "KoSurfaceSubtleBrush", "TextFillColorPrimaryBrush"));
-            if (estFee > 0)
-            {
-                meta.Children.Add(BuildMiniBadge($"₱{estFee:N0}", "KoSurfaceSubtleBrush", "KoSuccessBrush"));
-            }
-            if (sub.Recommended) meta.Children.Add(BuildIconBadge("\uE734", "Recommended", "KoSuccessSoftBrush", "KoSuccessBrush"));
-            if (sub.IsFailedRetake) meta.Children.Add(BuildIconBadge("\uE72C", "Retake", "KoWarningSoftBrush", "KoWarningBrush"));
-            if (sub.AlreadyPassed) meta.Children.Add(BuildIconBadge("\uE73E", "Passed", "KoInfoSoftBrush", "KoInfoBrush"));
-            if (!sub.PrerequisiteSatisfied) meta.Children.Add(BuildIconBadge("\uE7BA", $"Prereq: {sub.MissingPrerequisite}", "KoDangerSoftBrush", "KoDangerBrush"));
-            if (!sub.HasClasses) meta.Children.Add(BuildIconBadge("\uE787", "No Classes", "KoWarningSoftBrush", "KoWarningBrush"));
-            left.Children.Add(meta);
-
-            var togglePill = new Border
-            {
-                Padding = new Thickness(10, 5, 10, 5),
-                CornerRadius = new CornerRadius(14),
-                VerticalAlignment = VerticalAlignment.Center,
-                Background = BrushOf(isAdded ? "KoSuccessBrush" : "KoInfoSoftBrush"),
-                Child = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 5,
-                    Children =
-                    {
-                        new FontIcon { Glyph = isAdded ? "\uE73E" : "\uE710", FontSize = 11, Foreground = BrushOf(isAdded ? "TextOnAccentFillColorPrimaryBrush" : "KoInfoBrush") },
-                        new TextBlock { Text = isAdded ? "In Load" : "Add", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf(isAdded ? "TextOnAccentFillColorPrimaryBrush" : "KoInfoBrush") },
-                    },
-                },
-            };
-
-            Grid.SetColumn(left, 0);
-            Grid.SetColumn(togglePill, 1);
-            g.Children.Add(left);
-            g.Children.Add(togglePill);
-            cardBtn.Content = g;
-
-            var captured = sub;
-            cardBtn.Click += (_, _) =>
-            {
-                var existing = _selectedSubjects.FirstOrDefault(x => x.SubjectId == sid);
-                if (existing is not null)
-                {
-                    _selectedSubjects.Remove(existing);
-                }
-                else
-                {
-                    _selectedSubjects.Add(EnrollmentSubjectDraft.FromIntakeSubject(captured, lecRate, labRate));
-                }
-                _isDirty = true;
-                RenderCatalogSubjects();
-                RenderSelectedSubjects();
-                UpdateStageChrome();
-                ScheduleFeeRecalc();
-                PersistDraftIfArmed();
-            };
-
-            CatalogSubjectsPanel.Children.Add(cardBtn);
-        }
-    }
-
-    private void RenderSelectedSubjects()
-    {
-        SelectedSubjectsListPanel.Children.Clear();
-        var totalUnits = TotalSelectedUnits;
-        var unitCap = _studentContext?.RecommendedUnitCap ?? 24;
-
-        SelectedLoadSummaryText.Text = _selectedSubjects.Count == 0
-            ? "Pick subjects on the left to build the load"
-            : $"{_selectedSubjects.Count} subject{(_selectedSubjects.Count == 1 ? "" : "s")} · Adjust units, modular, or billing";
-
-        SelectedLoadUnitsBadge.Text = $"{totalUnits} / {unitCap} units";
-        SelectedLoadUnitsPill.Background = BrushOf(totalUnits > unitCap ? "KoWarningSoftBrush" : (totalUnits > 0 ? "KoSuccessSoftBrush" : "KoSurfaceSubtleBrush"));
-        SelectedLoadUnitsBadge.Foreground = BrushOf(totalUnits > unitCap ? "KoWarningBrush" : (totalUnits > 0 ? "KoSuccessBrush" : "TextFillColorSecondaryBrush"));
-
-        LoadUnitsProgressBar.Maximum = unitCap;
-        LoadUnitsProgressBar.Value = Math.Min(totalUnits, unitCap);
-        LoadUnitsProgressBar.Foreground = BrushOf(totalUnits > unitCap ? "KoWarningBrush" : "KoSuccessBrush");
-
-        var lecU = _selectedSubjects.Sum(s => s.EnrolledLectureUnits);
-        var labU = _selectedSubjects.Sum(s => s.EnrolledLaboratoryUnits);
-        var modC = _selectedSubjects.Count(s => s.IsModular);
-        var exclC = _selectedSubjects.Count(s => s.ExcludeFromTuition);
-        LoadUnitChipsPanel.Children.Clear();
-        LoadUnitChipsPanel.Children.Add(BuildMiniBadge($"{lecU} Lec", "KoInfoSoftBrush", "KoInfoBrush"));
-        if (labU > 0) LoadUnitChipsPanel.Children.Add(BuildMiniBadge($"{labU} Lab", "KoWarningSoftBrush", "KoWarningBrush"));
-        if (modC > 0) LoadUnitChipsPanel.Children.Add(BuildMiniBadge($"{modC} Modular", "KoInfoSoftBrush", "KoInfoBrush"));
-        if (exclC > 0) LoadUnitChipsPanel.Children.Add(BuildMiniBadge($"{exclC} Excluded", "KoDangerSoftBrush", "KoDangerBrush"));
-
-        if (_selectedSubjects.Count == 0)
-        {
-            SelectedSubjectsListPanel.Children.Add(new Border
+            var empty = new StackPanel
             {
                 Padding = new Thickness(18, 26, 18, 26),
-                CornerRadius = new CornerRadius(10),
-                Background = BrushOf("CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = BrushOf("CardStrokeColorDefaultBrush"),
-                BorderThickness = new Thickness(1),
-                Child = new StackPanel
-                {
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Spacing = 8,
-                    Children =
-                    {
-                        new FontIcon { Glyph = "\uE82D", FontSize = 26, Foreground = BrushOf("KoInfoBrush") },
-                        new TextBlock { Text = "Study load is empty", FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center },
-                        new TextBlock
-                        {
-                            Text = "Click 'Add All Recommended' on the left for a regular load, or tap individual subjects to build a custom or retake schedule.",
-                            FontSize = 12,
-                            Foreground = BrushOf("TextFillColorSecondaryBrush"),
-                            TextAlignment = TextAlignment.Center,
-                            TextWrapping = TextWrapping.Wrap,
-                        },
-                    },
-                },
+                Spacing = 6,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            var tabLabel = _activeCatalogFilter switch
+            {
+                "recommended" => "Recommended",
+                "has_classes" => "Has Classes",
+                "retakes" => "Retakes",
+                _ => "All",
+            };
+            empty.Children.Add(new TextBlock
+            {
+                Text = $"No matching subjects in {tabLabel}",
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
             });
+            empty.Children.Add(new TextBlock
+            {
+                Text = !string.IsNullOrWhiteSpace(CatalogSearchBox.Text)
+                    ? $"No subjects matched \"{CatalogSearchBox.Text.Trim()}\"."
+                    : _activeCatalogFilter == "recommended"
+                        ? "No recommended subjects for the selected term."
+                        : "Try another filter or broaden your search.",
+                FontSize = 11.5,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+            });
+            if (_activeCatalogFilter != "all" && _catalogSubjects.Count > 0)
+            {
+                var viewAll = new Button
+                {
+                    Content = $"View all ({_catalogSubjects.Count})",
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 4, 0, 0),
+                };
+                viewAll.Click += (_, _) =>
+                {
+                    _activeCatalogFilter = "all";
+                    RenderCatalogFilterPills();
+                    RenderCatalogSubjects();
+                };
+                empty.Children.Add(viewAll);
+            }
+            CatalogSubjectsPanel.Children.Add(empty);
             return;
         }
 
+        var enrolledIds = _selectedSubjects.Select(s => s.SubjectId).ToHashSet();
+        var course = _options?.Courses?.FirstOrDefault(c => c.Id == GetSelectedCourseId());
         var mono = new FontFamily("Cascadia Mono, Consolas");
-        foreach (var item in _selectedSubjects)
+        var hairline = BrushOf("KoHairlineBorderBrush");
+        var successBg = BrushOf("KoSuccessBrush");
+        var successSoft = BrushOf("KoSuccessSoftBrush");
+        var infoBg = BrushOf("KoInfoBrush");
+        var infoSoft = BrushOf("KoInfoSoftBrush");
+        var dangerBg = BrushOf("KoDangerBrush");
+        var dangerSoft = BrushOf("KoDangerSoftBrush");
+        var warnBg = BrushOf("KoWarningBrush");
+        var warnSoft = BrushOf("KoWarningSoftBrush");
+        var mutedBg = BrushOf("KoSurfaceSubtleBrush");
+
+        for (int i = 0; i < filtered.Count; i++)
         {
-            var (lecF, labF, modF) = EnrollmentSubjectDraft.ComputeSubjectFee(
-                item.Code, item.EnrolledLectureUnits, item.EnrolledLaboratoryUnits,
-                item.IsModular, item.ExcludeFromTuition,
-                item.LectureFeeOverride, item.LaboratoryFeeOverride,
-                item.LecPerUnit, item.LabPerUnit, ActiveBillingConfig);
-            item.ComputedLectureFee = lecF;
-            item.ComputedLaboratoryFee = labF;
-            item.ComputedModularFee = modF;
+            var sub = filtered[i];
+            var subId = int.TryParse(sub.Id, out var parsed) ? parsed : 0;
+            var isAdded = enrolledIds.Contains(subId);
 
-            var accentBarKey = item.ExcludeFromTuition
-                ? "KoDangerBrush"
-                : (item.IsModular ? "KoInfoBrush" : (item.HasCustomUnits ? "KoWarningBrush" : "KoSuccessBrush"));
-            var cardBgKey = item.ExcludeFromTuition
-                ? "KoDangerSoftBrush"
-                : (item.IsModular ? "KoInfoSoftBrush" : (item.HasCustomUnits ? "KoWarningSoftBrush" : "CardBackgroundFillColorDefaultBrush"));
-
-            var card = new Border
+            var rowBorder = new Border
             {
-                Padding = new Thickness(10, 10, 12, 10),
-                CornerRadius = new CornerRadius(8),
-                Background = BrushOf(cardBgKey),
-                BorderBrush = BrushOf(item.HasCustomUnits || item.IsModular || item.ExcludeFromTuition ? accentBarKey : "CardStrokeColorDefaultBrush"),
-                BorderThickness = new Thickness(1),
+                Padding = new Thickness(14, 10, 14, 10),
+                Background = isAdded ? BrushOf("KoToolbarSurfaceBrush") : new SolidColorBrush(Colors.Transparent),
+                BorderBrush = hairline,
+                BorderThickness = i < filtered.Count - 1 ? new Thickness(0, 0, 0, 1) : new Thickness(0),
             };
 
-            var layout = new Grid { ColumnSpacing = 10 };
-            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var grid = new Grid { ColumnSpacing = 12 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var leftBar = new Border { Width = 4, CornerRadius = new CornerRadius(2), Background = BrushOf(accentBarKey) };
-            var stack = new StackPanel { Spacing = 8 };
+            var left = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
 
-            // Line 1: Code pill + full title + bold price + remove
-            var topRow = new Grid { ColumnSpacing = 8 };
-            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var titleGrid = new Grid { ColumnSpacing = 7 };
-            titleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            titleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var codePill = new Border
+            var line1 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            line1.Children.Add(new TextBlock
             {
-                Padding = new Thickness(7, 2, 7, 2),
-                CornerRadius = new CornerRadius(4),
-                Background = BrushOf(item.IsModular ? "KoInfoBrush" : "KoInfoSoftBrush"),
+                Text = sub.Code,
+                FontFamily = mono,
+                FontSize = 12.5,
+                FontWeight = FontWeights.Bold,
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock
-                {
-                    Text = item.Code,
-                    FontFamily = mono,
-                    FontSize = 11.5,
-                    FontWeight = FontWeights.Bold,
-                    Foreground = BrushOf(item.IsModular ? "TextOnAccentFillColorPrimaryBrush" : "KoInfoBrush"),
-                },
-            };
-            var titleTxt = new TextBlock
+            });
+            if (sub.AcademicYear > 0 || sub.Semester > 0)
             {
-                Text = item.Title,
-                FontSize = 13,
-                FontWeight = FontWeights.SemiBold,
+                line1.Children.Add(MakePill($"Y{sub.AcademicYear} · S{sub.Semester}", mutedBg, BrushOf("TextFillColorSecondaryBrush"), fontSize: 10, borderBrush: BrushOf("CardStrokeColorDefaultBrush")));
+            }
+            var lecU = (int)Math.Round(sub.Lecture);
+            var labU = (int)Math.Round(sub.Laboratory);
+            var totU = lecU + labU > 0 ? lecU + labU : (int)Math.Round(sub.Units);
+            line1.Children.Add(new TextBlock
+            {
+                Text = $"{totU}u ({lecU}L/{labU}Lab)",
+                FontSize = 11,
+                FontFamily = mono,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            };
-            Grid.SetColumn(codePill, 0);
-            Grid.SetColumn(titleTxt, 1);
-            titleGrid.Children.Add(codePill);
-            titleGrid.Children.Add(titleTxt);
+            });
+            line1.Children.Add(sub.HasClasses
+                ? MakePill("Has classes", successSoft, successBg, fontSize: 10)
+                : MakePill("No classes", mutedBg, BrushOf("TextFillColorSecondaryBrush"), fontSize: 10));
 
-            FrameworkElement feeElem = item.ExcludeFromTuition
-                ? BuildIconBadge("\uE8EC", "Free · ₱0", "KoDangerSoftBrush", "KoDangerBrush")
-                : new TextBlock
+            var lecRate = sub.LecPerUnit > 0 ? sub.LecPerUnit : (course?.LecPerUnit ?? 0);
+            var labRate = sub.LabPerUnit > 0 ? sub.LabPerUnit : (course?.LabPerUnit ?? 0);
+            var (estLec, estLab, _) = EnrollmentSubjectDraft.ComputeSubjectFee(sub.Code, lecU, labU, false, false, null, null, lecRate, labRate, ActiveBillingConfig);
+            var estPrice = estLec + estLab;
+            if (estPrice > 0)
+            {
+                line1.Children.Add(new TextBlock
                 {
-                    Text = $"₱{item.ComputedTotalFee:N2}",
+                    Text = $"· {FormatPhp(estPrice)}",
+                    FontSize = 11,
                     FontFamily = mono,
-                    FontSize = 13.5,
-                    FontWeight = FontWeights.Bold,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
                     VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = BrushOf(item.IsModular ? "KoInfoBrush" : "KoSuccessBrush"),
-                };
+                });
+            }
+            left.Children.Add(line1);
 
-            var captured = item;
-            var removeBtn = new Button
+            left.Children.Add(new TextBlock
             {
-                Padding = new Thickness(6, 4, 6, 4),
-                CornerRadius = new CornerRadius(5),
-                Background = BrushOf("KoDangerSoftBrush"),
-                BorderThickness = new Thickness(0),
+                Text = sub.Title,
+                FontSize = 12.5,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+
+            if (sub.Recommended || sub.AlreadyPassed || sub.IsFailedRetake || !sub.PrerequisiteSatisfied)
+            {
+                var badges = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Margin = new Thickness(0, 2, 0, 0) };
+                if (sub.Recommended) badges.Children.Add(MakePill("Recommended", infoSoft, infoBg, fontSize: 10));
+                if (sub.AlreadyPassed) badges.Children.Add(MakePill("Already passed", mutedBg, BrushOf("TextFillColorSecondaryBrush"), fontSize: 10));
+                if (sub.IsFailedRetake) badges.Children.Add(MakePill("Retake", dangerSoft, dangerBg, fontSize: 10));
+                if (!sub.PrerequisiteSatisfied)
+                {
+                    var prereqText = string.IsNullOrWhiteSpace(sub.MissingPrerequisite) ? "Missing prereq: Required" : $"Missing prereq: {sub.MissingPrerequisite}";
+                    badges.Children.Add(MakePill(prereqText, warnSoft, warnBg, fontSize: 10, borderBrush: warnBg));
+                }
+                left.Children.Add(badges);
+            }
+
+            Grid.SetColumn(left, 0);
+            grid.Children.Add(left);
+
+            var captured = sub;
+            var actionBtn = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(10, 0, 10, 0),
+                CornerRadius = new CornerRadius(6),
                 VerticalAlignment = VerticalAlignment.Center,
-                Content = new FontIcon { Glyph = "\uE711", FontSize = 10.5, Foreground = BrushOf("KoDangerBrush") },
+                IsEnabled = !isAdded,
             };
-            ToolTipService.SetToolTip(removeBtn, "Remove subject");
-            removeBtn.Click += (_, _) =>
+            if (isAdded)
             {
-                _selectedSubjects.Remove(captured);
-                _isDirty = true;
-                RenderCatalogSubjects();
-                RenderSelectedSubjects();
-                UpdateStageChrome();
-                ScheduleFeeRecalc();
-                PersistDraftIfArmed();
-            };
-
-            Grid.SetColumn(titleGrid, 0);
-            Grid.SetColumn(feeElem, 1);
-            Grid.SetColumn(removeBtn, 2);
-            topRow.Children.Add(titleGrid);
-            topRow.Children.Add(feeElem);
-            topRow.Children.Add(removeBtn);
-            stack.Children.Add(topRow);
-
-            // Line 2: Clear inline actions (Section, Units/Lab-Only/Lec-Only, Modular, Exclude)
-            var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-
-            // Inline Section Quick-Picker right on the card!
-            var secBg = item.ClassId.HasValue ? "KoSuccessSoftBrush" : "KoSurfaceSubtleBrush";
-            var secFg = item.ClassId.HasValue ? "KoSuccessBrush" : "TextFillColorSecondaryBrush";
-            var secBtn = new Button
+                actionBtn.Background = successSoft;
+                actionBtn.BorderBrush = successBg;
+                actionBtn.BorderThickness = new Thickness(1);
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+                sp.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 10.5, Foreground = successBg });
+                sp.Children.Add(new TextBlock { Text = "Added", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = successBg });
+                actionBtn.Content = sp;
+            }
+            else
             {
-                Padding = new Thickness(8, 4, 8, 4),
-                CornerRadius = new CornerRadius(5),
-                Background = BrushOf(secBg),
-                BorderBrush = BrushOf(item.ClassId.HasValue ? "KoSuccessBrush" : "CardStrokeColorDefaultBrush"),
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 4,
-                    Children =
-                    {
-                        new FontIcon { Glyph = "\uE787", FontSize = 10, Foreground = BrushOf(secFg) },
-                        new TextBlock { Text = item.ClassId.HasValue ? item.SectionLabel : "Section", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf(secFg) },
-                        new FontIcon { Glyph = "\uE70D", FontSize = 8, Foreground = BrushOf(secFg) },
-                    },
-                },
-            };
-            ToolTipService.SetToolTip(secBtn, "Optional: pick a class section now or auto-assign in the next step");
-            secBtn.Click += async (_, _) => await OpenSectionFlyoutAsync(captured, secBtn);
-            controls.Children.Add(secBtn);
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+                sp.Children.Add(new FontIcon { Glyph = "\uE710", FontSize = 10.5 });
+                sp.Children.Add(new TextBlock { Text = "Add", FontSize = 11.5, FontWeight = FontWeights.SemiBold });
+                actionBtn.Content = sp;
+                actionBtn.Click += async (_, _) => await AddSubjectToLoadAsync(captured);
+            }
+            Grid.SetColumn(actionBtn, 1);
+            grid.Children.Add(actionBtn);
 
-            // Units / Mode button (Lab Only / Lec Only / Custom)
-            var unitGlyph = item.UnitModeKey == "lab_only" ? "\uE945" : (item.UnitModeKey == "lecture_only" ? "\uE82D" : "\uE70F");
-            var unitsBtn = new Button
-            {
-                Padding = new Thickness(8, 4, 8, 4),
-                CornerRadius = new CornerRadius(5),
-                Background = BrushOf(item.HasCustomUnits ? "KoWarningSoftBrush" : "KoSurfaceSubtleBrush"),
-                BorderBrush = BrushOf(item.HasCustomUnits ? "KoWarningBrush" : "CardStrokeColorDefaultBrush"),
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 4,
-                    Children =
-                    {
-                        new FontIcon { Glyph = unitGlyph, FontSize = 10.5, Foreground = BrushOf(item.HasCustomUnits ? "KoWarningBrush" : "TextFillColorSecondaryBrush") },
-                        new TextBlock { Text = item.UnitModeBadgeText, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf(item.HasCustomUnits ? "KoWarningBrush" : "TextFillColorPrimaryBrush") },
-                    },
-                },
-            };
-            ToolTipService.SetToolTip(unitsBtn, "Configure Full, Lab Only, Lec Only, or Custom units & fee overrides");
-            unitsBtn.Click += async (_, _) => await OpenUnitEditorAsync(captured);
-            controls.Children.Add(unitsBtn);
-
-            // Modular toggle button
-            var modBtn = new Button
-            {
-                Padding = new Thickness(8, 4, 8, 4),
-                CornerRadius = new CornerRadius(5),
-                Background = BrushOf(item.IsModular ? "KoInfoBrush" : "KoSurfaceSubtleBrush"),
-                BorderBrush = BrushOf(item.IsModular ? "KoInfoBrush" : "CardStrokeColorDefaultBrush"),
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 4,
-                    Children =
-                    {
-                        new FontIcon { Glyph = "\uE736", FontSize = 10.5, Foreground = BrushOf(item.IsModular ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush") },
-                        new TextBlock { Text = item.IsModular ? "Modular +" : "Modular", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf(item.IsModular ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush") },
-                    },
-                },
-            };
-            ToolTipService.SetToolTip(modBtn, $"Toggle Modular Learning Mode (+₱{ActiveBillingConfig.ModularFee:N0}, non-discounted)");
-            modBtn.Click += (_, _) =>
-            {
-                captured.IsModular = !captured.IsModular;
-                _isDirty = true;
-                RenderSelectedSubjects();
-                ScheduleFeeRecalc();
-                PersistDraftIfArmed();
-            };
-            controls.Children.Add(modBtn);
-
-            // Exclude toggle button
-            var exclBtn = new Button
-            {
-                IsEnabled = CanManageTuitionFees,
-                Padding = new Thickness(8, 4, 8, 4),
-                CornerRadius = new CornerRadius(5),
-                Background = BrushOf(item.ExcludeFromTuition ? "KoDangerBrush" : "KoSurfaceSubtleBrush"),
-                BorderBrush = BrushOf(item.ExcludeFromTuition ? "KoDangerBrush" : "CardStrokeColorDefaultBrush"),
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 4,
-                    Children =
-                    {
-                        new FontIcon { Glyph = item.ExcludeFromTuition ? "\uE73E" : "\uE8EC", FontSize = 10.5, Foreground = BrushOf(item.ExcludeFromTuition ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush") },
-                        new TextBlock { Text = item.ExcludeFromTuition ? "Excluded" : "Exclude", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf(item.ExcludeFromTuition ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush") },
-                    },
-                },
-            };
-            ToolTipService.SetToolTip(exclBtn, "Exclude this subject from tuition billing (₱0.00)");
-            exclBtn.Click += (_, _) =>
-            {
-                captured.ExcludeFromTuition = !captured.ExcludeFromTuition;
-                _isDirty = true;
-                RenderSelectedSubjects();
-                ScheduleFeeRecalc();
-                PersistDraftIfArmed();
-            };
-            controls.Children.Add(exclBtn);
-
-            stack.Children.Add(controls);
-
-            Grid.SetColumn(leftBar, 0);
-            Grid.SetColumn(stack, 1);
-            layout.Children.Add(leftBar);
-            layout.Children.Add(stack);
-            card.Child = layout;
-            SelectedSubjectsListPanel.Children.Add(card);
+            rowBorder.Child = grid;
+            CatalogSubjectsPanel.Children.Add(rowBorder);
         }
     }
 
-    private async Task OpenUnitEditorAsync(EnrollmentSubjectDraft draft)
+    private async void LoadRecommendedButton_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new SubjectUnitEditorDialog(draft, ActiveBillingConfig, CanManageTuitionFees) { XamlRoot = XamlRoot };
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        var enrolledIds = _selectedSubjects.Select(s => s.SubjectId).ToHashSet();
+        var pending = _catalogSubjects.Where(s => s.Recommended && int.TryParse(s.Id, out var id) && !enrolledIds.Contains(id)).ToList();
+        if (pending.Count == 0)
         {
-            draft.EnrolledLectureUnits = dlg.ResultLectureUnits;
-            draft.EnrolledLaboratoryUnits = dlg.ResultLaboratoryUnits;
-            draft.IsModular = dlg.ResultIsModular;
-            draft.ExcludeFromTuition = dlg.ResultExcludeFromTuition;
-            draft.LectureFeeOverride = dlg.ResultLectureFeeOverride;
-            draft.LaboratoryFeeOverride = dlg.ResultLaboratoryFeeOverride;
-            _isDirty = true;
-            RenderSelectedSubjects();
-            UpdateStageChrome();
+            ShowFeedback(InfoBarSeverity.Informational, "All recommended curriculum subjects for this term are already loaded.");
+            return;
+        }
+
+        foreach (var sub in pending)
+        {
+            await AddSubjectToLoadAsync(sub, batchMode: true);
+        }
+
+        _isDirty = true;
+        RenderCatalogFilterPills();
+        RenderCatalogSubjects();
+        RenderSelectedSubjectsViews();
+        UpdateStepChrome();
+        ScheduleFeeRecalc();
+        PersistDraftIfArmed();
+        ShowFeedback(InfoBarSeverity.Success, $"Added {pending.Count} recommended curriculum subject(s).");
+    }
+
+    private async Task AddSubjectToLoadAsync(IntakeSubjectDto sub, bool batchMode = false)
+    {
+        if (!int.TryParse(sub.Id, out var sid) || sid <= 0) return;
+        if (_selectedSubjects.Any(s => s.SubjectId == sid)) return;
+
+        var course = _options?.Courses?.FirstOrDefault(c => c.Id == GetSelectedCourseId());
+        var draft = EnrollmentSubjectDraft.FromIntakeSubject(sub, course?.LecPerUnit ?? 0, course?.LabPerUnit ?? 0);
+        RefreshSubjectLocalFee(draft);
+        _selectedSubjects.Add(draft);
+        _isDirty = true;
+
+        if (!batchMode)
+        {
+            RenderCatalogFilterPills();
+            RenderCatalogSubjects();
+            RenderSelectedSubjectsViews();
+            UpdateStepChrome();
             ScheduleFeeRecalc();
             PersistDraftIfArmed();
         }
+
+        _ = LoadSectionsForSubjectAsync(draft);
     }
 
-    // ======================== STAGE 3: SCHEDULE, SECTIONS & BILLING STUDIO ========================
+    private void RemoveSubjectFromLoad(int subjectId)
+    {
+        var existing = _selectedSubjects.FirstOrDefault(s => s.SubjectId == subjectId);
+        if (existing is null) return;
 
-    private async Task EnsureSelectedSectionsLoadedAsync()
+        _selectedSubjects.Remove(existing);
+        _isDirty = true;
+        RenderCatalogFilterPills();
+        RenderCatalogSubjects();
+        RenderSelectedSubjectsViews();
+        if (_currentStep == 3) RenderStep3SectionRowsAndTimetable();
+        if (_currentStep == 4) RenderPreSubmissionChecklist();
+        UpdateStepChrome();
+        ScheduleFeeRecalc();
+        PersistDraftIfArmed();
+    }
+
+    private void RefreshSubjectLocalFee(EnrollmentSubjectDraft item)
+    {
+        var (lf, labf, mf) = EnrollmentSubjectDraft.ComputeSubjectFee(
+            item.Code,
+            item.EnrolledLectureUnits,
+            item.EnrolledLaboratoryUnits,
+            item.IsModular,
+            item.ExcludeFromTuition,
+            item.LectureFeeOverride,
+            item.LaboratoryFeeOverride,
+            item.LecPerUnit,
+            item.LabPerUnit,
+            ActiveBillingConfig);
+        item.ComputedLectureFee = lf;
+        item.ComputedLaboratoryFee = labf;
+        item.ComputedModularFee = mf;
+    }
+
+    private void RenderSelectedSubjectsViews()
+    {
+        foreach (var s in _selectedSubjects) RefreshSubjectLocalFee(s);
+
+        var unitCap = _studentContext?.RecommendedUnitCap ?? 24;
+        var totalLec = _selectedSubjects.Sum(s => s.EnrolledLectureUnits);
+        var totalLab = _selectedSubjects.Sum(s => s.EnrolledLaboratoryUnits);
+        var totalUnits = totalLec + totalLab;
+        var isOverload = totalUnits > unitCap;
+        var tuitionSum = _selectedSubjects.Sum(s => s.ComputedTotalFee);
+
+        DraftLoadTitleText.Text = $"Draft Subject Load ({_selectedSubjects.Count})";
+        DraftLoadSubtitleText.Text = $"{totalUnits} / {unitCap} units · {totalLec}L / {totalLab}Lab";
+        DraftOverloadBadge.Visibility = isOverload ? Visibility.Visible : Visibility.Collapsed;
+        DraftLoadTuitionBadge.Text = $"{FormatPhp(tuitionSum)} tuition";
+
+        Step2SelectedSubjectsPanel.Children.Clear();
+        if (_selectedSubjects.Count == 0)
+        {
+            var empty = new StackPanel
+            {
+                Padding = new Thickness(18, 28, 18, 28),
+                Spacing = 6,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            empty.Children.Add(new FontIcon { Glyph = "\uE82D", FontSize = 20, Foreground = BrushOf("TextFillColorTertiaryBrush"), HorizontalAlignment = HorizontalAlignment.Center });
+            empty.Children.Add(new TextBlock { Text = "No subjects added yet", FontSize = 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+            empty.Children.Add(new TextBlock
+            {
+                Text = "Click Load Recommended above or add individual subjects from the catalog.",
+                FontSize = 11.5,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+            });
+            Step2SelectedSubjectsPanel.Children.Add(empty);
+            RenderAssessmentRail();
+            return;
+        }
+
+        var mono = new FontFamily("Cascadia Mono, Consolas");
+        var hairline = BrushOf("KoHairlineBorderBrush");
+        var warnBg = BrushOf("KoWarningBrush");
+        var warnSoft = BrushOf("KoWarningSoftBrush");
+        var dangerBg = BrushOf("KoDangerBrush");
+        var dangerSoft = BrushOf("KoDangerSoftBrush");
+        var mutedBg = BrushOf("KoSurfaceSubtleBrush");
+
+        for (int i = 0; i < _selectedSubjects.Count; i++)
+        {
+            var item = _selectedSubjects[i];
+            var row = new Border
+            {
+                Padding = new Thickness(14, 10, 14, 10),
+                BorderBrush = hairline,
+                BorderThickness = i < _selectedSubjects.Count - 1 ? new Thickness(0, 0, 0, 1) : new Thickness(0),
+            };
+
+            var grid = new Grid { ColumnSpacing = 10 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var left = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            var topLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            topLine.Children.Add(new TextBlock
+            {
+                Text = item.Code,
+                FontFamily = mono,
+                FontSize = 12.5,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            topLine.Children.Add(new TextBlock
+            {
+                Text = $"{item.TotalEnrolledUnits}u ({item.EnrolledLectureUnits}L/{item.EnrolledLaboratoryUnits}Lab)",
+                FontFamily = mono,
+                FontSize = 11,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            if (item.IsFailedRetake) topLine.Children.Add(MakePill("Retake", dangerSoft, dangerBg, fontSize: 10));
+            if (item.AlreadyPassed) topLine.Children.Add(MakePill("Passed", mutedBg, BrushOf("TextFillColorSecondaryBrush"), fontSize: 10));
+            if (!item.PrerequisiteSatisfied) topLine.Children.Add(MakePill("Missing prereq", warnSoft, warnBg, fontSize: 10, borderBrush: warnBg));
+            left.Children.Add(topLine);
+
+            left.Children.Add(new TextBlock
+            {
+                Text = item.Title,
+                FontSize = 12,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            Grid.SetColumn(left, 0);
+            grid.Children.Add(left);
+
+            var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            right.Children.Add(BuildUnitsChipButton(item));
+            right.Children.Add(BuildModularChipButton(item));
+            right.Children.Add(BuildExcludeChipButton(item));
+
+            var feeText = new TextBlock
+            {
+                Text = item.ExcludeFromTuition ? "Excluded" : FormatPhp(item.ComputedTotalFee),
+                FontFamily = mono,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = item.ExcludeFromTuition ? BrushOf("TextFillColorSecondaryBrush") : BrushOf("TextFillColorPrimaryBrush"),
+                MinWidth = 76,
+                TextAlignment = TextAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            right.Children.Add(feeText);
+
+            var capturedId = item.SubjectId;
+            var delBtn = new Button
+            {
+                Width = 28,
+                Height = 28,
+                Padding = new Thickness(0),
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Content = new FontIcon { Glyph = "\uE74D", FontSize = 12.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+            };
+            ToolTipService.SetToolTip(delBtn, $"Remove {item.Code}");
+            delBtn.Click += (_, _) => RemoveSubjectFromLoad(capturedId);
+            right.Children.Add(delBtn);
+
+            Grid.SetColumn(right, 1);
+            grid.Children.Add(right);
+
+            row.Child = grid;
+            Step2SelectedSubjectsPanel.Children.Add(row);
+        }
+
+        RenderAssessmentRail();
+    }
+
+    // ======================== STEP 3: SECTIONS & WEEKLY SCHEDULE MATRIX ========================
+
+    private async Task EnsureAllSelectedSectionsLoadedAsync()
+    {
+        var tasks = _selectedSubjects
+            .Where(s => !_loadedSectionsBySubject.ContainsKey(s.SubjectId))
+            .Select(LoadSectionsForSubjectAsync)
+            .ToList();
+        if (tasks.Count > 0) await Task.WhenAll(tasks);
+    }
+
+    private async Task LoadSectionsForSubjectAsync(EnrollmentSubjectDraft draft)
     {
         var courseId = GetSelectedCourseId();
         if (string.IsNullOrWhiteSpace(courseId)) return;
 
-        var tasks = new List<Task>();
-        foreach (var sub in _selectedSubjects)
+        var res = await _service.GetIntakeSubjectSectionsAsync(draft.SubjectId.ToString(), courseId);
+        var sections = res.IsSuccess && res.Data is not null ? res.Data : [];
+        _loadedSectionsBySubject[draft.SubjectId] = sections;
+
+        if (_currentStep == 3)
         {
-            if (_loadedSectionsBySubject.ContainsKey(sub.SubjectId)) continue;
-            var capturedId = sub.SubjectId;
-            tasks.Add(Task.Run(async () =>
-            {
-                var res = await _service.GetIntakeSubjectSectionsAsync(capturedId.ToString(), courseId);
-                if (res.IsSuccess)
-                {
-                    lock (_loadedSectionsBySubject)
-                    {
-                        _loadedSectionsBySubject[capturedId] = res.Data ?? [];
-                    }
-                }
-            }));
+            RenderStep3SectionRowsAndTimetable();
         }
-        if (tasks.Count > 0) await Task.WhenAll(tasks);
-
-        foreach (var sub in _selectedSubjects)
-        {
-            if (sub.ClassId.HasValue && _loadedSectionsBySubject.TryGetValue(sub.SubjectId, out var secs))
-            {
-                var match = secs.FirstOrDefault(s => int.TryParse(s.Id, out var cid) && cid == sub.ClassId.Value);
-                if (match is not null) ApplySectionToDraft(sub, match);
-            }
-        }
-    }
-
-    private static void ApplySectionToDraft(EnrollmentSubjectDraft draft, IntakeSectionDto? sec)
-    {
-        if (sec is null)
-        {
-            draft.ClassId = null;
-            draft.SectionLabel = "Unassigned";
-            draft.Instructor = "TBA";
-            draft.ScheduleSummary = "TBA";
-            draft.Schedules = [];
-            return;
-        }
-
-        draft.ClassId = int.TryParse(sec.Id, out var cid) ? cid : null;
-        draft.SectionLabel = sec.Section;
-        draft.Instructor = string.IsNullOrWhiteSpace(sec.Faculty) ? "TBA" : sec.Faculty;
-        draft.ScheduleSummary = string.IsNullOrWhiteSpace(sec.Schedule) ? "TBA" : sec.Schedule;
-        draft.Schedules = sec.Schedules is not null ? new List<ScheduleSlotDto>(sec.Schedules) : [];
-        draft.DeliveryMode = string.IsNullOrWhiteSpace(sec.DeliveryMode) ? "face_to_face" : sec.DeliveryMode;
-    }
-
-    private void RenderQuickBlocks()
-    {
-        QuickBlocksPanel.Children.Clear();
-        var blockCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var sub in _selectedSubjects)
-        {
-            if (!_loadedSectionsBySubject.TryGetValue(sub.SubjectId, out var secs)) continue;
-            foreach (var name in secs.Select(s => s.Section).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                blockCounts[name] = blockCounts.GetValueOrDefault(name) + 1;
-            }
-        }
-
-        var blocks = blockCounts.Where(kv => kv.Value >= 2).OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).Take(6).ToList();
-        if (blocks.Count == 0)
-        {
-            QuickBlocksPanel.Children.Add(new TextBlock
-            {
-                Text = "Click any subject chip below to assign a class section",
-                FontSize = 11.5,
-                Foreground = BrushOf("TextFillColorSecondaryBrush"),
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            return;
-        }
-
-        foreach (var (blockName, matchCount) in blocks)
-        {
-            var btn = new Button
-            {
-                Padding = new Thickness(10, 4, 10, 4),
-                CornerRadius = new CornerRadius(5),
-                Background = BrushOf("KoInfoSoftBrush"),
-                BorderBrush = BrushOf("KoInfoBrush"),
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 5,
-                    Children =
-                    {
-                        new FontIcon { Glyph = "\uE8FD", FontSize = 10.5, Foreground = BrushOf("KoInfoBrush") },
-                        new TextBlock { Text = $"{blockName} ({matchCount})", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf("KoInfoBrush") },
-                    },
-                },
-            };
-            var capturedBlock = blockName;
-            btn.Click += (_, _) =>
-            {
-                foreach (var sub in _selectedSubjects)
-                {
-                    if (!_loadedSectionsBySubject.TryGetValue(sub.SubjectId, out var secs)) continue;
-                    var match = secs.FirstOrDefault(s => string.Equals(s.Section, capturedBlock, StringComparison.OrdinalIgnoreCase));
-                    if (match is not null) ApplySectionToDraft(sub, match);
-                }
-                _isDirty = true;
-                RebuildTimetable();
-                RenderStage3SectionChips();
-                RenderStage3ChecklistAndOverrides();
-                RenderSelectedSubjects();
-                PersistDraftIfArmed();
-            };
-            QuickBlocksPanel.Children.Add(btn);
-        }
-    }
-
-    private async void AutoAssignSectionsButton_Click(object sender, RoutedEventArgs e)
-    {
-        await EnsureSelectedSectionsLoadedAsync();
-        var assigned = 0;
-        foreach (var sub in _selectedSubjects)
-        {
-            if (!_loadedSectionsBySubject.TryGetValue(sub.SubjectId, out var secs) || secs.Count == 0) continue;
-            var otherInputs = BuildTimetableInputs(excludeSubjectId: sub.SubjectId);
-            var candidate = secs
-                .Where(s => !s.IsFull)
-                .FirstOrDefault(s => ScheduleConflictEngine.FindCandidateSectionConflicts(sub.SubjectId.ToString(), s, otherInputs).Count == 0)
-                ?? secs.FirstOrDefault(s => !s.IsFull)
-                ?? secs.First();
-            ApplySectionToDraft(sub, candidate);
-            assigned++;
-        }
-
-        _isDirty = true;
-        RebuildTimetable();
-        RenderStage3SectionChips();
-        RenderStage3ChecklistAndOverrides();
-        RenderSelectedSubjects();
-        PersistDraftIfArmed();
-        ShowFeedback(InfoBarSeverity.Success, $"Auto-assigned conflict-free class sections for {assigned} subject(s).");
-    }
-
-    private void RenderStage3SectionChips()
-    {
-        Stage3SectionChipsPanel.Children.Clear();
-        _stage3SectionChipButtons.Clear();
-
-        var assignedCount = _selectedSubjects.Count(s => s.ClassId.HasValue);
-        SectionAssignProgressText.Text = $"· {assignedCount} of {_selectedSubjects.Count} assigned · Click any chip or timetable block to swap";
-
-        var mono = new FontFamily("Cascadia Mono, Consolas");
-        for (var i = 0; i < _selectedSubjects.Count; i++)
-        {
-            var sub = _selectedSubjects[i];
-            var key = sub.SubjectId.ToString();
-            var hasClash = _activeConflicts.Any(c => c.SubjectAKey == key || c.SubjectBKey == key);
-            var bgKey = hasClash ? "KoDangerSoftBrush" : (sub.ClassId.HasValue ? "KoSuccessSoftBrush" : "KoWarningSoftBrush");
-            var fgKey = hasClash ? "KoDangerBrush" : (sub.ClassId.HasValue ? "KoSuccessBrush" : "KoWarningBrush");
-
-            var captured = sub;
-            var btn = new Button
-            {
-                Padding = new Thickness(10, 5, 10, 5),
-                CornerRadius = new CornerRadius(6),
-                Background = BrushOf(bgKey),
-                BorderBrush = BrushOf(fgKey),
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 6,
-                    Children =
-                    {
-                        new TextBlock { Text = sub.Code, FontFamily = mono, FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = BrushOf(fgKey) },
-                        new TextBlock { Text = sub.ClassId.HasValue ? sub.SectionLabel : "Pick", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf(fgKey) },
-                        new FontIcon { Glyph = "\uE70D", FontSize = 8.5, Foreground = BrushOf(fgKey) },
-                    },
-                },
-            };
-            ToolTipService.SetToolTip(btn, $"{sub.Code} — {sub.Title}\n{(sub.ClassId.HasValue ? $"{sub.ScheduleSummary} · {sub.Instructor}" : "No section assigned")}");
-            btn.PointerEntered += (_, _) => CreateTimetable.SetHighlightedSubject(key);
-            btn.PointerExited += (_, _) => CreateTimetable.SetHighlightedSubject(null);
-            btn.Click += async (_, _) => await OpenSectionFlyoutAsync(captured, btn);
-            _stage3SectionChipButtons[sub.SubjectId] = btn;
-            Stage3SectionChipsPanel.Children.Add(btn);
-        }
-    }
-
-    private async Task OpenSectionFlyoutAsync(EnrollmentSubjectDraft sub, Button anchor)
-    {
-        await EnsureSelectedSectionsLoadedAsync();
-        var secs = _loadedSectionsBySubject.TryGetValue(sub.SubjectId, out var list) ? list : [];
-        var otherInputs = BuildTimetableInputs(excludeSubjectId: sub.SubjectId);
-
-        var flyout = new Flyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
-        var root = new StackPanel { Width = 330, Spacing = 6 };
-        root.Children.Add(new TextBlock
-        {
-            Text = $"{sub.Code} — Choose Class Section",
-            FontSize = 13.5,
-            FontWeight = FontWeights.Bold,
-            Margin = new Thickness(0, 0, 0, 4),
-        });
-
-        if (secs.Count == 0)
-        {
-            root.Children.Add(new TextBlock
-            {
-                Text = "No active class sections found for this subject in the current term.",
-                FontSize = 12,
-                Foreground = BrushOf("TextFillColorSecondaryBrush"),
-                TextWrapping = TextWrapping.Wrap,
-            });
-        }
-        else
-        {
-            foreach (var sec in secs)
-            {
-                var clashes = ScheduleConflictEngine.FindCandidateSectionConflicts(sub.SubjectId.ToString(), sec, otherInputs);
-                var isCurrent = sub.ClassId.HasValue && int.TryParse(sec.Id, out var cid) && cid == sub.ClassId.Value;
-
-                var btn = new Button
-                {
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    HorizontalContentAlignment = HorizontalAlignment.Left,
-                    Padding = new Thickness(10, 8, 10, 8),
-                    CornerRadius = new CornerRadius(6),
-                    Background = BrushOf(isCurrent ? "KoSuccessSoftBrush" : (clashes.Count > 0 ? "KoDangerSoftBrush" : "CardBackgroundFillColorDefaultBrush")),
-                    BorderBrush = BrushOf(isCurrent ? "KoSuccessBrush" : (clashes.Count > 0 ? "KoDangerBrush" : "CardStrokeColorDefaultBrush")),
-                };
-
-                var content = new StackPanel { Spacing = 2 };
-                var slots = sec.MaxSlots > 0 ? $"{sec.EnrolledCount}/{sec.MaxSlots} seats" : "Unlimited";
-                content.Children.Add(new TextBlock
-                {
-                    Text = $"{(isCurrent ? "✓ " : "")}Section {sec.Section} · {slots}{(sec.IsFull ? " [FULL]" : "")}",
-                    FontSize = 12.5,
-                    FontWeight = FontWeights.SemiBold,
-                });
-                content.Children.Add(new TextBlock
-                {
-                    Text = $"{sec.Schedule} · {sec.Faculty}",
-                    FontSize = 11.5,
-                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
-                    TextWrapping = TextWrapping.Wrap,
-                });
-                if (clashes.Count > 0)
-                {
-                    content.Children.Add(new TextBlock
-                    {
-                        Text = $"⚠ Clash: {string.Join("; ", clashes)}",
-                        FontSize = 11,
-                        FontWeight = FontWeights.SemiBold,
-                        Foreground = BrushOf("KoDangerBrush"),
-                        TextWrapping = TextWrapping.Wrap,
-                    });
-                }
-
-                btn.Content = content;
-                var capturedSec = sec;
-                btn.Click += (_, _) =>
-                {
-                    ApplySectionToDraft(sub, capturedSec);
-                    _isDirty = true;
-                    flyout.Hide();
-                    RebuildTimetable();
-                    RenderStage3SectionChips();
-                    RenderStage3ChecklistAndOverrides();
-                    RenderSelectedSubjects();
-                    PersistDraftIfArmed();
-                };
-                root.Children.Add(btn);
-            }
-        }
-
-        var unassignBtn = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, Content = "Leave Unassigned", Margin = new Thickness(0, 4, 0, 0) };
-        unassignBtn.Click += (_, _) =>
-        {
-            ApplySectionToDraft(sub, null);
-            _isDirty = true;
-            flyout.Hide();
-            RebuildTimetable();
-            RenderStage3SectionChips();
-            RenderStage3ChecklistAndOverrides();
-            RenderSelectedSubjects();
-            PersistDraftIfArmed();
-        };
-        root.Children.Add(unassignBtn);
-
-        flyout.Content = new ScrollViewer { MaxHeight = 380, Content = root };
-        flyout.ShowAt(anchor);
     }
 
     private List<TimetableSubjectInput> BuildTimetableInputs(int? excludeSubjectId = null)
     {
         var list = new List<TimetableSubjectInput>();
-        for (var i = 0; i < _selectedSubjects.Count; i++)
+        for (int i = 0; i < _selectedSubjects.Count; i++)
         {
             var s = _selectedSubjects[i];
             if (excludeSubjectId.HasValue && s.SubjectId == excludeSubjectId.Value) continue;
-            list.Add(new TimetableSubjectInput(
-                SubjectKey: s.SubjectId.ToString(),
-                SubjectCode: s.Code,
-                SubjectTitle: s.Title,
-                Section: s.SectionLabel,
-                Instructor: s.Instructor,
-                Schedules: s.Schedules,
-                PaletteIndex: i,
-                HasSeat: s.ClassId.HasValue));
+            list.Add(new TimetableSubjectInput(s.SubjectId.ToString(), s.Code, s.Title, s.SectionLabel, s.Instructor, s.Schedules, i, s.ClassId.HasValue));
         }
         return list;
     }
 
-    private void RebuildTimetable()
+    private void RenderStep3SectionRowsAndTimetable()
     {
-        var inputs = BuildTimetableInputs();
-        _activeConflicts = ScheduleConflictEngine.DetectConflicts(inputs);
-        CreateTimetable.SetSubjects(inputs);
+        foreach (var s in _selectedSubjects) RefreshSubjectLocalFee(s);
+
+        var ttInputs = BuildTimetableInputs();
+        _activeConflicts = Step3Timetable.SetSubjects(ttInputs);
+        Step3Timetable.SetHighlightedSubject(_highlightedSubjectId?.ToString());
+
+        var conflictMap = new Dictionary<int, List<string>>();
+        foreach (var c in _activeConflicts)
+        {
+            if (int.TryParse(c.SubjectAKey, out var aId))
+            {
+                if (!conflictMap.TryGetValue(aId, out var listA)) conflictMap[aId] = listA = [];
+                listA.Add($"Clashes with {c.SubjectBCode} ({c.OverlapWindow})");
+            }
+            if (int.TryParse(c.SubjectBKey, out var bId))
+            {
+                if (!conflictMap.TryGetValue(bId, out var listB)) conflictMap[bId] = listB = [];
+                listB.Add($"Clashes with {c.SubjectACode} ({c.OverlapWindow})");
+            }
+        }
+
+        var assignedCount = _selectedSubjects.Count(s => s.ClassId.HasValue);
+        var fullCount = _selectedSubjects.Count(s =>
+            s.ClassId.HasValue &&
+            _loadedSectionsBySubject.TryGetValue(s.SubjectId, out var list) &&
+            list.FirstOrDefault(x => int.TryParse(x.Id, out var cid) && cid == s.ClassId.Value)?.IsFull == true);
+
+        SectionAssignSubtitleText.Text = $"{assignedCount} of {_selectedSubjects.Count} subject(s) assigned · hover a row to highlight on timetable";
+        TimetableSubtitleText.Text = $"{assignedCount} of {_selectedSubjects.Count} subject(s) plotted · Mon–Sat, 7 AM–9 PM";
+
+        Step3FullSectionsBadge.Visibility = fullCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (fullCount > 0) Step3FullSectionsText.Text = $"{fullCount} full section{(fullCount == 1 ? "" : "s")}";
+
+        UpdateClashBadge(Step3ClashBadge, Step3ClashText, _activeConflicts.Count);
+        UpdateClashBadge(TimetableClashBadge, TimetableClashText, _activeConflicts.Count);
+        UpdateClashBadge(DockClashBadge, DockClashText, _activeConflicts.Count);
+
+        RenderQuickBlocksStrip();
+
+        Step3SectionRowsPanel.Children.Clear();
+        _sectionButtons.Clear();
+
+        var mono = new FontFamily("Cascadia Mono, Consolas");
+        var hairline = BrushOf("KoHairlineBorderBrush");
+        var dangerBg = BrushOf("KoDangerBrush");
+        var dangerSoft = BrushOf("KoDangerSoftBrush");
+        var warnBg = BrushOf("KoWarningBrush");
+        var warnSoft = BrushOf("KoWarningSoftBrush");
+        var infoSoft = BrushOf("KoInfoSoftBrush");
+        var mutedBg = BrushOf("KoSurfaceSubtleBrush");
+
+        for (int i = 0; i < _selectedSubjects.Count; i++)
+        {
+            var item = _selectedSubjects[i];
+            var hasConflict = conflictMap.TryGetValue(item.SubjectId, out var conflictDetails);
+            var isHighlighted = _highlightedSubjectId == item.SubjectId;
+
+            var rowBorder = new Border
+            {
+                Padding = new Thickness(14, 11, 14, 11),
+                BorderBrush = hairline,
+                BorderThickness = i < _selectedSubjects.Count - 1 ? new Thickness(0, 0, 0, 1) : new Thickness(0),
+                Background = hasConflict
+                    ? dangerSoft
+                    : isHighlighted
+                        ? infoSoft
+                        : new SolidColorBrush(Colors.Transparent),
+            };
+
+            var capturedId = item.SubjectId;
+            rowBorder.PointerEntered += (_, _) =>
+            {
+                _highlightedSubjectId = capturedId;
+                Step3Timetable.SetHighlightedSubject(capturedId.ToString());
+            };
+            rowBorder.PointerExited += (_, _) =>
+            {
+                if (_highlightedSubjectId == capturedId)
+                {
+                    _highlightedSubjectId = null;
+                    Step3Timetable.SetHighlightedSubject(null);
+                }
+            };
+
+            var stack = new StackPanel { Spacing = 8 };
+
+            var topGrid = new Grid { ColumnSpacing = 10 };
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var idStack = new StackPanel { Spacing = 2 };
+            var codeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            codeRow.Children.Add(new TextBlock
+            {
+                Text = item.Code,
+                FontFamily = mono,
+                FontSize = 12.5,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            if (hasConflict) codeRow.Children.Add(MakePill("⚠ Time clash", dangerSoft, dangerBg, fontSize: 10, borderBrush: dangerBg));
+            if (item.IsFailedRetake) codeRow.Children.Add(MakePill("Retake", dangerSoft, dangerBg, fontSize: 10));
+            if (item.AlreadyPassed) codeRow.Children.Add(MakePill("Passed", mutedBg, BrushOf("TextFillColorSecondaryBrush"), fontSize: 10));
+            if (!item.PrerequisiteSatisfied) codeRow.Children.Add(MakePill($"Prereq: {item.MissingPrerequisite}", warnSoft, warnBg, fontSize: 10, borderBrush: warnBg));
+            codeRow.Children.Add(new TextBlock
+            {
+                Text = $"{item.EnrolledLectureUnits}L / {item.EnrolledLaboratoryUnits}Lab · {item.TotalEnrolledUnits}u",
+                FontFamily = mono,
+                FontSize = 11,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            idStack.Children.Add(codeRow);
+
+            idStack.Children.Add(new TextBlock
+            {
+                Text = item.Title,
+                FontSize = 12,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+
+            if (hasConflict && conflictDetails is { Count: > 0 })
+            {
+                idStack.Children.Add(new TextBlock
+                {
+                    Text = $"⏱ {string.Join(" · ", conflictDetails)}",
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = dangerBg,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+            Grid.SetColumn(idStack, 0);
+            topGrid.Children.Add(idStack);
+
+            var feeAndDel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Top };
+            feeAndDel.Children.Add(new TextBlock
+            {
+                Text = item.ExcludeFromTuition ? "Excluded" : FormatPhp(item.ComputedTotalFee),
+                FontFamily = mono,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = item.ExcludeFromTuition ? BrushOf("TextFillColorSecondaryBrush") : BrushOf("TextFillColorPrimaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            var delBtn = new Button
+            {
+                Width = 28,
+                Height = 28,
+                Padding = new Thickness(0),
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Content = new FontIcon { Glyph = "\uE74D", FontSize = 12.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+            };
+            ToolTipService.SetToolTip(delBtn, $"Remove {item.Code}");
+            delBtn.Click += (_, _) => RemoveSubjectFromLoad(capturedId);
+            feeAndDel.Children.Add(delBtn);
+            Grid.SetColumn(feeAndDel, 1);
+            topGrid.Children.Add(feeAndDel);
+
+            stack.Children.Add(topGrid);
+
+            var ctrlGrid = new Grid { ColumnSpacing = 8 };
+            ctrlGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            ctrlGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var secPicker = BuildInlineSectionPickerButton(item, hasConflict);
+            _sectionButtons[item.SubjectId] = secPicker;
+            Grid.SetColumn(secPicker, 0);
+            ctrlGrid.Children.Add(secPicker);
+
+            var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+            chips.Children.Add(BuildUnitsChipButton(item));
+            chips.Children.Add(BuildModularChipButton(item));
+            chips.Children.Add(BuildExcludeChipButton(item));
+            Grid.SetColumn(chips, 1);
+            ctrlGrid.Children.Add(chips);
+
+            stack.Children.Add(ctrlGrid);
+            rowBorder.Child = stack;
+            Step3SectionRowsPanel.Children.Add(rowBorder);
+        }
+
+        RenderAssessmentRail();
+    }
+
+    private Button BuildInlineSectionPickerButton(EnrollmentSubjectDraft item, bool hasConflict)
+    {
+        var sectionsLoaded = _loadedSectionsBySubject.TryGetValue(item.SubjectId, out var sections);
+        sections ??= [];
+        var selectedSec = item.ClassId.HasValue
+            ? sections.FirstOrDefault(s => int.TryParse(s.Id, out var cid) && cid == item.ClassId.Value)
+            : null;
+
+        var btn = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Height = 32,
+            Padding = new Thickness(10, 0, 10, 0),
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            BorderBrush = hasConflict
+                ? BrushOf("KoDangerBrush")
+                : selectedSec is not null
+                    ? (selectedSec.IsFull ? BrushOf("KoWarningBrush") : BrushOf("CardStrokeColorDefaultBrush"))
+                    : BrushOf("CardStrokeColorDefaultBrush"),
+        };
+
+        var g = new Grid { ColumnSpacing = 8 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var contentStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
+        if (!sectionsLoaded)
+        {
+            contentStack.Children.Add(new TextBlock { Text = "Loading sections...", FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush") });
+        }
+        else if (sections.Count == 0)
+        {
+            contentStack.Children.Add(new TextBlock { Text = "No sections for term", FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush") });
+            btn.IsEnabled = false;
+        }
+        else if (selectedSec is not null)
+        {
+            contentStack.Children.Add(new TextBlock
+            {
+                Text = selectedSec.Section,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            contentStack.Children.Add(MakePill(
+                selectedSec.IsFull ? "FULL" : $"{selectedSec.EnrolledCount}/{selectedSec.MaxSlots}",
+                selectedSec.IsFull ? BrushOf("KoDangerSoftBrush") : BrushOf("KoSurfaceSubtleBrush"),
+                selectedSec.IsFull ? BrushOf("KoDangerBrush") : BrushOf("TextFillColorSecondaryBrush"),
+                fontSize: 10));
+            if (!string.IsNullOrWhiteSpace(selectedSec.Schedule))
+            {
+                contentStack.Children.Add(new TextBlock
+                {
+                    Text = selectedSec.Schedule,
+                    FontSize = 11,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            }
+        }
+        else
+        {
+            contentStack.Children.Add(new TextBlock
+            {
+                Text = "Unassigned — click to pick section",
+                FontSize = 11.5,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        }
+
+        Grid.SetColumn(contentStack, 0);
+        g.Children.Add(contentStack);
+
+        var chevron = new FontIcon
+        {
+            Glyph = "\uE70D",
+            FontSize = 10,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(chevron, 1);
+        g.Children.Add(chevron);
+
+        btn.Content = g;
+        btn.Click += (_, _) => OpenSectionPickerFlyout(btn, item);
+        return btn;
+    }
+
+    private void OpenSectionPickerFlyout(FrameworkElement anchor, EnrollmentSubjectDraft item)
+    {
+        if (!_loadedSectionsBySubject.TryGetValue(item.SubjectId, out var sections) || sections.Count == 0) return;
+
+        var others = BuildTimetableInputs(excludeSubjectId: item.SubjectId);
+        var flyout = new Flyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+        var panel = new StackPanel { Spacing = 4, MinWidth = 340, MaxWidth = 420 };
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"Select Section — {item.Code}",
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(4, 0, 4, 4),
+        });
+
+        var unassignBtn = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Content = "Unassigned",
+            FontSize = 12,
+            Background = !item.ClassId.HasValue ? BrushOf("KoInfoSoftBrush") : new SolidColorBrush(Colors.Transparent),
+        };
+        unassignBtn.Click += (_, _) =>
+        {
+            ApplySection(item, null);
+            _isDirty = true;
+            flyout.Hide();
+            RenderStep3SectionRowsAndTimetable();
+            PersistDraftIfArmed();
+        };
+        panel.Children.Add(unassignBtn);
+
+        var scroll = new ScrollViewer { MaxHeight = 280, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var list = new StackPanel { Spacing = 4 };
+
+        foreach (var sec in sections)
+        {
+            var isCurrent = item.ClassId.HasValue && int.TryParse(sec.Id, out var cid) && cid == item.ClassId.Value;
+            var clashReasons = ScheduleConflictEngine.FindCandidateSectionConflicts(item.SubjectId.ToString(), sec, others);
+            var hasClash = clashReasons.Count > 0;
+
+            var optBtn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(10, 8, 10, 8),
+                CornerRadius = new CornerRadius(6),
+                Background = isCurrent ? BrushOf("KoInfoSoftBrush") : BrushOf("CardBackgroundFillColorDefaultBrush"),
+                BorderBrush = isCurrent ? BrushOf("KoInfoBrush") : (hasClash ? BrushOf("KoDangerBrush") : BrushOf("CardStrokeColorDefaultBrush")),
+                BorderThickness = new Thickness(1),
+            };
+
+            var optStack = new StackPanel { Spacing = 3 };
+            var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            head.Children.Add(new TextBlock { Text = sec.Section, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            head.Children.Add(MakePill(
+                sec.IsFull ? "FULL" : $"{sec.EnrolledCount}/{sec.MaxSlots}",
+                sec.IsFull ? BrushOf("KoDangerSoftBrush") : BrushOf("KoSurfaceSubtleBrush"),
+                sec.IsFull ? BrushOf("KoDangerBrush") : BrushOf("TextFillColorSecondaryBrush"),
+                fontSize: 10));
+            if (hasClash)
+            {
+                head.Children.Add(MakePill("⚠ Clash", BrushOf("KoDangerSoftBrush"), BrushOf("KoDangerBrush"), fontSize: 10));
+            }
+            optStack.Children.Add(head);
+
+            var schedLine = string.IsNullOrWhiteSpace(sec.Schedule) ? "TBA" : sec.Schedule;
+            if (!string.IsNullOrWhiteSpace(sec.Faculty)) schedLine += $" · {sec.Faculty}";
+            optStack.Children.Add(new TextBlock
+            {
+                Text = schedLine,
+                FontSize = 11,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                TextWrapping = TextWrapping.Wrap,
+            });
+
+            if (hasClash)
+            {
+                optStack.Children.Add(new TextBlock
+                {
+                    Text = $"Overlaps {string.Join(", ", clashReasons)}",
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushOf("KoDangerBrush"),
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            var captured = sec;
+            optBtn.Content = optStack;
+            optBtn.Click += (_, _) =>
+            {
+                ApplySection(item, captured);
+                _isDirty = true;
+                flyout.Hide();
+                RenderStep3SectionRowsAndTimetable();
+                PersistDraftIfArmed();
+            };
+            list.Children.Add(optBtn);
+        }
+
+        scroll.Content = list;
+        panel.Children.Add(scroll);
+        flyout.Content = panel;
+        flyout.ShowAt(anchor);
+    }
+
+    private static void ApplySection(EnrollmentSubjectDraft sub, IntakeSectionDto? sec)
+    {
+        if (sec is null)
+        {
+            sub.ClassId = null;
+            sub.SectionLabel = "Unassigned";
+            sub.Instructor = "TBA";
+            sub.ScheduleSummary = "TBA";
+            sub.Schedules = [];
+            return;
+        }
+        sub.ClassId = int.TryParse(sec.Id, out var cid) ? cid : null;
+        sub.SectionLabel = sec.Section;
+        sub.Instructor = string.IsNullOrWhiteSpace(sec.Faculty) ? "TBA" : sec.Faculty;
+        sub.ScheduleSummary = string.IsNullOrWhiteSpace(sec.Schedule) ? "TBA" : sec.Schedule;
+        sub.Schedules = sec.Schedules is not null ? new List<ScheduleSlotDto>(sec.Schedules) : [];
+    }
+
+    private void RenderQuickBlocksStrip()
+    {
+        QuickBlocksPanel.Children.Clear();
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var sub in _selectedSubjects)
+        {
+            if (!_loadedSectionsBySubject.TryGetValue(sub.SubjectId, out var secs)) continue;
+            foreach (var name in secs.Select(s => s.Section).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                counts[name] = counts.GetValueOrDefault(name) + 1;
+            }
+        }
+
+        var blocks = counts.Where(kv => kv.Value >= 2).OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).Take(8).ToList();
+        QuickBlocksStrip.Visibility = blocks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        foreach (var (blockName, matchCount) in blocks)
+        {
+            var captured = blockName;
+            var btn = new Button
+            {
+                Height = 26,
+                Padding = new Thickness(9, 0, 9, 0),
+                CornerRadius = new CornerRadius(5),
+                Background = BrushOf("KoInfoSoftBrush"),
+                BorderBrush = BrushOf("KoInfoBrush"),
+                BorderThickness = new Thickness(1),
+                Content = new TextBlock
+                {
+                    Text = $"{blockName} ({matchCount})",
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushOf("KoInfoBrush"),
+                },
+            };
+            btn.Click += (_, _) => ApplyQuickBlock(captured);
+            QuickBlocksPanel.Children.Add(btn);
+        }
+    }
+
+    private void ApplyQuickBlock(string blockName)
+    {
+        int applied = 0;
+        foreach (var sub in _selectedSubjects)
+        {
+            if (!_loadedSectionsBySubject.TryGetValue(sub.SubjectId, out var secs)) continue;
+            var match = secs.FirstOrDefault(s => string.Equals(s.Section, blockName, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                ApplySection(sub, match);
+                applied++;
+            }
+        }
+        _isDirty = true;
+        RenderStep3SectionRowsAndTimetable();
+        PersistDraftIfArmed();
+        ShowFeedback(InfoBarSeverity.Success, $"Applied block section {blockName} to {applied} subject(s).");
+    }
+
+    private async void AutoAssignSectionsButton_Click(object sender, RoutedEventArgs e)
+    {
+        await EnsureAllSelectedSectionsLoadedAsync();
+        int assigned = 0;
+        foreach (var sub in _selectedSubjects)
+        {
+            if (!_loadedSectionsBySubject.TryGetValue(sub.SubjectId, out var secs) || secs.Count == 0) continue;
+            var others = BuildTimetableInputs(excludeSubjectId: sub.SubjectId);
+            var best = secs.Where(s => !s.IsFull).FirstOrDefault(s => ScheduleConflictEngine.FindCandidateSectionConflicts(sub.SubjectId.ToString(), s, others).Count == 0)
+                ?? secs.FirstOrDefault(s => !s.IsFull)
+                ?? secs.First();
+            ApplySection(sub, best);
+            assigned++;
+        }
+        _isDirty = true;
+        RenderStep3SectionRowsAndTimetable();
+        PersistDraftIfArmed();
+        ShowFeedback(InfoBarSeverity.Success, $"Auto-assigned conflict-free sections for {assigned} subject(s).");
+    }
+
+    private void OnTimetableSubjectClicked(string subjectKey)
+    {
+        if (!int.TryParse(subjectKey, out var sid)) return;
+        var item = _selectedSubjects.FirstOrDefault(s => s.SubjectId == sid);
+        if (item is not null && _sectionButtons.TryGetValue(sid, out var anchor))
+        {
+            OpenSectionPickerFlyout(anchor, item);
+        }
     }
 
     private void OnTimetableSubjectHovered(string? subjectKey)
     {
-        foreach (var (sid, btn) in _stage3SectionChipButtons)
+        _highlightedSubjectId = int.TryParse(subjectKey, out var sid) ? sid : null;
+    }
+
+    // ======================== SHARED SUBJECT CHIPS (Units / Mod / Excl) ========================
+
+    private Button BuildUnitsChipButton(EnrollmentSubjectDraft item)
+    {
+        var isCustom = item.HasCustomUnits || item.HasFeeOverride;
+        var warnBg = BrushOf("KoWarningBrush");
+        var warnSoft = BrushOf("KoWarningSoftBrush");
+
+        var btn = new Button
         {
-            var match = !string.IsNullOrEmpty(subjectKey) && string.Equals(sid.ToString(), subjectKey, StringComparison.OrdinalIgnoreCase);
-            btn.Opacity = string.IsNullOrEmpty(subjectKey) || match ? 1.0 : 0.55;
+            Height = 26,
+            Padding = new Thickness(8, 0, 8, 0),
+            CornerRadius = new CornerRadius(5),
+            Background = isCustom ? warnSoft : BrushOf("CardBackgroundFillColorDefaultBrush"),
+            BorderBrush = isCustom ? warnBg : BrushOf("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Content = new TextBlock
+            {
+                Text = item.HasCustomUnits ? item.UnitModeBadgeText : $"{item.TotalEnrolledUnits}u",
+                FontSize = 11,
+                FontWeight = isCustom ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = isCustom ? warnBg : BrushOf("TextFillColorSecondaryBrush"),
+            },
+        };
+        ToolTipService.SetToolTip(btn, "Configure Lecture/Laboratory units (Full, Lec Only, Lab Only, or Custom)");
+        btn.Click += async (_, _) => await OpenUnitEditorAsync(item);
+        return btn;
+    }
+
+    private Button BuildModularChipButton(EnrollmentSubjectDraft item)
+    {
+        var infoBg = BrushOf("KoInfoBrush");
+        var infoSoft = BrushOf("KoInfoSoftBrush");
+        var btn = new Button
+        {
+            Height = 26,
+            Padding = new Thickness(8, 0, 8, 0),
+            CornerRadius = new CornerRadius(5),
+            Background = item.IsModular ? infoSoft : BrushOf("CardBackgroundFillColorDefaultBrush"),
+            BorderBrush = item.IsModular ? infoBg : BrushOf("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Content = new TextBlock
+            {
+                Text = "Mod",
+                FontSize = 11,
+                FontWeight = item.IsModular ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = item.IsModular ? infoBg : BrushOf("TextFillColorSecondaryBrush"),
+            },
+        };
+        ToolTipService.SetToolTip(btn, item.IsModular
+            ? "Modular delivery enabled — click to disable"
+            : $"Enable modular delivery (+{FormatPhp(ActiveBillingConfig.ModularFee)}, not discounted)");
+        btn.Click += (_, _) =>
+        {
+            item.IsModular = !item.IsModular;
+            _isDirty = true;
+            RenderSelectedSubjectsViews();
+            if (_currentStep == 3) RenderStep3SectionRowsAndTimetable();
+            ScheduleFeeRecalc();
+            PersistDraftIfArmed();
+        };
+        return btn;
+    }
+
+    private Button BuildExcludeChipButton(EnrollmentSubjectDraft item)
+    {
+        var warnBg = BrushOf("KoWarningBrush");
+        var warnSoft = BrushOf("KoWarningSoftBrush");
+        var btn = new Button
+        {
+            Height = 26,
+            Padding = new Thickness(8, 0, 8, 0),
+            CornerRadius = new CornerRadius(5),
+            IsEnabled = CanManageTuitionFees,
+            Background = item.ExcludeFromTuition ? warnSoft : BrushOf("CardBackgroundFillColorDefaultBrush"),
+            BorderBrush = item.ExcludeFromTuition ? warnBg : BrushOf("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Content = new TextBlock
+            {
+                Text = "Excl",
+                FontSize = 11,
+                FontWeight = item.ExcludeFromTuition ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = item.ExcludeFromTuition ? warnBg : BrushOf("TextFillColorSecondaryBrush"),
+            },
+        };
+        ToolTipService.SetToolTip(btn, item.ExcludeFromTuition
+            ? "Excluded from tuition — click to include"
+            : "Exclude this subject from tuition calculation");
+        btn.Click += (_, _) =>
+        {
+            item.ExcludeFromTuition = !item.ExcludeFromTuition;
+            _isDirty = true;
+            RenderSelectedSubjectsViews();
+            if (_currentStep == 3) RenderStep3SectionRowsAndTimetable();
+            ScheduleFeeRecalc();
+            PersistDraftIfArmed();
+        };
+        return btn;
+    }
+
+    private async Task OpenUnitEditorAsync(EnrollmentSubjectDraft item)
+    {
+        await EnsureCourseRatesAsync();
+        var dlg = new SubjectUnitEditorDialog(item, ActiveBillingConfig, CanManageTuitionFees) { XamlRoot = XamlRoot };
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        {
+            item.EnrolledLectureUnits = dlg.ResultLectureUnits;
+            item.EnrolledLaboratoryUnits = dlg.ResultLaboratoryUnits;
+            item.IsModular = dlg.ResultIsModular;
+            item.ExcludeFromTuition = dlg.ResultExcludeFromTuition;
+            item.LectureFeeOverride = dlg.ResultLectureFeeOverride;
+            item.LaboratoryFeeOverride = dlg.ResultLaboratoryFeeOverride;
+            _isDirty = true;
+            RenderSelectedSubjectsViews();
+            if (_currentStep == 3) RenderStep3SectionRowsAndTimetable();
+            ScheduleFeeRecalc();
+            PersistDraftIfArmed();
         }
     }
 
-    private async void OnTimetableSubjectClicked(string subjectKey)
+    // ======================== STEP 4: ADDITIONAL FEES & PRE-SUBMISSION CHECKLIST ========================
+
+    private void AddFeeRowBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (int.TryParse(subjectKey, out var sid)
-            && _selectedSubjects.FirstOrDefault(s => s.SubjectId == sid) is { } draft
-            && _stage3SectionChipButtons.TryGetValue(sid, out var btn))
-        {
-            await OpenSectionFlyoutAsync(draft, btn);
-        }
-    }
-
-    // ======================== BILLING, DISCOUNTS, FEES & READINESS ========================
-
-    private void RenderAdditionalFees()
-    {
-        AdditionalFeesListPanel.Children.Clear();
-        if (_additionalFees.Count == 0)
-        {
-            AdditionalFeesListPanel.Children.Add(new TextBlock
-            {
-                Text = "No custom additional fees added yet.",
-                FontSize = 11.5,
-                Foreground = BrushOf("TextFillColorSecondaryBrush"),
-            });
-            return;
-        }
-
-        var mono = new FontFamily("Cascadia Mono, Consolas");
-        foreach (var fee in _additionalFees)
-        {
-            var row = new Border
-            {
-                Padding = new Thickness(9, 7, 9, 7),
-                CornerRadius = new CornerRadius(6),
-                Background = BrushOf("KoSurfaceSubtleBrush"),
-            };
-            var g = new Grid { ColumnSpacing = 8 };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var left = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            left.Children.Add(new TextBlock { Text = fee.FeeName, FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-            if (fee.IsSeparateTransaction)
-                left.Children.Add(BuildMiniBadge("Separate Receipt", "KoInfoSoftBrush", "KoInfoBrush"));
-
-            var amtTxt = new TextBlock { Text = $"₱{fee.Amount:N2}", FontFamily = mono, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = BrushOf("KoWarningBrush"), VerticalAlignment = VerticalAlignment.Center };
-
-            var captured = fee;
-            var delBtn = new Button
-            {
-                Padding = new Thickness(6, 4, 6, 4),
-                CornerRadius = new CornerRadius(5),
-                Background = BrushOf("KoDangerSoftBrush"),
-                BorderThickness = new Thickness(0),
-                IsEnabled = CanManageTuitionFees,
-                Content = new FontIcon { Glyph = "\uE74D", FontSize = 10.5, Foreground = BrushOf("KoDangerBrush") },
-            };
-            delBtn.Click += (_, _) =>
-            {
-                _additionalFees.Remove(captured);
-                _isDirty = true;
-                RenderAdditionalFees();
-                ScheduleFeeRecalc();
-                PersistDraftIfArmed();
-            };
-
-            Grid.SetColumn(left, 0);
-            Grid.SetColumn(amtTxt, 1);
-            Grid.SetColumn(delBtn, 2);
-            g.Children.Add(left);
-            g.Children.Add(amtTxt);
-            g.Children.Add(delBtn);
-            row.Child = g;
-            AdditionalFeesListPanel.Children.Add(row);
-        }
-    }
-
-    private void AddAdditionalFeeButton_Click(object sender, RoutedEventArgs e)
-    {
-        var name = NewFeeNameBox.Text.Trim();
-        var amt = SafeNum(NewFeeAmountBox);
-        if (string.IsNullOrWhiteSpace(name) || amt <= 0)
-        {
-            ShowFeedback(InfoBarSeverity.Warning, "Enter both a fee name and an amount greater than ₱0.00.");
-            return;
-        }
-
-        _additionalFees.Add(new EditableAdditionalFeeItem
-        {
-            FeeName = name,
-            Amount = amt,
-            IsSeparateTransaction = NewFeeSeparateCheck.IsChecked == true,
-        });
-        NewFeeNameBox.Text = string.Empty;
-        NewFeeAmountBox.Value = 0;
-        NewFeeSeparateCheck.IsChecked = false;
+        _additionalFees.Add(new EditableAdditionalFeeItem { FeeName = string.Empty, Amount = 0 });
         _isDirty = true;
         RenderAdditionalFees();
         ScheduleFeeRecalc();
         PersistDraftIfArmed();
     }
 
-    private void Step4DiscountCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void RenderAdditionalFees()
+    {
+        AdditionalFeesListPanel.Children.Clear();
+        AdditionalFeesEmptyState.Visibility = _additionalFees.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        for (int i = 0; i < _additionalFees.Count; i++)
+        {
+            var fee = _additionalFees[i];
+            var idx = i;
+
+            var grid = new Grid { ColumnSpacing = 8 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(136) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var nameBox = new TextBox
+            {
+                Text = fee.FeeName,
+                PlaceholderText = "Fee description (e.g. Laboratory Kit)",
+                FontSize = 12,
+                IsEnabled = CanManageTuitionFees,
+            };
+            nameBox.TextChanged += (_, _) =>
+            {
+                fee.FeeName = nameBox.Text;
+                _isDirty = true;
+                PersistDraftIfArmed();
+            };
+            Grid.SetColumn(nameBox, 0);
+            grid.Children.Add(nameBox);
+
+            var amtBox = new NumberBox
+            {
+                Value = fee.Amount,
+                Minimum = 0,
+                SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden,
+                PlaceholderText = "0.00",
+                FontSize = 12,
+                IsEnabled = CanManageTuitionFees,
+            };
+            amtBox.ValueChanged += (_, _) =>
+            {
+                fee.Amount = double.IsNaN(amtBox.Value) ? 0 : Math.Max(0, amtBox.Value);
+                _isDirty = true;
+                ScheduleFeeRecalc();
+                PersistDraftIfArmed();
+            };
+            Grid.SetColumn(amtBox, 1);
+            grid.Children.Add(amtBox);
+
+            var sepCheck = new CheckBox
+            {
+                Content = "Separate",
+                IsChecked = fee.IsSeparateTransaction,
+                FontSize = 11.5,
+                MinWidth = 0,
+                IsEnabled = CanManageTuitionFees,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            sepCheck.Checked += (_, _) => { fee.IsSeparateTransaction = true; _isDirty = true; PersistDraftIfArmed(); };
+            sepCheck.Unchecked += (_, _) => { fee.IsSeparateTransaction = false; _isDirty = true; PersistDraftIfArmed(); };
+            Grid.SetColumn(sepCheck, 2);
+            grid.Children.Add(sepCheck);
+
+            var delBtn = new Button
+            {
+                Width = 30,
+                Height = 30,
+                Padding = new Thickness(0),
+                IsEnabled = CanManageTuitionFees,
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Content = new FontIcon { Glyph = "\uE74D", FontSize = 12.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+            };
+            delBtn.Click += (_, _) =>
+            {
+                _additionalFees.RemoveAt(idx);
+                _isDirty = true;
+                RenderAdditionalFees();
+                ScheduleFeeRecalc();
+                PersistDraftIfArmed();
+            };
+            Grid.SetColumn(delBtn, 3);
+            grid.Children.Add(delBtn);
+
+            AdditionalFeesListPanel.Children.Add(grid);
+        }
+    }
+
+    private void RenderPreSubmissionChecklist()
+    {
+        var needsOverride = WindowBlockerActive || HoldsBlockerActive;
+        ReviewStatusBadge.Background = needsOverride ? BrushOf("KoDangerSoftBrush") : BrushOf("KoSuccessSoftBrush");
+        ReviewStatusBadgeText.Foreground = needsOverride ? BrushOf("KoDangerBrush") : BrushOf("KoSuccessBrush");
+        ReviewStatusBadgeText.Text = needsOverride ? "⚠ Override needed" : "✓ Ready to submit";
+
+        var unitCap = _studentContext?.RecommendedUnitCap ?? 24;
+        var totalUnits = _selectedSubjects.Sum(s => s.TotalEnrolledUnits);
+        var isOverload = totalUnits > unitCap;
+        var assignedCount = _selectedSubjects.Count(s => s.ClassId.HasValue);
+        var fullCount = _selectedSubjects.Count(s =>
+            s.ClassId.HasValue &&
+            _loadedSectionsBySubject.TryGetValue(s.SubjectId, out var secs) &&
+            secs.FirstOrDefault(x => int.TryParse(x.Id, out var cid) && cid == s.ClassId.Value)?.IsFull == true);
+
+        ReviewChecklistPanel.Children.Clear();
+        var mono = new FontFamily("Cascadia Mono, Consolas");
+        var successBg = BrushOf("KoSuccessBrush");
+        var successSoft = BrushOf("KoSuccessSoftBrush");
+        var warnBg = BrushOf("KoWarningBrush");
+        var warnSoft = BrushOf("KoWarningSoftBrush");
+        var dangerBg = BrushOf("KoDangerBrush");
+        var dangerSoft = BrushOf("KoDangerSoftBrush");
+        var mutedBg = BrushOf("KoSurfaceSubtleBrush");
+
+        var studentVal = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+        studentVal.Children.Add(new TextBlock { Text = _selectedStudent?.FullName ?? "—", FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        if (!string.IsNullOrWhiteSpace(_selectedStudent?.StudentId))
+        {
+            studentVal.Children.Add(MakePill(_selectedStudent.StudentId, mutedBg, BrushOf("TextFillColorSecondaryBrush"), fontSize: 10.5));
+        }
+        var courseCode = GetSelectedCourseCode();
+        if (!string.IsNullOrWhiteSpace(courseCode))
+        {
+            studentVal.Children.Add(MakePill(courseCode, mutedBg, BrushOf("TextFillColorPrimaryBrush"), fontSize: 10.5, borderBrush: BrushOf("CardStrokeColorDefaultBrush")));
+        }
+        AddChecklistRow("Student", studentVal, showDivider: true);
+
+        var sy = _options?.SchoolYear ?? "2025 - 2026";
+        var termVal = new TextBlock
+        {
+            Text = $"{sy} · {GetSemesterLabel(GetSelectedSemester())} · {GetYearLevelLabel(GetSelectedYearLevel())}",
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        AddChecklistRow("Term & Level", termVal, showDivider: true);
+
+        var subjVal = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+        subjVal.Children.Add(new TextBlock
+        {
+            Text = $"{_selectedSubjects.Count} subject{(_selectedSubjects.Count == 1 ? "" : "s")} · {totalUnits}/{unitCap} u",
+            FontFamily = mono,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        subjVal.Children.Add(isOverload
+            ? MakePill($"Overload (+{totalUnits - unitCap}u)", warnSoft, warnBg, fontSize: 10.5)
+            : MakePill("Within cap", successSoft, successBg, fontSize: 10.5));
+        AddChecklistRow("Subjects & Unit Cap", subjVal, showDivider: true);
+
+        var secVal = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+        secVal.Children.Add(new TextBlock
+        {
+            Text = $"{assignedCount}/{_selectedSubjects.Count} assigned",
+            FontFamily = mono,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        secVal.Children.Add(_activeConflicts.Count > 0
+            ? MakePill($"⚠ {_activeConflicts.Count} clash{(_activeConflicts.Count == 1 ? "" : "es")}", dangerSoft, dangerBg, fontSize: 10.5)
+            : MakePill("0 clashes", successSoft, successBg, fontSize: 10.5));
+        if (fullCount > 0)
+        {
+            secVal.Children.Add(MakePill($"{fullCount} capacity overload", warnSoft, warnBg, fontSize: 10.5));
+        }
+        AddChecklistRow("Assigned Sections & Clashes", secVal, showDivider: true);
+
+        var clearVal = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+        if (WindowBlockerActive)
+            clearVal.Children.Add(MakePill("Window override required", dangerSoft, dangerBg, fontSize: 10.5));
+        else if (WindowRequiresOverride && OverrideWindowCheck.IsChecked == true)
+            clearVal.Children.Add(MakePill("Window overridden", warnSoft, warnBg, fontSize: 10.5));
+        else
+            clearVal.Children.Add(MakePill("Window clear", successSoft, successBg, fontSize: 10.5));
+
+        if (HoldsBlockerActive)
+        {
+            var cnt = Math.Max(BlockingHolds.Count, _studentContext?.BlockingHoldsCount ?? 0);
+            clearVal.Children.Add(MakePill($"{cnt} blocking hold{(cnt == 1 ? "" : "s")}", dangerSoft, dangerBg, fontSize: 10.5));
+        }
+        else if (HoldsRequireOverride && OverrideHoldsCheck.IsChecked == true)
+            clearVal.Children.Add(MakePill("Holds overridden", warnSoft, warnBg, fontSize: 10.5));
+        else
+            clearVal.Children.Add(MakePill("No blocking holds", successSoft, successBg, fontSize: 10.5));
+        AddChecklistRow("Window & Hold Clearance", clearVal, showDivider: false);
+
+        ForceOverloadCheck.Visibility = fullCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        OverrideConflictsCheck.Visibility = _activeConflicts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Step4ExtraOverridesPanel.Visibility = (fullCount > 0 || _activeConflicts.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
+
+        var (overall, dp, balance) = ComputeCurrentFinancialSummary();
+        ReviewEstimatedTotalText.Text = FormatPhp(overall);
+        ReviewDownpaymentText.Text = FormatPhp(dp);
+        ReviewBalanceText.Text = FormatPhp(balance);
+    }
+
+    private void AddChecklistRow(string label, FrameworkElement valueElement, bool showDivider)
+    {
+        var border = new Border
+        {
+            Padding = new Thickness(0, 9, 0, 9),
+            BorderBrush = BrushOf("KoHairlineBorderBrush"),
+            BorderThickness = showDivider ? new Thickness(0, 0, 0, 1) : new Thickness(0),
+        };
+        var g = new Grid { ColumnSpacing = 12 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var lbl = new TextBlock
+        {
+            Text = label,
+            FontSize = 12,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(lbl, 0);
+        g.Children.Add(lbl);
+
+        valueElement.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(valueElement, 1);
+        g.Children.Add(valueElement);
+
+        border.Child = g;
+        ReviewChecklistPanel.Children.Add(border);
+    }
+
+    // ======================== STICKY RIGHT ASSESSMENT & LOAD RAIL ========================
+
+    private void DiscountComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!IsLoaded || _suppressEvents) return;
-        var selectedTag = (Step4DiscountCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
-        var allDiscounts = _studentContext?.Discounts ?? _options?.Discounts ?? [];
-        var match = allDiscounts.FirstOrDefault(d => string.Equals(d.Id, selectedTag, StringComparison.OrdinalIgnoreCase));
+        _isDirty = true;
+        var selectedId = GetSelectedDiscountId();
+        var match = (_studentContext?.Discounts ?? _options?.Discounts ?? []).FirstOrDefault(d => d.Id == selectedId);
         _suppressEvents = true;
         CustomDiscountPercentBox.Value = match?.Percentage ?? 0;
         _suppressEvents = false;
-        _isDirty = true;
         ScheduleFeeRecalc();
         PersistDraftIfArmed();
     }
 
-    private void BillingField_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    private void BillingField_Changed(NumberBox sender, NumberBoxValueChangedEventArgs args)
     {
         if (!IsLoaded || _suppressEvents) return;
         if (sender == CustomDiscountPercentBox && !string.IsNullOrEmpty(GetSelectedDiscountId()))
         {
             _suppressEvents = true;
-            SelectComboByTag(Step4DiscountCombo, "");
+            SelectComboByTag(DiscountComboBox, "");
             _suppressEvents = false;
         }
         _isDirty = true;
@@ -1971,371 +2580,426 @@ public sealed partial class EnrollmentCreatePage : Page
         if (!IsLoaded || _suppressEvents) return;
         _userEditedDownpayment = true;
         _isDirty = true;
-        RenderAssessmentViews();
+        RenderAssessmentRail();
+        if (_currentStep == 4) RenderPreSubmissionChecklist();
         PersistDraftIfArmed();
     }
 
-    private void ResetManualOverall_Click(object sender, RoutedEventArgs e)
-    {
-        _suppressEvents = true;
-        ManualOverallTuitionBox.Value = double.NaN;
-        _suppressEvents = false;
-        ScheduleFeeRecalc();
-        PersistDraftIfArmed();
-    }
-
-    private void OverrideCheck_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded || _suppressEvents) return;
-        OverrideHoldsReasonBox.Visibility = OverrideHoldsCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        RenderStage3ChecklistAndOverrides();
-        PersistDraftIfArmed();
-    }
-
-    private void DraftTextField_Changed(object sender, TextChangedEventArgs e)
+    private void RemarksBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (!IsLoaded || _suppressEvents) return;
         _isDirty = true;
-        RenderStage3ChecklistAndOverrides();
         PersistDraftIfArmed();
     }
 
-    private async void NewDiscountPresetButton_Click(object sender, RoutedEventArgs e)
+    private async void CreateDiscountPresetBtn_Click(object sender, RoutedEventArgs e)
     {
-        var nameBox = new TextBox { Header = "Discount / Scholarship Name *", PlaceholderText = "e.g. Academic Excellence 30%" };
-        var pctBox = new NumberBox { Header = "Percentage (0–100%) *", Minimum = 0, Maximum = 100, Value = 25, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
+        var nameBox = new TextBox { Header = "Discount name", PlaceholderText = "e.g., Athletic Scholarship" };
+        var pctBox = new NumberBox { Header = "Discount percentage (%)", Minimum = 1, Maximum = 100, Value = 25, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
+        var sp = new StackPanel { Spacing = 10, MinWidth = 340 };
+        sp.Children.Add(nameBox);
+        sp.Children.Add(pctBox);
 
         var dlg = new ContentDialog
         {
             Title = "Create Discount Preset",
-            PrimaryButtonText = "Create Preset",
+            Content = sp,
+            PrimaryButtonText = "Create Discount",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot,
-            Content = new StackPanel { Spacing = 12, MinWidth = 340, Children = { nameBox, pctBox } },
         };
 
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
-        var name = nameBox.Text.Trim();
+        var name = nameBox.Text?.Trim();
         var pct = (int)Math.Round(SafeNum(pctBox));
-        if (string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(name) || pct <= 0 || pct > 100)
         {
-            ShowFeedback(InfoBarSeverity.Warning, "Discount name is required.");
+            ShowFeedback(InfoBarSeverity.Warning, "Enter a discount name and percentage between 1 and 100.");
             return;
         }
 
         var res = await _service.CreateDiscountPresetAsync(new CreateDiscountPresetRequest(name, pct));
-        if (!res.IsSuccess || res.Data is null)
+        if (res.IsSuccess && res.Data is { } created)
+        {
+            var current = (_studentContext?.Discounts ?? _options?.Discounts ?? []).ToList();
+            current.Add(created);
+            if (_options is not null) _options = _options with { Discounts = current };
+            if (_studentContext is not null) _studentContext = _studentContext with { Discounts = current };
+            PopulateDiscountPicker(current, created.Id);
+            _suppressEvents = true;
+            CustomDiscountPercentBox.Value = created.Percentage;
+            _suppressEvents = false;
+            ScheduleFeeRecalc();
+            ShowFeedback(InfoBarSeverity.Success, $"Created discount preset '{created.Name} ({created.Percentage}%)' and applied it.");
+        }
+        else
         {
             ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not create discount preset.");
-            return;
         }
-
-        var list = new List<EnrollmentDiscountOptionDto>(_studentContext?.Discounts ?? _options?.Discounts ?? []);
-        list.Add(res.Data);
-        if (_options is not null) _options = _options with { Discounts = list };
-        if (_studentContext is not null) _studentContext = _studentContext with { Discounts = list };
-
-        _suppressEvents = true;
-        PopulateDiscountPicker(list, res.Data.Id);
-        CustomDiscountPercentBox.Value = res.Data.Percentage;
-        _suppressEvents = false;
-
-        ScheduleFeeRecalc();
-        ShowFeedback(InfoBarSeverity.Success, $"Created discount preset \"{res.Data.DisplayLabel}\".");
     }
-
-    private void RenderStage3ChecklistAndOverrides()
-    {
-        ReadinessChecklistPanel.Children.Clear();
-        var period = _studentContext?.EnrollmentPeriod ?? _options?.EnrollmentPeriod;
-        var windowClosed = period is not null && !period.CanEnroll;
-        var blockingHolds = _studentContext?.BlockingHoldsCount ?? 0;
-        var fullSections = _selectedSubjects.Count(s => s.ClassId.HasValue
-            && _loadedSectionsBySubject.TryGetValue(s.SubjectId, out var secs)
-            && secs.Any(sec => int.TryParse(sec.Id, out var cid) && cid == s.ClassId.Value && sec.IsFull));
-        var assigned = _selectedSubjects.Count(s => s.ClassId.HasValue);
-
-        AddChecklistRow(ReadinessChecklistPanel,
-            _selectedStudent is not null && !HasDuplicateEnrollment ? "ok" : "err",
-            "Student & Term",
-            _selectedStudent is null ? "No student selected" : $"{_selectedStudent.FullName} · {GetSelectedCourseCode()} Yr {GetSelectedYearLevel()}");
-
-        AddChecklistRow(ReadinessChecklistPanel,
-            _selectedSubjects.Count > 0 ? "ok" : "err",
-            "Study Load",
-            $"{_selectedSubjects.Count} subj · {TotalSelectedUnits}u ({_selectedSubjects.Count(s => s.HasCustomUnits)} custom, {_selectedSubjects.Count(s => s.IsModular)} modular)");
-
-        AddChecklistRow(ReadinessChecklistPanel,
-            _activeConflicts.Count == 0 && fullSections == 0 ? "ok" : (_activeConflicts.Count > 0 ? "err" : "warn"),
-            "Schedule & Sections",
-            $"{assigned}/{_selectedSubjects.Count} assigned · {_activeConflicts.Count} clash(es) · {fullSections} full");
-
-        AddChecklistRow(ReadinessChecklistPanel,
-            !windowClosed || OverrideWindowCheck.IsChecked == true ? "ok" : "err",
-            "Enrollment Window",
-            windowClosed ? "Window closed — override required" : (period?.PhaseLabel ?? "Open"));
-
-        AddChecklistRow(ReadinessChecklistPanel,
-            blockingHolds == 0 || (OverrideHoldsCheck.IsChecked == true && OverrideHoldsReasonBox.Text.Trim().Length >= 5) ? "ok" : "err",
-            "Student Holds",
-            blockingHolds == 0 ? "Cleared (0 blocking holds)" : $"{blockingHolds} blocking hold(s)");
-
-        var needsAnyOverride = windowClosed || blockingHolds > 0 || fullSections > 0 || _activeConflicts.Count > 0;
-        Step4OverridesPanel.Visibility = needsAnyOverride ? Visibility.Visible : Visibility.Collapsed;
-        OverrideWindowCheck.Visibility = windowClosed ? Visibility.Visible : Visibility.Collapsed;
-        OverrideHoldsCheck.Visibility = blockingHolds > 0 ? Visibility.Visible : Visibility.Collapsed;
-        OverrideHoldsReasonBox.Visibility = blockingHolds > 0 && OverrideHoldsCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        ForceOverloadCheck.Visibility = fullSections > 0 ? Visibility.Visible : Visibility.Collapsed;
-        OverrideConflictsCheck.Visibility = _activeConflicts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    // ======================== LIVE FEE RECALCULATION & SUMMARY VIEWS ========================
 
     private void ScheduleFeeRecalc()
     {
-        RenderAssessmentViews();
+        RenderAssessmentRail();
+        if (_currentStep == 4) RenderPreSubmissionChecklist();
+
         _feeCalcCts?.Cancel();
-        var cts = new CancellationTokenSource();
-        _feeCalcCts = cts;
+        _feeCalcCts = new CancellationTokenSource();
+        var token = _feeCalcCts.Token;
+
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(180, cts.Token);
-                if (!cts.IsCancellationRequested)
+                await Task.Delay(220, token);
+                if (!token.IsCancellationRequested)
                 {
-                    DispatcherQueue.TryEnqueue(async () => await RecalculateFeesAsync(cts.Token));
+                    DispatcherQueue.TryEnqueue(() => _ = RecalculateFeesFromServerAsync(token));
                 }
             }
-            catch (OperationCanceledException) { }
+            catch (TaskCanceledException) { }
         });
     }
 
-    private async Task RecalculateFeesAsync(CancellationToken ct = default)
+    private async Task RecalculateFeesFromServerAsync(CancellationToken token)
     {
-        if (_selectedStudent is null || !int.TryParse(_selectedStudent.Id, out var sid) || _selectedSubjects.Count == 0)
+        if (_selectedSubjects.Count == 0 || !int.TryParse(_selectedStudent?.Id, out var sid))
         {
             _calculatedFees = null;
-            RenderAssessmentViews();
+            RenderAssessmentRail();
             return;
         }
 
-        SetFeeCalcRings(true);
-
-        int? discountId = int.TryParse(GetSelectedDiscountId(), out var did) ? did : null;
-        double? customDisc = discountId.HasValue ? null : SafeNum(CustomDiscountPercentBox);
-        double? manualOverall = CanManageTuitionFees && !double.IsNaN(ManualOverallTuitionBox.Value) && ManualOverallTuitionBox.Value >= 0
-            ? Math.Round(ManualOverallTuitionBox.Value, 2)
-            : null;
-
-        var req = new IntakeCalculateFeesRequest(
-            StudentId: sid,
-            Subjects: _selectedSubjects.Select(s => s.ToApiInput()).ToList(),
-            DiscountId: discountId,
-            MiscellaneousFee: SafeNum(MiscFeeBox),
-            SchoolYear: _options?.SchoolYear,
-            Semester: GetSelectedSemester(),
-            Discount: customDisc,
-            AdditionalFees: _additionalFees.Select(f => f.ToApiInput()).ToList(),
-            OverallTuition: manualOverall);
-
-        var res = await _service.CalculateIntakeFeesAsync(req, ct);
-
-        SetFeeCalcRings(false);
-
-        if (ct.IsCancellationRequested) return;
-        if (res.IsSuccess && res.Data is not null)
+        FeeCalcRing.IsActive = true;
+        FeeCalcRing.Visibility = Visibility.Visible;
+        try
         {
-            _calculatedFees = res.Data;
-            if (_calculatedFees.PerSubject is { Count: > 0 })
+            int? discountId = int.TryParse(GetSelectedDiscountId(), out var did) ? did : null;
+            double? manualOverall = !double.IsNaN(ManualOverallTuitionBox.Value) && ManualOverallTuitionBox.Value >= 0
+                ? Math.Round(ManualOverallTuitionBox.Value, 2)
+                : null;
+
+            var req = new IntakeCalculateFeesRequest(
+                StudentId: sid,
+                Subjects: _selectedSubjects.Select(s => s.ToApiInput()).ToList(),
+                DiscountId: discountId,
+                MiscellaneousFee: SafeNum(MiscFeeBox),
+                SchoolYear: _options?.SchoolYear,
+                Semester: GetSelectedSemester(),
+                Discount: discountId.HasValue ? null : SafeNum(CustomDiscountPercentBox),
+                AdditionalFees: _additionalFees
+                    .Where(f => !string.IsNullOrWhiteSpace(f.FeeName) && f.Amount > 0)
+                    .Select(f => f.ToApiInput())
+                    .ToList(),
+                OverallTuition: manualOverall);
+
+            var res = await _service.CalculateIntakeFeesAsync(req, token);
+            if (token.IsCancellationRequested) return;
+
+            if (res.IsSuccess && res.Data is not null)
             {
-                var bySub = _calculatedFees.PerSubject.ToDictionary(p => p.SubjectId, StringComparer.OrdinalIgnoreCase);
-                foreach (var item in _selectedSubjects)
+                _calculatedFees = res.Data;
+                if (res.Data.PerSubject is { Count: > 0 })
                 {
-                    if (bySub.TryGetValue(item.SubjectId.ToString(), out var pf))
+                    foreach (var ps in res.Data.PerSubject)
                     {
-                        item.ComputedLectureFee = pf.LectureFee;
-                        item.ComputedLaboratoryFee = pf.LaboratoryFee;
-                        item.ComputedModularFee = pf.ModularFee;
+                        if (!int.TryParse(ps.SubjectId, out var psId)) continue;
+                        var local = _selectedSubjects.FirstOrDefault(s => s.SubjectId == psId);
+                        if (local is not null)
+                        {
+                            local.ComputedLectureFee = ps.LectureFee;
+                            local.ComputedLaboratoryFee = ps.LaboratoryFee;
+                            local.ComputedModularFee = ps.ModularFee;
+                        }
                     }
                 }
-            }
-            if (!_userEditedDownpayment && _calculatedFees.RecommendedDownpayment > 0)
-            {
-                _suppressEvents = true;
-                DownpaymentBox.Value = _calculatedFees.RecommendedDownpayment;
-                _suppressEvents = false;
+                RenderAssessmentRail();
+                if (_currentStep == 4) RenderPreSubmissionChecklist();
             }
         }
-
-        RenderAssessmentViews();
-        RenderSelectedSubjects();
-        UpdateStageChrome();
+        finally
+        {
+            FeeCalcRing.IsActive = false;
+            FeeCalcRing.Visibility = Visibility.Collapsed;
+        }
     }
 
-    private void SetFeeCalcRings(bool active)
+    private (double OverallTotal, double Downpayment, double ProjectedBalance) ComputeCurrentFinancialSummary()
     {
-        Stage2FeeCalcRing.IsActive = active;
-        Stage2FeeCalcRing.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        Stage3FeeCalcRing.IsActive = active;
-        Stage3FeeCalcRing.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        var dp = SafeNum(DownpaymentBox);
+        if (_calculatedFees is not null)
+        {
+            var overall = !double.IsNaN(ManualOverallTuitionBox.Value) && ManualOverallTuitionBox.Value >= 0
+                ? ManualOverallTuitionBox.Value
+                : _calculatedFees.OverallTuition;
+            return (overall, dp, Math.Max(0, overall - dp));
+        }
+
+        foreach (var s in _selectedSubjects) RefreshSubjectLocalFee(s);
+        var grossLec = _selectedSubjects.Sum(s => s.ComputedLectureFee);
+        var labFees = _selectedSubjects.Sum(s => s.ComputedLaboratoryFee);
+        var modFees = _selectedSubjects.Sum(s => s.ComputedModularFee);
+        var discPct = Math.Clamp(SafeNum(CustomDiscountPercentBox), 0, 100);
+        var discAmt = Math.Round(grossLec * (discPct / 100.0), 2);
+        var misc = _selectedSubjects.Count > 0 ? SafeNum(MiscFeeBox) : 0;
+        var addFees = _additionalFees.Where(f => f.Amount > 0 && !f.IsSeparateTransaction).Sum(f => f.Amount);
+        var computed = Math.Max(0, Math.Round((grossLec - discAmt) + labFees + modFees + misc + addFees, 2));
+        var finalTotal = !double.IsNaN(ManualOverallTuitionBox.Value) && ManualOverallTuitionBox.Value >= 0
+            ? ManualOverallTuitionBox.Value
+            : computed;
+
+        return (finalTotal, dp, Math.Max(0, finalTotal - dp));
     }
 
-    private void RenderAssessmentViews()
+    private void RenderAssessmentRail()
     {
-        double grossLec, discAmt, labFee, modFee, misc, addTotal, lateFee, overall;
+        foreach (var s in _selectedSubjects) RefreshSubjectLocalFee(s);
+
+        var totalLecUnits = _selectedSubjects.Sum(s => s.EnrolledLectureUnits);
+        var totalLabUnits = _selectedSubjects.Sum(s => s.EnrolledLaboratoryUnits);
+        var totalUnits = totalLecUnits + totalLabUnits;
+        var unitCap = _studentContext?.RecommendedUnitCap ?? 24;
+        var isOverload = totalUnits > unitCap;
+
+        RailSubjectsKpiText.Text = _selectedSubjects.Count.ToString();
+        RailLecKpiText.Text = totalLecUnits.ToString();
+        RailLabKpiText.Text = totalLabUnits.ToString();
+
+        RailUnitCapText.Text = $"{totalUnits} / {unitCap} units";
+        RailUnitCapText.Foreground = isOverload ? BrushOf("KoWarningBrush") : BrushOf("TextFillColorPrimaryBrush");
+        RailOverloadPill.Visibility = isOverload ? Visibility.Visible : Visibility.Collapsed;
+        RailUnitsProgressBar.Maximum = Math.Max(1, unitCap);
+        RailUnitsProgressBar.Value = Math.Min(totalUnits, unitCap);
+        RailUnitsProgressBar.Foreground = isOverload ? BrushOf("KoWarningBrush") : BrushOf("KoInfoBrush");
+
+        var scholarship = _studentContext?.ScholarshipLabel ?? _studentContext?.ScholarshipType;
+        var hasScholar = !string.IsNullOrWhiteSpace(scholarship) && !string.Equals(scholarship, "none", StringComparison.OrdinalIgnoreCase);
+        RailScholarBox.Visibility = hasScholar ? Visibility.Visible : Visibility.Collapsed;
+        if (hasScholar)
+        {
+            RailScholarText.Text = $"Scholar: {scholarship}";
+            RailScholarHintText.Visibility = SafeNum(CustomDiscountPercentBox) <= 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        double grossLec, discPct, discAmt, labFees, modFees, misc, addFees;
         if (_calculatedFees is not null)
         {
             grossLec = _calculatedFees.GrossLectureFee > 0 ? _calculatedFees.GrossLectureFee : _calculatedFees.LectureFee + _calculatedFees.DiscountAmount;
+            discPct = _calculatedFees.DiscountPercentage;
             discAmt = _calculatedFees.DiscountAmount;
-            labFee = _calculatedFees.LaboratoryFee;
-            modFee = _calculatedFees.ModularFee;
+            labFees = _calculatedFees.LaboratoryFee;
+            modFees = _calculatedFees.ModularFee;
             misc = _calculatedFees.MiscellaneousFee;
-            addTotal = _calculatedFees.AdditionalFeesTotal;
-            lateFee = _calculatedFees.LateFee;
-            overall = _calculatedFees.OverallTuition;
+            addFees = _calculatedFees.AdditionalFeesTotal;
         }
         else
         {
-            grossLec = 0; labFee = 0; modFee = 0;
-            foreach (var s in _selectedSubjects)
-            {
-                var (lf, labf, mf) = EnrollmentSubjectDraft.ComputeSubjectFee(
-                    s.Code, s.EnrolledLectureUnits, s.EnrolledLaboratoryUnits,
-                    s.IsModular, s.ExcludeFromTuition, s.LectureFeeOverride, s.LaboratoryFeeOverride,
-                    s.LecPerUnit, s.LabPerUnit, ActiveBillingConfig);
-                grossLec += lf; labFee += labf; modFee += mf;
-            }
-            var discPct = SafeNum(CustomDiscountPercentBox);
+            grossLec = _selectedSubjects.Sum(s => s.ComputedLectureFee);
+            discPct = Math.Clamp(SafeNum(CustomDiscountPercentBox), 0, 100);
             discAmt = Math.Round(grossLec * (discPct / 100.0), 2);
+            labFees = _selectedSubjects.Sum(s => s.ComputedLaboratoryFee);
+            modFees = _selectedSubjects.Sum(s => s.ComputedModularFee);
             misc = _selectedSubjects.Count > 0 ? SafeNum(MiscFeeBox) : 0;
-            addTotal = _additionalFees.Sum(f => f.Amount);
-            lateFee = 0;
-            var autoTotal = Math.Max(0, Math.Round((grossLec - discAmt) + labFee + modFee + misc + addTotal, 2));
-            overall = !double.IsNaN(ManualOverallTuitionBox.Value) && ManualOverallTuitionBox.Value >= 0
-                ? Math.Round(ManualOverallTuitionBox.Value, 2)
-                : autoTotal;
+            addFees = _additionalFees.Where(f => f.Amount > 0 && !f.IsSeparateTransaction).Sum(f => f.Amount);
+        }
+        var excludedCount = _selectedSubjects.Count(s => s.ExcludeFromTuition);
+
+        RailFeeBreakdownGrid.Children.Clear();
+        RailFeeBreakdownGrid.RowDefinitions.Clear();
+        RailFeeBreakdownGrid.ColumnDefinitions.Clear();
+        RailFeeBreakdownGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        RailFeeBreakdownGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        AddLedgerRow("Lecture Fees", FormatPhp(grossLec), BrushOf("TextFillColorSecondaryBrush"), BrushOf("TextFillColorPrimaryBrush"));
+        if (discAmt > 0)
+        {
+            AddLedgerRow($"Discount (-{discPct:0.##}%)", $"-{FormatPhp(discAmt)}", BrushOf("KoSuccessBrush"), BrushOf("KoSuccessBrush"));
+        }
+        AddLedgerRow("Lab Fees", FormatPhp(labFees), BrushOf("TextFillColorSecondaryBrush"), BrushOf("TextFillColorPrimaryBrush"));
+        if (modFees > 0)
+        {
+            AddLedgerRow("Modular Fees", FormatPhp(modFees), BrushOf("TextFillColorSecondaryBrush"), BrushOf("KoInfoBrush"));
+        }
+        AddLedgerRow("Misc Fee", FormatPhp(misc), BrushOf("TextFillColorSecondaryBrush"), BrushOf("TextFillColorPrimaryBrush"));
+        if (addFees > 0)
+        {
+            AddLedgerRow("Additional Fees", FormatPhp(addFees), BrushOf("TextFillColorSecondaryBrush"), BrushOf("KoWarningBrush"));
+        }
+        if (excludedCount > 0)
+        {
+            AddLedgerRow("Excluded from tuition", $"{excludedCount} {(excludedCount == 1 ? "subject" : "subjects")}", BrushOf("KoWarningBrush"), BrushOf("KoWarningBrush"));
         }
 
-        // Stage 2 Sticky Footer
-        Stage2TotalTuitionText.Text = $"₱{overall:N2}";
-        var miniParts = new List<string> { $"Lec ₱{grossLec:N0}", $"Lab ₱{labFee:N0}" };
-        if (modFee > 0) miniParts.Add($"Mod ₱{modFee:N0}");
-        miniParts.Add($"Misc ₱{misc:N0}");
-        if (discAmt > 0) miniParts.Add($"Disc -₱{discAmt:N0}");
-        if (addTotal > 0) miniParts.Add($"Add-ons ₱{addTotal:N0}");
-        Stage2FeeMiniBreakdownText.Text = string.Join(" · ", miniParts);
+        var (overall, _, balance) = ComputeCurrentFinancialSummary();
+        RailTotalAssessmentText.Text = FormatPhp(overall);
+        RailProjectedBalanceValue.Text = FormatPhp(balance);
 
-        // Stage 3 Highlighted Assessment Card
-        Stage3StudentBriefText.Text = _selectedStudent is null
-            ? ""
-            : $"{_selectedStudent.FullName} · {GetSelectedCourseCode()} Yr {GetSelectedYearLevel()} · {TotalSelectedUnits}u";
-        Stage3TotalTuitionText.Text = $"₱{overall:N2}";
-        Stage3DownpaymentText.Text = $"₱{SafeNum(DownpaymentBox):N2}";
+        var hasBal = balance > 0.009;
+        var balFg = hasBal ? BrushOf("KoWarningBrush") : BrushOf("KoSuccessBrush");
+        var balBg = hasBal ? BrushOf("KoWarningSoftBrush") : BrushOf("KoSuccessSoftBrush");
+        RailProjectedBalanceBanner.Background = balBg;
+        RailProjectedBalanceBanner.BorderBrush = balFg;
+        RailProjectedBalanceLabel.Foreground = balFg;
+        RailProjectedBalanceValue.Foreground = balFg;
 
-        Stage3FeeBreakdownGrid.Children.Clear();
-        Stage3FeeBreakdownGrid.RowDefinitions.Clear();
-        Stage3FeeBreakdownGrid.ColumnDefinitions.Clear();
-        Stage3FeeBreakdownGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Stage3FeeBreakdownGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var r = 0;
-        AddFeeRow(Stage3FeeBreakdownGrid, r++, "Gross Lecture", $"₱{grossLec:N2}", glyph: "\uE82D", iconBrushKey: "KoInfoBrush");
-        if (discAmt > 0) AddFeeRow(Stage3FeeBreakdownGrid, r++, $"Discount ({SafeNum(CustomDiscountPercentBox):0.#}%)", $"-₱{discAmt:N2}", "KoSuccessBrush", "\uE8EC", "KoSuccessBrush");
-        AddFeeRow(Stage3FeeBreakdownGrid, r++, "Laboratory", $"₱{labFee:N2}", glyph: "\uE945", iconBrushKey: "KoWarningBrush");
-        if (modFee > 0) AddFeeRow(Stage3FeeBreakdownGrid, r++, "Modular Surcharge", $"₱{modFee:N2}", "KoInfoBrush", "\uE736", "KoInfoBrush");
-        AddFeeRow(Stage3FeeBreakdownGrid, r++, "Miscellaneous", $"₱{misc:N2}", glyph: "\uE71D", iconBrushKey: "TextFillColorSecondaryBrush");
-        if (addTotal > 0) AddFeeRow(Stage3FeeBreakdownGrid, r++, "Additional Fees", $"₱{addTotal:N2}", "KoWarningBrush", "\uE825", "KoWarningBrush");
-        if (lateFee > 0) AddFeeRow(Stage3FeeBreakdownGrid, r++, "Late Registration", $"₱{lateFee:N2}", "KoWarningBrush", "\uE7BA", "KoWarningBrush");
+        DockTallyText.Text = $"{_selectedSubjects.Count} {(_selectedSubjects.Count == 1 ? "subject" : "subjects")} · {totalUnits}/{unitCap} u";
+        DockTotalText.Text = FormatPhp(overall);
     }
 
-    // ======================== SUBMISSION ========================
-
-    private async void SubmitEnrollment_Click(object sender, RoutedEventArgs e)
+    private void AddLedgerRow(string label, string value, Brush labelBrush, Brush valueBrush)
     {
-        if (_selectedStudent is null || !int.TryParse(_selectedStudent.Id, out var sid))
+        var rowIdx = RailFeeBreakdownGrid.RowDefinitions.Count;
+        RailFeeBreakdownGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var lbl = new TextBlock { Text = label, FontSize = 12, Foreground = labelBrush };
+        var val = new TextBlock
         {
-            ShowFeedback(InfoBarSeverity.Error, "Select a student first.");
+            Text = value,
+            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = valueBrush,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        Grid.SetRow(lbl, rowIdx);
+        Grid.SetColumn(lbl, 0);
+        Grid.SetRow(val, rowIdx);
+        Grid.SetColumn(val, 1);
+        RailFeeBreakdownGrid.Children.Add(lbl);
+        RailFeeBreakdownGrid.Children.Add(val);
+    }
+
+    // ======================== SUBMIT WITH OVERLOAD CONFIRMATION DIALOG ========================
+
+    private async void SubmitEnrollmentButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedStudent is null || !int.TryParse(_selectedStudent.Id, out var studentId) || _selectedSubjects.Count == 0)
+        {
+            ShowFeedback(InfoBarSeverity.Warning, "Select a student and at least one subject before submitting.");
             return;
         }
-        if (HasDuplicateEnrollment)
+        if (WindowBlockerActive)
         {
-            ShowFeedback(InfoBarSeverity.Error, "This student already has an active enrollment for the selected term.");
+            ShowFeedback(InfoBarSeverity.Error, "Enable the administrator registration window override above before submitting.");
             return;
         }
-        if (_selectedSubjects.Count == 0)
+        if (HoldsBlockerActive)
         {
-            ShowFeedback(InfoBarSeverity.Error, "Add at least one subject to enroll.");
+            ShowFeedback(InfoBarSeverity.Error, "Override blocking student holds with a justification (min 5 characters) before submitting.");
             return;
         }
 
-        var period = _studentContext?.EnrollmentPeriod ?? _options?.EnrollmentPeriod;
-        if (period is not null && !period.CanEnroll && OverrideWindowCheck.IsChecked != true)
+        var fullSections = _selectedSubjects
+            .Select(s =>
+            {
+                var sec = s.ClassId.HasValue && _loadedSectionsBySubject.TryGetValue(s.SubjectId, out var list)
+                    ? list.FirstOrDefault(x => int.TryParse(x.Id, out var cid) && cid == s.ClassId.Value)
+                    : null;
+                return (Subject: s, Section: sec);
+            })
+            .Where(x => x.Section is { IsFull: true })
+            .ToList();
+
+        var forceOverload = ForceOverloadCheck.IsChecked == true;
+        if (fullSections.Count > 0 && !forceOverload)
         {
-            ShowFeedback(InfoBarSeverity.Warning, "Enrollment window is closed. Check 'Override closed enrollment window' to proceed.");
-            return;
+            var body = new StackPanel { Spacing = 8, MaxWidth = 420 };
+            body.Children.Add(new TextBlock
+            {
+                Text = "One or more selected sections have reached maximum capacity. Confirming will record an audited overload approval and create this enrollment.",
+                FontSize = 12.5,
+                TextWrapping = TextWrapping.Wrap,
+            });
+            foreach (var f in fullSections)
+            {
+                var itemBorder = new Border
+                {
+                    Padding = new Thickness(10, 7, 10, 7),
+                    CornerRadius = new CornerRadius(6),
+                    Background = BrushOf("KoWarningSoftBrush"),
+                    BorderBrush = BrushOf("KoWarningBrush"),
+                    BorderThickness = new Thickness(1),
+                };
+                itemBorder.Child = new TextBlock
+                {
+                    Text = $"{f.Subject.Code} · Section {f.Section!.Section} ({f.Section.EnrolledCount}/{f.Section.MaxSlots})",
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushOf("KoWarningBrush"),
+                };
+                body.Children.Add(itemBorder);
+            }
+
+            var overloadDlg = new ContentDialog
+            {
+                Title = "Confirm Class Capacity Overload",
+                Content = body,
+                PrimaryButtonText = "Confirm Overload & Create",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = XamlRoot,
+            };
+            if (await overloadDlg.ShowAsync() != ContentDialogResult.Primary) return;
+            forceOverload = true;
         }
 
-        var blockingHolds = _studentContext?.BlockingHoldsCount ?? 0;
-        if (blockingHolds > 0 && (OverrideHoldsCheck.IsChecked != true || OverrideHoldsReasonBox.Text.Trim().Length < 5))
-        {
-            ShowFeedback(InfoBarSeverity.Warning, "Check 'Override blocking student holds' and enter an audit reason (at least 5 characters).");
-            return;
-        }
+        DockSubmitButton.IsEnabled = false;
+        RailSubmitButton.IsEnabled = false;
+        DockSubmitButtonText.Text = "Creating Enrollment...";
+        RailSubmitButtonText.Text = "Creating Enrollment...";
 
-        if (_activeConflicts.Count > 0 && OverrideConflictsCheck.IsChecked != true)
-        {
-            ShowFeedback(InfoBarSeverity.Warning, "Resolve schedule conflicts or check 'Override schedule time clashes' to proceed.");
-            return;
-        }
-
-        SubmitEnrollmentButton.IsEnabled = false;
         try
         {
             int? courseId = int.TryParse(GetSelectedCourseId(), out var cid) ? cid : null;
             int? discountId = int.TryParse(GetSelectedDiscountId(), out var did) ? did : null;
             var intakeCat = (IntakeCategoryComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-            double? manualOverall = CanManageTuitionFees && !double.IsNaN(ManualOverallTuitionBox.Value) && ManualOverallTuitionBox.Value >= 0
+            double? manualOverall = !double.IsNaN(ManualOverallTuitionBox.Value) && ManualOverallTuitionBox.Value >= 0
                 ? Math.Round(ManualOverallTuitionBox.Value, 2)
                 : null;
 
-            var req = new CreateEnrollmentRequest(
-                StudentId: sid,
+            var payload = new CreateEnrollmentRequest(
+                StudentId: studentId,
                 CourseId: courseId,
                 AcademicYear: GetSelectedYearLevel(),
                 SchoolYear: _options?.SchoolYear,
                 Semester: GetSelectedSemester(),
                 Status: null,
                 Subjects: _selectedSubjects.Select(s => s.ToApiInput()).ToList(),
-                DiscountId: discountId,
-                MiscellaneousFee: SafeNum(MiscFeeBox),
-                OverallTuition: manualOverall,
-                Downpayment: SafeNum(DownpaymentBox),
+                DiscountId: CanManageTuitionFees ? discountId : null,
+                MiscellaneousFee: CanManageTuitionFees ? SafeNum(MiscFeeBox) : null,
+                OverallTuition: CanManageTuitionFees ? manualOverall : null,
+                Downpayment: CanManageTuitionFees ? SafeNum(DownpaymentBox) : null,
                 Remarks: string.IsNullOrWhiteSpace(RemarksBox.Text) ? null : RemarksBox.Text.Trim(),
                 OverrideWindow: OverrideWindowCheck.IsChecked == true,
                 OverrideHolds: OverrideHoldsCheck.IsChecked == true,
-                OverrideHoldsReason: OverrideHoldsCheck.IsChecked == true ? OverrideHoldsReasonBox.Text.Trim() : null,
-                ForceOverload: ForceOverloadCheck.IsChecked == true,
+                OverrideHoldsReason: OverrideHoldsCheck.IsChecked == true ? OverrideHoldsReasonBox.Text?.Trim() : null,
+                ForceOverload: forceOverload,
                 OverrideScheduleConflicts: OverrideConflictsCheck.IsChecked == true,
-                IntakeCategory: string.IsNullOrWhiteSpace(intakeCat) ? null : intakeCat,
-                Discount: discountId.HasValue ? null : SafeNum(CustomDiscountPercentBox),
-                AdditionalFees: _additionalFees.Count > 0 ? _additionalFees.Select(f => f.ToApiInput()).ToList() : null);
+                IntakeCategory: GetSelectedYearLevel() == 1 && !string.IsNullOrWhiteSpace(intakeCat) ? intakeCat : null,
+                Discount: CanManageTuitionFees && !discountId.HasValue ? SafeNum(CustomDiscountPercentBox) : null,
+                AdditionalFees: CanManageTuitionFees
+                    ? _additionalFees.Where(f => !string.IsNullOrWhiteSpace(f.FeeName) && f.Amount > 0).Select(f => f.ToApiInput()).ToList()
+                    : null);
 
-            var res = await _service.CreateEnrollmentAsync(req);
-            if (!res.IsSuccess || res.Data is null)
+            var res = await _service.CreateEnrollmentAsync(payload);
+            if (res.IsSuccess && res.Data is not null)
             {
-                ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Enrollment creation failed.");
-                return;
+                _resilienceStore.ClearEnrollmentDraft(DraftServerId, DraftSchoolId);
+                _isDirty = false;
+                EnrollmentPageFeedback.PendingResult = ApiResult<string>.Success($"Enrolled {_selectedStudent.FullName} successfully (Assessment {FormatPhp(res.Data.OverallTuition)}).");
+                Frame?.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(res.Data.Id, [res.Data.Id]));
             }
-
-            _resilienceStore.ClearEnrollmentDraft(DraftServerId, DraftSchoolId);
-            EnrollmentPageFeedback.PendingResult = ApiResult<string>.Success($"Enrolled {_selectedStudent.FullName} successfully (Assessment ₱{res.Data.OverallTuition:N2}).");
-            Frame?.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(res.Data.Id, [res.Data.Id]));
+            else
+            {
+                ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Failed to create enrollment.");
+            }
         }
         finally
         {
-            SubmitEnrollmentButton.IsEnabled = true;
+            DockSubmitButtonText.Text = "Create Enrollment";
+            RailSubmitButtonText.Text = "Create Enrollment";
+            UpdateStepChrome();
         }
     }
 
@@ -2361,7 +3025,7 @@ public sealed partial class EnrollmentCreatePage : Page
 
         if (!string.IsNullOrWhiteSpace(draft.StudentRecordId))
         {
-            await SelectStudentByIdAsync(draft.StudentRecordId, draft.StudentDisplayName, draft.StudentIdNumber, draft.CourseId, null, draft.AcademicYear, advanceToStage2: true);
+            await SelectStudentByIdAsync(draft.StudentRecordId, draft.StudentDisplayName, draft.StudentIdNumber, draft.CourseId, null, draft.AcademicYear);
         }
 
         _suppressEvents = true;
@@ -2369,7 +3033,7 @@ public sealed partial class EnrollmentCreatePage : Page
         SelectComboByTag(YearLevelComboBox, draft.AcademicYear.ToString());
         if (draft.Semester > 0) SelectComboByTag(SemesterComboBox, draft.Semester.ToString());
         if (!string.IsNullOrWhiteSpace(draft.IntakeCategory)) SelectComboByTag(IntakeCategoryComboBox, draft.IntakeCategory);
-        SelectComboByTag(Step4DiscountCombo, draft.DiscountId ?? "");
+        SelectComboByTag(DiscountComboBox, draft.DiscountId ?? "");
         CustomDiscountPercentBox.Value = draft.CustomDiscountPercent;
         MiscFeeBox.Value = draft.MiscFee ?? ActiveBillingConfig.MiscellaneousFeeFallback;
         DownpaymentBox.Value = draft.Downpayment ?? ActiveBillingConfig.DefaultDownpayment;
@@ -2407,10 +3071,11 @@ public sealed partial class EnrollmentCreatePage : Page
             _additionalFees.Add(new EditableAdditionalFeeItem { FeeName = af.FeeName, Amount = af.Amount, IsSeparateTransaction = af.IsSeparateTransaction });
         }
 
+        RenderCatalogFilterPills();
         RenderCatalogSubjects();
-        RenderSelectedSubjects();
+        RenderSelectedSubjectsViews();
         RenderAdditionalFees();
-        await GoToStageAsync(Math.Clamp(draft.CurrentStep, 1, 3));
+        await GoToStepAsync(Math.Clamp(draft.CurrentStep, 1, 4));
         ScheduleFeeRecalc();
         ShowFeedback(InfoBarSeverity.Success, "Restored unsaved enrollment draft.");
     }
@@ -2451,18 +3116,18 @@ public sealed partial class EnrollmentCreatePage : Page
             CustomDiscountPercent: SafeNum(CustomDiscountPercentBox),
             AdditionalFees: _additionalFees.Select(f => new DraftAdditionalFeeEntry(f.FeeName, f.Amount, f.IsSeparateTransaction)).ToList(),
             ManualOverallTuition: double.IsNaN(ManualOverallTuitionBox.Value) ? null : ManualOverallTuitionBox.Value,
-            CurrentStep: _currentStage);
+            CurrentStep: _currentStep);
         _resilienceStore.SaveEnrollmentDraft(record);
     }
 
     private async void BackToEnrollments_Click(object sender, RoutedEventArgs e)
     {
-        if (_isDirty && _selectedSubjects.Count > 0)
+        if (_isDirty && _selectedSubjects.Count > 0 && !_session.IsDemoPreview)
         {
             var dlg = new ContentDialog
             {
-                Title = "Leave Enrollment Studio?",
-                Content = "Your progress has been saved as a local draft. You can restore it anytime when you reopen New Enrollment.",
+                Title = "Discard unsaved changes?",
+                Content = "Your progress is saved as a local draft. You can leave and keep the draft for later, or discard it.",
                 PrimaryButtonText = "Leave & Keep Draft",
                 SecondaryButtonText = "Discard & Leave",
                 CloseButtonText = "Stay",
@@ -2475,34 +3140,116 @@ public sealed partial class EnrollmentCreatePage : Page
             {
                 _resilienceStore.ClearEnrollmentDraft(DraftServerId, DraftSchoolId);
             }
-            else
-            {
-                PersistDraftIfArmed();
-            }
         }
-
-        if (Frame is not null && Frame.CanGoBack) Frame.GoBack();
-        else Frame?.Navigate(typeof(EnrollmentsPage));
+        Frame?.Navigate(typeof(EnrollmentsPage));
     }
 
-    // ======================== HELPERS ========================
+    // ======================== DEBUG PREVIEW HELPER ========================
+
+#if DEBUG
+    public async Task NavigateToStepForPreviewAsync(int step)
+    {
+        if (_selectedStudent is null && _studentResults.Count > 0)
+        {
+            var demoStudent = _studentResults.FirstOrDefault(s => s.FullName.Contains("Lukas", StringComparison.OrdinalIgnoreCase))
+                ?? _studentResults[^1];
+            await SelectStudentAsync(demoStudent);
+            await Task.Delay(200);
+        }
+
+        if (step == 1)
+        {
+            await GoToStepAsync(1);
+            await Task.Delay(200);
+            return;
+        }
+
+        if (step >= 2 && _selectedSubjects.Count == 0 && _catalogSubjects.Count > 0)
+        {
+            foreach (var sub in _catalogSubjects.Where(s => s.Recommended).Take(6))
+            {
+                await AddSubjectToLoadAsync(sub, batchMode: true);
+            }
+            if (_selectedSubjects.Count >= 2)
+            {
+                _selectedSubjects[0].IsModular = true;
+                _selectedSubjects[1].EnrolledLectureUnits = 0;
+                _selectedSubjects[1].EnrolledLaboratoryUnits = Math.Max(1, _selectedSubjects[1].DefaultLaboratoryUnits);
+            }
+            RenderCatalogFilterPills();
+            RenderCatalogSubjects();
+            RenderSelectedSubjectsViews();
+            UpdateStepChrome();
+        }
+
+        if (step >= 3)
+        {
+            await EnsureAllSelectedSectionsLoadedAsync();
+            AutoAssignSectionsButton_Click(this, new RoutedEventArgs());
+            await Task.Delay(200);
+        }
+
+        if (step == 4 && _additionalFees.Count == 0)
+        {
+            _additionalFees.Add(new EditableAdditionalFeeItem { FeeName = "Computer Lab Manual & ID Kit", Amount = 650 });
+        }
+
+        await GoToStepAsync(step);
+        await Task.Delay(260);
+    }
+#endif
+
+    // ======================== UTILITY HELPERS ========================
+
+    private void ShowFeedback(InfoBarSeverity severity, string message)
+    {
+        PageInfoBar.Severity = severity;
+        PageInfoBar.Message = message;
+        PageInfoBar.IsOpen = true;
+    }
 
     private string? GetSelectedCourseId() => (CourseComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
 
     private string GetSelectedCourseCode()
     {
-        var cid = GetSelectedCourseId();
-        return _options?.Courses?.FirstOrDefault(c => c.Id == cid)?.Code ?? _selectedStudent?.CourseCode ?? "";
+        var id = GetSelectedCourseId();
+        return _options?.Courses?.FirstOrDefault(c => c.Id == id)?.Code ?? string.Empty;
     }
 
-    private int GetSelectedYearLevel() => int.TryParse((YearLevelComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out var y) ? y : 1;
-    private int GetSelectedSemester() => int.TryParse((SemesterComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out var s) ? s : (_options?.Semester ?? 1);
-    private string GetSelectedDiscountId() => (Step4DiscountCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
-    private static double SafeNum(NumberBox box) => double.IsNaN(box.Value) ? 0 : Math.Max(0, box.Value);
+    private int GetSelectedYearLevel() =>
+        int.TryParse((YearLevelComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out var yr) ? yr : 1;
+
+    private int GetSelectedSemester() =>
+        int.TryParse((SemesterComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out var sem) ? sem : 1;
+
+    private string? GetSelectedDiscountId()
+    {
+        var tag = (DiscountComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        return string.IsNullOrWhiteSpace(tag) ? null : tag;
+    }
+
+    private static string GetYearLevelLabel(int y) => y switch
+    {
+        1 => "1st Year",
+        2 => "2nd Year",
+        3 => "3rd Year",
+        4 => "4th Year",
+        5 => "5th Year",
+        11 => "Grade 11",
+        12 => "Grade 12",
+        _ => $"Year {y}",
+    };
+
+    private static string GetSemesterLabel(int s) => s switch
+    {
+        2 => "2nd Semester",
+        3 => "Summer",
+        _ => "1st Semester",
+    };
 
     private static void SelectComboByTag(ComboBox combo, string tag)
     {
-        for (var i = 0; i < combo.Items.Count; i++)
+        for (int i = 0; i < combo.Items.Count; i++)
         {
             if (combo.Items[i] is ComboBoxItem item && string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
             {
@@ -2512,163 +3259,43 @@ public sealed partial class EnrollmentCreatePage : Page
         }
     }
 
-    private void ShowFeedback(InfoBarSeverity severity, string message)
+    private static double SafeNum(NumberBox box) => double.IsNaN(box.Value) ? 0 : Math.Max(0, box.Value);
+
+    private static string FormatPhp(double amount) => amount.ToString("C2", PhpCulture);
+
+    private static string GetInitials(string? fullName)
     {
-        PageInfoBar.Severity = severity;
-        PageInfoBar.Message = message;
-        PageInfoBar.IsOpen = true;
+        if (string.IsNullOrWhiteSpace(fullName)) return "?";
+        var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1) return parts[0].Length >= 2 ? parts[0][..2].ToUpperInvariant() : parts[0].ToUpperInvariant();
+        return $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[^1][0])}";
     }
 
-    private Border BuildMiniBadge(string text, string bgKey, string fgKey) => new()
+    private void UpdateClashBadge(Border badge, TextBlock text, int clashCount)
     {
-        Padding = new Thickness(7, 2, 7, 2),
-        CornerRadius = new CornerRadius(4),
-        Background = BrushOf(bgKey),
-        Child = new TextBlock { Text = text, FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf(fgKey) },
-    };
+        var hasClash = clashCount > 0;
+        badge.Background = hasClash ? BrushOf("KoDangerSoftBrush") : BrushOf("KoSuccessSoftBrush");
+        text.Foreground = hasClash ? BrushOf("KoDangerBrush") : BrushOf("KoSuccessBrush");
+        text.Text = hasClash ? $"⚠ {clashCount} {(clashCount == 1 ? "clash" : "clashes")}" : "0 clashes";
+    }
 
-    private Border BuildIconBadge(string glyph, string text, string bgKey, string fgKey) => new()
+    private Border MakePill(string text, Brush bg, Brush fg, double fontSize = 11, Brush? borderBrush = null)
     {
-        Padding = new Thickness(7, 2, 8, 3),
-        CornerRadius = new CornerRadius(4),
-        Background = BrushOf(bgKey),
-        Child = new StackPanel
+        return new Border
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 5,
-            Children =
+            Padding = new Thickness(7, 2, 7, 3),
+            CornerRadius = new CornerRadius(5),
+            Background = bg,
+            BorderBrush = borderBrush,
+            BorderThickness = borderBrush is not null ? new Thickness(1) : new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
             {
-                new FontIcon { Glyph = glyph, FontSize = 10.5, Foreground = BrushOf(fgKey), VerticalAlignment = VerticalAlignment.Center },
-                new TextBlock { Text = text, FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf(fgKey), VerticalAlignment = VerticalAlignment.Center },
+                Text = text,
+                FontSize = fontSize,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = fg,
             },
-        },
-    };
-
-    private void AddFeeRow(Grid grid, int row, string label, string value, string? valueBrushKey = null, string? glyph = null, string? iconBrushKey = null)
-    {
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        FrameworkElement leftElem;
-        if (!string.IsNullOrWhiteSpace(glyph))
-        {
-            var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            sp.Children.Add(new FontIcon { Glyph = glyph, FontSize = 11, Foreground = BrushOf(iconBrushKey ?? "TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center });
-            sp.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = BrushOf("TextFillColorPrimaryBrush"), VerticalAlignment = VerticalAlignment.Center });
-            leftElem = sp;
-        }
-        else
-        {
-            leftElem = new TextBlock { Text = label, FontSize = 12, Foreground = BrushOf("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
-        }
-        var v = new TextBlock
-        {
-            Text = value,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-            FontSize = 12.5,
-            FontWeight = FontWeights.SemiBold,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = valueBrushKey is not null ? BrushOf(valueBrushKey) : BrushOf("TextFillColorPrimaryBrush"),
         };
-        Grid.SetRow(leftElem, row); Grid.SetColumn(leftElem, 0);
-        Grid.SetRow(v, row); Grid.SetColumn(v, 1);
-        grid.Children.Add(leftElem);
-        grid.Children.Add(v);
     }
-
-    private void AddChecklistRow(StackPanel panel, string status, string title, string detail)
-    {
-        var (glyph, bgKey, fgKey, statusPill) = status switch
-        {
-            "ok" => ("\uE73E", "KoSuccessSoftBrush", "KoSuccessBrush", "Ready"),
-            "warn" => ("\uE7BA", "KoWarningSoftBrush", "KoWarningBrush", "Review"),
-            _ => ("\uEA39", "KoDangerSoftBrush", "KoDangerBrush", "Action"),
-        };
-        var card = new Border
-        {
-            Padding = new Thickness(9, 7, 9, 7),
-            CornerRadius = new CornerRadius(6),
-            Background = BrushOf(status == "ok" ? "KoSurfaceSubtleBrush" : bgKey),
-            BorderBrush = BrushOf(status == "ok" ? "CardStrokeColorDefaultBrush" : fgKey),
-            BorderThickness = new Thickness(1),
-        };
-        var row = new Grid { ColumnSpacing = 8 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var iconBox = new Border
-        {
-            Width = 22,
-            Height = 22,
-            CornerRadius = new CornerRadius(11),
-            Background = BrushOf(fgKey),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new FontIcon { Glyph = glyph, FontSize = 10, Foreground = BrushOf("TextOnAccentFillColorPrimaryBrush"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-        };
-        var textStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
-        textStack.Children.Add(new TextBlock { Text = title, FontSize = 12, FontWeight = FontWeights.SemiBold });
-        textStack.Children.Add(new TextBlock { Text = detail, FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush"), TextWrapping = TextWrapping.Wrap });
-
-        var pill = BuildMiniBadge(statusPill, bgKey, fgKey);
-        pill.VerticalAlignment = VerticalAlignment.Center;
-
-        Grid.SetColumn(iconBox, 0);
-        Grid.SetColumn(textStack, 1);
-        Grid.SetColumn(pill, 2);
-        row.Children.Add(iconBox);
-        row.Children.Add(textStack);
-        row.Children.Add(pill);
-        card.Child = row;
-        panel.Children.Add(card);
-    }
-
-#if DEBUG
-    public async Task NavigateToStepForPreviewAsync(int step)
-    {
-        if (step <= 1)
-        {
-            await GoToStageAsync(1);
-            await Task.Delay(250);
-            return;
-        }
-
-        if (_selectedStudent is null && _allStudents.Count > 0)
-        {
-            await SelectStudentAsync(_allStudents[^1], advanceToStage2: true);
-            await Task.Delay(250);
-        }
-
-        if (step >= 2 && _selectedSubjects.Count == 0)
-        {
-            LoadRecommendedButton_Click(this, new RoutedEventArgs());
-            await Task.Delay(300);
-            if (_selectedSubjects.Count >= 2)
-            {
-                _selectedSubjects[1].EnrolledLectureUnits = 0;
-                _selectedSubjects[1].EnrolledLaboratoryUnits = 1;
-                _selectedSubjects[0].IsModular = true;
-            }
-            RenderCatalogSubjects();
-            RenderSelectedSubjects();
-            await RecalculateFeesAsync();
-        }
-
-        if (step >= 3)
-        {
-            await EnsureSelectedSectionsLoadedAsync();
-            AutoAssignSectionsButton_Click(this, new RoutedEventArgs());
-            await Task.Delay(250);
-            if (_additionalFees.Count == 0)
-            {
-                _additionalFees.Add(new EditableAdditionalFeeItem { FeeName = "Laboratory Kit & ID", Amount = 650, IsSeparateTransaction = true });
-            }
-            await GoToStageAsync(3);
-            await Task.Delay(300);
-            return;
-        }
-
-        await GoToStageAsync(2);
-        await Task.Delay(250);
-    }
-#endif
 }
