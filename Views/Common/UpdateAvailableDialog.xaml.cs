@@ -99,9 +99,34 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
         if (result.IsSuccess)
         {
             DialogStatusBar.Severity = InfoBarSeverity.Success;
-            DialogStatusBar.Title = result.RequiresManualInstallerCompletion ? "Installer Launched" : "Update Installed";
+            DialogStatusBar.Title = result.ShouldExitApp
+                ? "Restarting to Apply Update"
+                : result.RequiresManualInstallerCompletion
+                    ? "Installer Launched"
+                    : "Update Installed";
             DialogStatusBar.Message = result.Message;
             DialogStatusBar.IsOpen = true;
+
+            if (result.ShouldExitApp)
+            {
+                ProgressStageText.Text = "Closing app for silent update...";
+                DownloadProgressBar.IsIndeterminate = true;
+                ProgressPercentText.Text = string.Empty;
+                IsPrimaryButtonEnabled = false;
+                IsSecondaryButtonEnabled = false;
+                CloseButtonText = "Restarting...";
+                await Task.Delay(350);
+                if (App.MainWindowInstance is not null)
+                {
+                    App.MainWindowInstance.ExitApplicationExplicitly();
+                }
+                else
+                {
+                    Application.Current.Exit();
+                }
+                return;
+            }
+
             CloseButtonText = "Close";
         }
         else

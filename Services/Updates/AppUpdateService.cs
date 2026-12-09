@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
@@ -40,11 +41,20 @@ public sealed record UpdateDownloadProgress(
     double? Percentage,
     string Stage);
 
+public enum AppInstallChannel
+{
+    InnoSetup,
+    Msi,
+    Msix,
+    Portable,
+}
+
 public sealed record UpdateInstallResult(
     bool IsSuccess,
     bool RequiresManualInstallerCompletion,
     string Message,
-    string? DownloadedFilePath = null);
+    string? DownloadedFilePath = null,
+    bool ShouldExitApp = false);
 
 public sealed class AppUpdateService
 {
@@ -76,6 +86,16 @@ public sealed class AppUpdateService
     public string CurrentVersionDisplay => FormatVersion(GetCurrentVersion());
 
     public bool IsPackagedMsix => TryGetPackagedVersion(out _);
+
+    public AppInstallChannel InstallChannel => DetectInstallChannel();
+
+    public string InstallModeDisplay => InstallChannel switch
+    {
+        AppInstallChannel.Msix => "Signed MSIX",
+        AppInstallChannel.Msi => "Windows MSI",
+        AppInstallChannel.InnoSetup => "Windows Setup",
+        _ => "Windows Desktop",
+    };
 
     public string ArchitectureDisplay => RuntimeInformation.ProcessArchitecture switch
     {
@@ -178,7 +198,7 @@ public sealed class AppUpdateService
 
             var latestDisplay = FormatVersion(latestVersion);
             var assets = release.Assets ?? [];
-            var installerAsset = SelectBestInstallerAsset(assets, ArchitectureDisplay, IsPackagedMsix);
+            var installerAsset = SelectBestInstallerAsset(assets, ArchitectureDisplay, InstallChannel);
             var checksumsAsset = assets.FirstOrDefault(a =>
                 a.Name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase));
 
@@ -201,6 +221,10 @@ public sealed class AppUpdateService
                 ChecksumsDownloadUrl: checksumsAsset?.BrowserDownloadUrl);
 
             var isNewer = latestVersion > currentVersion;
+            if (!isNewer)
+            {
+                CleanupStaleUpdateDownloads(keepVersion: null);
+            }
             var skippedVersion = _profileService.Preferences.SkippedUpdateVersion;
             var wasSkipped = isNewer
                 && !includeSkipped
@@ -271,6 +295,7 @@ public sealed class AppUpdateService
         }
 
         var safeFileName = Path.GetFileName(release.InstallerAssetName);
+        CleanupStaleUpdateDownloads(keepVersion: release.VersionString);
         var updatesDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "KoAkademyDesktop",
@@ -398,26 +423,69 @@ public sealed class AppUpdateService
 
             if (isMsi)
             {
-                progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Launching Windows Installer (.msi)..."));
-                Process.Start(new ProcessStartInfo("msiexec.exe", $"/i \"{localPath}\"") { UseShellExecute = true });
+                progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Installing update silently — KoAkademy Desktop will restart..."));
+                try
+                {
+                    var psi = new ProcessStartInfo("msiexec.exe", $"/i \"{localPath}\" /passive /norestart RELAUNCHAPP=1")
+                    {
+                        UseShellExecute = true,
+                        Verb = "runas",
+                    };
+                    Process.Start(psi);
+                }
+                catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+                {
+                    return new UpdateInstallResult(
+                        IsSuccess: false,
+                        RequiresManualInstallerCompletion: false,
+                        Message: "Administrator approval was cancelled. Click Install & Restart whenever you're ready to update.",
+                        DownloadedFilePath: localPath);
+                }
 
                 return new UpdateInstallResult(
                     IsSuccess: true,
-                    RequiresManualInstallerCompletion: true,
-                    Message: $"Verified installer downloaded and launched ({safeFileName}). Follow the Windows Installer prompts to finish updating to v{release.VersionString}.",
-                    DownloadedFilePath: localPath);
+                    RequiresManualInstallerCompletion: false,
+                    Message: $"Updating seamlessly to v{release.VersionString}. KoAkademy Desktop will reopen automatically in a few seconds.",
+                    DownloadedFilePath: localPath,
+                    ShouldExitApp: true);
             }
 
             if (isExe)
             {
-                progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Launching Setup Installer (.exe)..."));
-                Process.Start(new ProcessStartInfo(localPath) { UseShellExecute = true });
+                progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Installing update silently — KoAkademy Desktop will restart..."));
+
+                var installDir = GetRealInstallDirectory();
+                var requiresElevation = !string.IsNullOrWhiteSpace(installDir) && !IsDirectoryUserWritable(installDir);
+                var silentArgs = BuildInnoSilentArguments(installDir, requiresElevation);
+
+                try
+                {
+                    var psi = new ProcessStartInfo(localPath, silentArgs)
+                    {
+                        UseShellExecute = true,
+                    };
+                    if (requiresElevation)
+                    {
+                        psi.Verb = "runas";
+                    }
+
+                    Process.Start(psi);
+                }
+                catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+                {
+                    return new UpdateInstallResult(
+                        IsSuccess: false,
+                        RequiresManualInstallerCompletion: false,
+                        Message: "Administrator approval was cancelled. Click Install & Restart whenever you're ready to update.",
+                        DownloadedFilePath: localPath);
+                }
 
                 return new UpdateInstallResult(
                     IsSuccess: true,
-                    RequiresManualInstallerCompletion: true,
-                    Message: $"Verified setup installer downloaded and launched ({safeFileName}). Follow the setup wizard to finish updating to v{release.VersionString}.",
-                    DownloadedFilePath: localPath);
+                    RequiresManualInstallerCompletion: false,
+                    Message: $"Updating seamlessly to v{release.VersionString}. KoAkademy Desktop will reopen automatically in a few seconds.",
+                    DownloadedFilePath: localPath,
+                    ShouldExitApp: true);
             }
 
             progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Launching Windows installer..."));
@@ -504,7 +572,7 @@ public sealed class AppUpdateService
     private static GitHubReleaseAssetDto? SelectBestInstallerAsset(
         List<GitHubReleaseAssetDto> assets,
         string arch,
-        bool preferMsix)
+        AppInstallChannel channel)
     {
         if (assets.Count == 0)
         {
@@ -522,12 +590,14 @@ public sealed class AppUpdateService
             && (asset.Name.Contains("setup", StringComparison.OrdinalIgnoreCase)
                 || asset.Name.Contains("installer", StringComparison.OrdinalIgnoreCase));
 
-        GitHubReleaseAssetDto? FindExeOrMsi() =>
+        GitHubReleaseAssetDto? FindExe() =>
             assets.FirstOrDefault(a => IsSetupExe(a) && MatchesArch(a))
             ?? assets.FirstOrDefault(a => a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && MatchesArch(a))
-            ?? assets.FirstOrDefault(a => a.Name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) && MatchesArch(a))
             ?? assets.FirstOrDefault(IsSetupExe)
-            ?? assets.FirstOrDefault(a => a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            ?? assets.FirstOrDefault(a => a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+
+        GitHubReleaseAssetDto? FindMsi() =>
+            assets.FirstOrDefault(a => a.Name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) && MatchesArch(a))
             ?? assets.FirstOrDefault(a => a.Name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase));
 
         GitHubReleaseAssetDto? FindMsix() =>
@@ -536,9 +606,152 @@ public sealed class AppUpdateService
             ?? assets.FirstOrDefault(a => a.Name.EndsWith(".msix", StringComparison.OrdinalIgnoreCase))
             ?? assets.FirstOrDefault(a => a.Name.EndsWith(".appinstaller", StringComparison.OrdinalIgnoreCase));
 
-        return preferMsix
-            ? FindMsix() ?? FindExeOrMsi()
-            : FindExeOrMsi() ?? FindMsix();
+        return channel switch
+        {
+            AppInstallChannel.Msix => FindMsix() ?? FindExe() ?? FindMsi(),
+            AppInstallChannel.Msi => FindMsi() ?? FindExe() ?? FindMsix(),
+            _ => FindExe() ?? FindMsi() ?? FindMsix(),
+        };
+    }
+
+    private static AppInstallChannel DetectInstallChannel()
+    {
+        if (TryGetPackagedVersion(out _))
+        {
+            return AppInstallChannel.Msix;
+        }
+
+        var baseDir = AppContext.BaseDirectory;
+        if (File.Exists(Path.Combine(baseDir, "unins000.exe")))
+        {
+            return AppInstallChannel.InnoSetup;
+        }
+
+        if (IsUnderProgramFiles(baseDir))
+        {
+            return AppInstallChannel.Msi;
+        }
+
+        return AppInstallChannel.Portable;
+    }
+
+    private static string? GetRealInstallDirectory()
+    {
+        var baseDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
+        if (string.IsNullOrWhiteSpace(baseDir))
+        {
+            return null;
+        }
+
+        // Avoid targeting bin\Debug or bin\Release folders during local development.
+        if (baseDir.Contains("\\bin\\Debug", StringComparison.OrdinalIgnoreCase)
+            || baseDir.Contains("\\bin\\Release", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (File.Exists(Path.Combine(baseDir, "unins000.exe"))
+            || IsUnderProgramFiles(baseDir)
+            || IsUnderLocalPrograms(baseDir))
+        {
+            return baseDir;
+        }
+
+        return null;
+    }
+
+    private static string BuildInnoSilentArguments(string? installDir, bool requiresElevation)
+    {
+        var args = new List<string>
+        {
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/SP-",
+            "/CLOSEAPPLICATIONS",
+            "/FORCECLOSEAPPLICATIONS",
+            "/RELAUNCH=1",
+            requiresElevation ? "/ALLUSERS" : "/CURRENTUSER",
+        };
+
+        if (!string.IsNullOrWhiteSpace(installDir))
+        {
+            var cleanDir = installDir.TrimEnd('\\', '/');
+            args.Add($"/DIR=\"{cleanDir}\"");
+        }
+
+        return string.Join(' ', args);
+    }
+
+    private static bool IsUnderProgramFiles(string path)
+    {
+        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        return (!string.IsNullOrWhiteSpace(pf) && path.StartsWith(pf, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(pf86) && path.StartsWith(pf86, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsUnderLocalPrograms(string path)
+    {
+        var localPrograms = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs");
+        return path.StartsWith(localPrograms, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsDirectoryUserWritable(string directory)
+    {
+        try
+        {
+            var probe = Path.Combine(directory, $".ko_write_probe_{Guid.NewGuid():N}.tmp");
+            using (File.Create(probe, 1, FileOptions.DeleteOnClose))
+            {
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void CleanupStaleUpdateDownloads(string? keepVersion)
+    {
+        try
+        {
+            var updatesRoot = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "KoAkademyDesktop",
+                "Updates");
+
+            if (!Directory.Exists(updatesRoot))
+            {
+                return;
+            }
+
+            foreach (var dir in Directory.EnumerateDirectories(updatesRoot))
+            {
+                var name = Path.GetFileName(dir);
+                if (!string.IsNullOrWhiteSpace(keepVersion)
+                    && string.Equals(name, keepVersion, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    Directory.Delete(dir, recursive: true);
+                }
+                catch
+                {
+                    // Ignore locked installers currently executing.
+                }
+            }
+        }
+        catch
+        {
+        }
     }
 
     private static string? ExtractSha256FromDigest(string? digest)

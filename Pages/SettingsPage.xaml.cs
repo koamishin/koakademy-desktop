@@ -156,8 +156,7 @@ public sealed partial class SettingsPage : Page
         _themeService.AppearanceChanged -= ThemeService_AppearanceChanged;
         _themeService.AppearanceChanged += ThemeService_AppearanceChanged;
 
-        var modeLabel = _updateService.IsPackagedMsix ? "Signed MSIX" : "Windows Desktop";
-        AppVersionSummaryText.Text = $"KoAkademy Desktop v{_updateService.CurrentVersionDisplay} · {_updateService.ArchitectureDisplay} · {modeLabel}";
+        AppVersionSummaryText.Text = $"KoAkademy Desktop v{_updateService.CurrentVersionDisplay} · {_updateService.ArchitectureDisplay} · {_updateService.InstallModeDisplay}";
         ApplyUpdateStatus(_updateService.LastResult);
 
         RefreshServerBrandingCard();

@@ -35,6 +35,20 @@
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/koamishin/koakademy-desktop" />
     <Property Id="ARPCOMMENTS" Value="Native WinUI 3 enterprise administrative desktop workspace for KoAkademy." />
 
+    <!-- Optional silent relaunch after seamless in-app MSI upgrades (msiexec /i ... /passive /norestart RELAUNCHAPP=1) -->
+    <Property Id="RELAUNCHAPP" Value="0" />
+    <CustomAction Id="LaunchUpdatedApp"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]KoAkademyDesktop.exe&quot;"
+                  Execute="immediate"
+                  Impersonate="yes"
+                  Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchUpdatedApp"
+              After="InstallFinalize"
+              Condition="RELAUNCHAPP=&quot;1&quot; AND NOT REMOVE" />
+    </InstallExecuteSequence>
+
     <!-- Installer UI: Welcome -> Install Folder -> Verify Ready -> Install (no boilerplate license screen) -->
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
     <UI>
