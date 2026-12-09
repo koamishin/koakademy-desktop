@@ -4,6 +4,26 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-09
+
+### Added
+- **Guided 4-Step Enrollment Creation Wizard (`EnrollmentCreatePage`, `QuickCreateStudentDialog`):**
+  - Replaced the unguided create form with an interactive 4-step workflow (**1. Student & Term** → **2. Subjects & Units** → **3. Classes & Schedule** → **4. Billing & Confirm**) paired with a persistent **Live Assessment Summary** rail.
+  - Added walk-in student quick registration, student preselection from `StudentsPage` and **Re-enroll Next Term**, Quick Blocks, Auto-Assign Conflict-Free, live `WeeklyTimetableControl` schedule clash detection, inline discount preset creation, additional fees management, pre-submission readiness checklist with audited policy overrides, and DPAPI draft auto-save/recovery.
+- **Unified Enrollment Edit Workbench (`EnrollmentEditPage`):**
+  - Added full KoAkademy parity for editing existing enrollments: live diff badge, contextual guard banners (Terminal Lock, Finance Revision Lock, Payments Recorded / Overpayment Credit, Add/Drop Window, Blocking Holds), inline subject catalog drawer, Quick Blocks, section picker flyout with live clash detection, removed-subject restore bar, 4-tab secondary dock (**Schedule & Clashes**, **Additional Fees**, **Transactions**, **Audit History**), sticky **Live Assessment Diff** rail (`Before → After`, `Δ`, projected balance/credit), and automatic grade-loss confirmation dialog.
+- **Per-Subject Unit Modifying, Modular Mode & Exclusions (`SubjectUnitEditorDialog`, `EnrollmentSubjectDraft`):**
+  - Added **Full**, **Lecture-Only**, **Laboratory-Only**, and **Custom** lecture/laboratory unit editing, optional manual fee overrides, one-click **Modular** (`+₱2,400` non-discounted surcharge) and **Exclude from Tuition** toggles across Create, Edit, and Detail views.
+- **Inline Billing, Transaction & Section Controls (`EnrollmentDetailPage`, `TransactionEditorDialog`, `EnrollmentsPage`):**
+  - Added **Edit Enrollment** quick actions on enrollment rows and the detail header, **Retry Auto-Enroll** for unassigned seats, clickable section-swap flyouts and inline unit editors on detail subject rows, **Quick Enroll (No Receipt)**, **Recalculate Balance**, **+ Record Payment**, and per-transaction **Edit** with itemized settlements.
+
+### Fixed
+- Fixed discount display on `EnrollmentDetailPage` Billing tab showing percentage and peso savings instead of formatting the discount rate as currency.
+- Fixed modular surcharge calculations so modular fees are never reduced by scholarship/discount percentages.
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.10.0` to `0.11.0`.
+
+---
+
 ## [0.10.0] - 2026-12-09
 
 ### Changed
