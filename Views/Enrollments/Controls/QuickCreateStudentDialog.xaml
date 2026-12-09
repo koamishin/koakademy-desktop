@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentDialog
+    x:Class="KoAkademyDesktop.Views.Enrollments.Controls.QuickCreateStudentDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Title="Quick Register Walk-In Student"
+    CloseButtonText="Cancel"
+    DefaultButton="Primary"
+    PrimaryButtonText="Create &amp; Select Student"
+    mc:Ignorable="d">
+
+    <ScrollViewer MaxHeight="520" VerticalScrollBarVisibility="Auto">
+        <StackPanel MinWidth="440" MaxWidth="500" Padding="0,4,4,4" Spacing="12">
+            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Register a new student record without leaving enrollment intake. Once created, the student is selected automatically." TextWrapping="Wrap" />
+
+            <InfoBar x:Name="DialogErrorBar" IsClosable="True" IsOpen="False" Severity="Error" />
+
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="FirstNameBox" Grid.Column="0" Header="First Name *" PlaceholderText="e.g. Juan" />
+                <TextBox x:Name="LastNameBox" Grid.Column="1" Header="Last Name *" PlaceholderText="e.g. Dela Cruz" />
+            </Grid>
+
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="MiddleNameBox" Grid.Column="0" Header="Middle Name (Optional)" PlaceholderText="e.g. Santos" />
+                <TextBox x:Name="StudentNumberBox" Grid.Column="1" Header="Student ID (Auto if blank)" PlaceholderText="e.g. 2026-0142" />
+            </Grid>
+
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="EmailBox" Grid.Column="0" Header="Email *" PlaceholderText="student@school.edu" />
+                <TextBox x:Name="PhoneBox" Grid.Column="1" Header="Phone (Optional)" PlaceholderText="+63 9XX XXX XXXX" />
+            </Grid>
+
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.4*" />
+                    <ColumnDefinition Width="0.8*" />
+                    <ColumnDefinition Width="0.8*" />
+                </Grid.ColumnDefinitions>
+                <ComboBox x:Name="CourseCombo" Grid.Column="0" HorizontalAlignment="Stretch" Header="Program / Course *" />
+                <ComboBox x:Name="YearLevelCombo" Grid.Column="1" HorizontalAlignment="Stretch" Header="Year *" SelectedIndex="0">
+                    <ComboBoxItem Content="1st Year" Tag="1" />
+                    <ComboBoxItem Content="2nd Year" Tag="2" />
+                    <ComboBoxItem Content="3rd Year" Tag="3" />
+                    <ComboBoxItem Content="4th Year" Tag="4" />
+                    <ComboBoxItem Content="5th Year" Tag="5" />
+                </ComboBox>
+                <ComboBox x:Name="GenderCombo" Grid.Column="2" HorizontalAlignment="Stretch" Header="Gender" SelectedIndex="0">
+                    <ComboBoxItem Content="Male" Tag="Male" />
+                    <ComboBoxItem Content="Female" Tag="Female" />
+                </ComboBox>
+            </Grid>
+
+            <ComboBox x:Name="StudentTypeCombo" HorizontalAlignment="Stretch" Header="Student Classification" SelectedIndex="0">
+                <ComboBoxItem Content="College" Tag="college" />
+                <ComboBoxItem Content="Senior High School" Tag="shs" />
+                <ComboBoxItem Content="TESDA / Tech-Voc" Tag="tesda" />
+            </ComboBox>
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

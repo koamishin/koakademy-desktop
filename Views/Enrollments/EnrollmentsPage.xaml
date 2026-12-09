@@ -341,7 +341,7 @@
                             <ColumnDefinition Width="1.1*" />
                             <ColumnDefinition Width="0.95*" />
                             <ColumnDefinition Width="0.85*" />
-                            <ColumnDefinition Width="102" />
+                            <ColumnDefinition Width="134" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Style="{StaticResource KoTableHeaderTextStyle}" Text="STUDENT" />
                         <TextBlock Grid.Column="1" Style="{StaticResource KoTableHeaderTextStyle}" Text="STUDENT ID" />

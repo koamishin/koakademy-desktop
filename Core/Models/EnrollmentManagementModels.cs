@@ -160,7 +160,20 @@ public sealed record EnrollmentSubjectItemDto(
     [property: JsonPropertyName("instructor")] string Instructor,
     [property: JsonPropertyName("has_class_seat")] bool HasClassSeat = true,
     [property: JsonPropertyName("schedule")] string? Schedule = null,
-    [property: JsonPropertyName("schedules")] List<ScheduleSlotDto>? Schedules = null);
+    [property: JsonPropertyName("schedules")] List<ScheduleSlotDto>? Schedules = null,
+    [property: JsonPropertyName("enrolled_lecture_units")] int? EnrolledLectureUnits = null,
+    [property: JsonPropertyName("enrolled_laboratory_units")] int? EnrolledLaboratoryUnits = null,
+    [property: JsonPropertyName("subject_lecture_units")] int? SubjectLectureUnits = null,
+    [property: JsonPropertyName("subject_laboratory_units")] int? SubjectLaboratoryUnits = null,
+    [property: JsonPropertyName("unit_mode")] string? UnitMode = null,
+    [property: JsonPropertyName("lecture_fee")] double LectureFee = 0,
+    [property: JsonPropertyName("laboratory_fee")] double LaboratoryFee = 0,
+    [property: JsonPropertyName("modular_fee")] double ModularFee = 0,
+    [property: JsonPropertyName("is_modular")] bool IsModular = false,
+    [property: JsonPropertyName("exclude_from_tuition")] bool ExcludeFromTuition = false,
+    [property: JsonPropertyName("has_grades")] bool HasGrades = false,
+    [property: JsonPropertyName("grade_summary")] string? GradeSummary = null,
+    [property: JsonPropertyName("delivery_mode")] string? DeliveryMode = null);
 
 public sealed record EnrollmentAdditionalFeeDto(
     [property: JsonPropertyName("id")] string Id,
@@ -204,7 +217,17 @@ public sealed record EnrollmentTransactionDto(
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("amount")] double Amount,
     [property: JsonPropertyName("date_label")] string DateLabel,
-    [property: JsonPropertyName("has_receipt")] bool HasReceipt = true);
+    [property: JsonPropertyName("has_receipt")] bool HasReceipt = true,
+    [property: JsonPropertyName("transaction_type")] string? TransactionType = null,
+    [property: JsonPropertyName("can_edit")] bool CanEdit = true,
+    [property: JsonPropertyName("settlements")] CashierSettlementsInput? Settlements = null);
+
+public sealed record EnrollmentEditHistoryItemDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("event")] string Event,
+    [property: JsonPropertyName("description")] string Description,
+    [property: JsonPropertyName("causer_name")] string CauserName,
+    [property: JsonPropertyName("created_at")] string CreatedAt);
 
 public sealed record EnrollmentAssessmentResourceDto(
     [property: JsonPropertyName("id")] string Id,
@@ -274,7 +297,29 @@ public sealed record EnrollmentDetailDto(
     [property: JsonPropertyName("transactions")] List<EnrollmentTransactionDto>? Transactions = null,
     [property: JsonPropertyName("timeline")] List<EnrollmentTimelineEventDto>? Timeline = null,
     [property: JsonPropertyName("documents")] EnrollmentDocumentsMetaDto? Documents = null,
-    [property: JsonPropertyName("installments")] List<EnrollmentInstallmentDto>? Installments = null)
+    [property: JsonPropertyName("installments")] List<EnrollmentInstallmentDto>? Installments = null,
+    [property: JsonPropertyName("intake_category")] string? IntakeCategory = null,
+    [property: JsonPropertyName("scholarship_label")] string? ScholarshipLabel = null,
+    [property: JsonPropertyName("is_terminal_locked")] bool IsTerminalLocked = false,
+    [property: JsonPropertyName("can_manage_tuition_fees")] bool CanManageTuitionFees = true,
+    [property: JsonPropertyName("can_edit_enrollment")] bool CanEditEnrollment = true,
+    [property: JsonPropertyName("gross_lecture_fee")] double GrossLectureFee = 0,
+    [property: JsonPropertyName("total_lectures")] double TotalLectures = 0,
+    [property: JsonPropertyName("total_laboratory")] double TotalLaboratory = 0,
+    [property: JsonPropertyName("total_modular_fee")] double TotalModularFee = 0,
+    [property: JsonPropertyName("total_tuition")] double TotalTuition = 0,
+    [property: JsonPropertyName("miscellaneous_fee")] double MiscellaneousFee = 0,
+    [property: JsonPropertyName("additional_fees_total")] double AdditionalFeesTotal = 0,
+    [property: JsonPropertyName("discount_id")] string? DiscountId = null,
+    [property: JsonPropertyName("discount_name")] string? DiscountName = null,
+    [property: JsonPropertyName("discount_amount")] double DiscountAmount = 0,
+    [property: JsonPropertyName("assessment_adjustment")] double AssessmentAdjustment = 0,
+    [property: JsonPropertyName("overpayment_credit")] double OverpaymentCredit = 0,
+    [property: JsonPropertyName("active_revision_id")] string? ActiveRevisionId = null,
+    [property: JsonPropertyName("needs_finance_review")] bool NeedsFinanceReview = false,
+    [property: JsonPropertyName("payment_status")] string? PaymentStatus = null,
+    [property: JsonPropertyName("enrollment_period")] EnrollmentPeriodDto? EnrollmentPeriod = null,
+    [property: JsonPropertyName("edit_history")] List<EnrollmentEditHistoryItemDto>? EditHistory = null)
 {
     public string TermLabel => $"SY {SchoolYear} · Sem {Semester}";
     public double PaymentPercent => OverallTuition > 0 ? Math.Clamp(TotalPaid / OverallTuition * 100.0, 0, 100) : 100.0;
@@ -317,6 +362,17 @@ public sealed record EnrollmentDiscountOptionDto(
     public string DisplayLabel => $"{Name} ({Percentage}%)";
 }
 
+public sealed record EnrollmentBillingConfigDto(
+    [property: JsonPropertyName("modular_fee")] double ModularFee = 2400,
+    [property: JsonPropertyName("default_downpayment")] double DefaultDownpayment = 3500,
+    [property: JsonPropertyName("miscellaneous_fee_fallback")] double MiscellaneousFeeFallback = 3500,
+    [property: JsonPropertyName("course_lecture_rate_per_unit")] double CourseLectureRatePerUnit = 0,
+    [property: JsonPropertyName("course_laboratory_rate_per_unit")] double CourseLaboratoryRatePerUnit = 0,
+    [property: JsonPropertyName("discount_scope")] string DiscountScope = "lecture_only",
+    [property: JsonPropertyName("nstp_lecture_multiplier")] double NstpLectureMultiplier = 0.5,
+    [property: JsonPropertyName("lecture_fee_basis")] string LectureFeeBasis = "combined_units",
+    [property: JsonPropertyName("laboratory_fee_basis")] string LaboratoryFeeBasis = "flat_subject");
+
 public sealed record EnrollmentOptionsDto(
     [property: JsonPropertyName("school_year")] string SchoolYear,
     [property: JsonPropertyName("semester")] int Semester,
@@ -326,7 +382,10 @@ public sealed record EnrollmentOptionsDto(
     [property: JsonPropertyName("payment_methods")] List<PaymentMethodOptionDto>? PaymentMethods,
     [property: JsonPropertyName("discounts")] List<EnrollmentDiscountOptionDto>? Discounts = null,
     [property: JsonPropertyName("hold_offices")] List<KeyLabelOptionDto>? HoldOffices = null,
-    [property: JsonPropertyName("enrollment_period")] EnrollmentPeriodDto? EnrollmentPeriod = null);
+    [property: JsonPropertyName("enrollment_period")] EnrollmentPeriodDto? EnrollmentPeriod = null,
+    [property: JsonPropertyName("available_semesters")] List<KeyLabelOptionDto>? AvailableSemesters = null,
+    [property: JsonPropertyName("can_manage_tuition_fees")] bool CanManageTuitionFees = true,
+    [property: JsonPropertyName("billing_defaults")] EnrollmentBillingConfigDto? BillingDefaults = null);
 
 public sealed record EnrollmentOptionsEnvelope(
     [property: JsonPropertyName("data")] EnrollmentOptionsDto? Data);
@@ -358,7 +417,12 @@ public sealed record IntakeStudentContextDto(
     [property: JsonPropertyName("checklist_summary")] IntakeChecklistSummaryDto? ChecklistSummary,
     [property: JsonPropertyName("blocking_holds_count")] int BlockingHoldsCount,
     [property: JsonPropertyName("enrollment_period")] EnrollmentPeriodDto? EnrollmentPeriod,
-    [property: JsonPropertyName("discounts")] List<EnrollmentDiscountOptionDto>? Discounts);
+    [property: JsonPropertyName("discounts")] List<EnrollmentDiscountOptionDto>? Discounts,
+    [property: JsonPropertyName("active_holds")] List<EnrollmentHoldDto>? ActiveHolds = null,
+    [property: JsonPropertyName("scholarship_type")] string? ScholarshipType = null,
+    [property: JsonPropertyName("scholarship_label")] string? ScholarshipLabel = null,
+    [property: JsonPropertyName("can_manage_tuition_fees")] bool CanManageTuitionFees = true,
+    [property: JsonPropertyName("billing_configuration")] EnrollmentBillingConfigDto? BillingConfiguration = null);
 
 public sealed record IntakeStudentContextEnvelope(
     [property: JsonPropertyName("data")] IntakeStudentContextDto? Data);
@@ -377,7 +441,9 @@ public sealed record IntakeSubjectDto(
     [property: JsonPropertyName("is_failed_retake")] bool IsFailedRetake,
     [property: JsonPropertyName("prerequisite_satisfied")] bool PrerequisiteSatisfied,
     [property: JsonPropertyName("missing_prerequisite")] string MissingPrerequisite,
-    [property: JsonPropertyName("recommended")] bool Recommended);
+    [property: JsonPropertyName("recommended")] bool Recommended,
+    [property: JsonPropertyName("lec_per_unit")] double LecPerUnit = 0,
+    [property: JsonPropertyName("lab_per_unit")] double LabPerUnit = 0);
 
 public sealed record IntakeSubjectsEnvelope(
     [property: JsonPropertyName("data")] List<IntakeSubjectDto>? Data);
@@ -397,6 +463,15 @@ public sealed record IntakeSectionDto(
 public sealed record IntakeSectionsEnvelope(
     [property: JsonPropertyName("data")] List<IntakeSectionDto>? Data);
 
+public sealed record IntakeSubjectFeePreviewDto(
+    [property: JsonPropertyName("subject_id")] string SubjectId,
+    [property: JsonPropertyName("enrolled_lecture_units")] int EnrolledLectureUnits,
+    [property: JsonPropertyName("enrolled_laboratory_units")] int EnrolledLaboratoryUnits,
+    [property: JsonPropertyName("lecture_fee")] double LectureFee,
+    [property: JsonPropertyName("laboratory_fee")] double LaboratoryFee,
+    [property: JsonPropertyName("modular_fee")] double ModularFee,
+    [property: JsonPropertyName("excluded")] bool Excluded);
+
 public sealed record IntakeFeeCalculationDto(
     [property: JsonPropertyName("lecture_units")] double LectureUnits,
     [property: JsonPropertyName("laboratory_units")] double LaboratoryUnits,
@@ -408,7 +483,18 @@ public sealed record IntakeFeeCalculationDto(
     [property: JsonPropertyName("discount_percentage")] double DiscountPercentage,
     [property: JsonPropertyName("discount_amount")] double DiscountAmount,
     [property: JsonPropertyName("overall_tuition")] double OverallTuition,
-    [property: JsonPropertyName("recommended_downpayment")] double RecommendedDownpayment);
+    [property: JsonPropertyName("recommended_downpayment")] double RecommendedDownpayment,
+    [property: JsonPropertyName("total_units")] double TotalUnits = 0,
+    [property: JsonPropertyName("excluded_count")] int ExcludedCount = 0,
+    [property: JsonPropertyName("modular_count")] int ModularCount = 0,
+    [property: JsonPropertyName("gross_lecture_fee")] double GrossLectureFee = 0,
+    [property: JsonPropertyName("modular_fee")] double ModularFee = 0,
+    [property: JsonPropertyName("previous_total")] double? PreviousTotal = null,
+    [property: JsonPropertyName("tuition_delta")] double? TuitionDelta = null,
+    [property: JsonPropertyName("total_paid")] double? TotalPaid = null,
+    [property: JsonPropertyName("projected_balance")] double? ProjectedBalance = null,
+    [property: JsonPropertyName("projected_overpayment_credit")] double? ProjectedOverpaymentCredit = null,
+    [property: JsonPropertyName("per_subject")] List<IntakeSubjectFeePreviewDto>? PerSubject = null);
 
 public sealed record IntakeFeeCalculationEnvelope(
     [property: JsonPropertyName("data")] IntakeFeeCalculationDto? Data);
@@ -580,7 +666,17 @@ public sealed record IntakeSubjectInput(
     [property: JsonPropertyName("subject_id")] int SubjectId,
     [property: JsonPropertyName("class_id")] int? ClassId = null,
     [property: JsonPropertyName("is_modular")] bool IsModular = false,
-    [property: JsonPropertyName("exclude_from_tuition")] bool ExcludeFromTuition = false);
+    [property: JsonPropertyName("exclude_from_tuition")] bool ExcludeFromTuition = false,
+    [property: JsonPropertyName("enrolled_lecture_units")] int? EnrolledLectureUnits = null,
+    [property: JsonPropertyName("enrolled_laboratory_units")] int? EnrolledLaboratoryUnits = null,
+    [property: JsonPropertyName("lecture_fee")] double? LectureFee = null,
+    [property: JsonPropertyName("laboratory_fee")] double? LaboratoryFee = null);
+
+public sealed record AdditionalFeeInput(
+    [property: JsonPropertyName("id")] int? Id,
+    [property: JsonPropertyName("fee_name")] string FeeName,
+    [property: JsonPropertyName("amount")] double Amount,
+    [property: JsonPropertyName("is_separate_transaction")] bool IsSeparateTransaction = false);
 
 public sealed record IntakeCalculateFeesRequest(
     [property: JsonPropertyName("student_id")] int StudentId,
@@ -588,7 +684,11 @@ public sealed record IntakeCalculateFeesRequest(
     [property: JsonPropertyName("discount_id")] int? DiscountId,
     [property: JsonPropertyName("miscellaneous_fee")] double? MiscellaneousFee,
     [property: JsonPropertyName("school_year")] string? SchoolYear,
-    [property: JsonPropertyName("semester")] int? Semester);
+    [property: JsonPropertyName("semester")] int? Semester,
+    [property: JsonPropertyName("discount")] double? Discount = null,
+    [property: JsonPropertyName("additional_fees")] List<AdditionalFeeInput>? AdditionalFees = null,
+    [property: JsonPropertyName("overall_tuition")] double? OverallTuition = null,
+    [property: JsonPropertyName("enrollment_id")] int? EnrollmentId = null);
 
 public sealed record CreateEnrollmentRequest(
     [property: JsonPropertyName("student_id")] int StudentId,
@@ -607,7 +707,82 @@ public sealed record CreateEnrollmentRequest(
     [property: JsonPropertyName("override_holds")] bool OverrideHolds = false,
     [property: JsonPropertyName("override_holds_reason")] string? OverrideHoldsReason = null,
     [property: JsonPropertyName("force_overload")] bool ForceOverload = false,
+    [property: JsonPropertyName("override_schedule_conflicts")] bool OverrideScheduleConflicts = false,
+    [property: JsonPropertyName("intake_category")] string? IntakeCategory = null,
+    [property: JsonPropertyName("discount")] double? Discount = null,
+    [property: JsonPropertyName("additional_fees")] List<AdditionalFeeInput>? AdditionalFees = null);
+
+public sealed record UpdateEnrollmentRequest(
+    [property: JsonPropertyName("course_id")] int? CourseId,
+    [property: JsonPropertyName("academic_year")] int AcademicYear,
+    [property: JsonPropertyName("semester")] int Semester,
+    [property: JsonPropertyName("subjects")] List<IntakeSubjectInput> Subjects,
+    [property: JsonPropertyName("discount_id")] int? DiscountId,
+    [property: JsonPropertyName("discount")] double? Discount,
+    [property: JsonPropertyName("miscellaneous_fee")] double? MiscellaneousFee,
+    [property: JsonPropertyName("downpayment")] double? Downpayment,
+    [property: JsonPropertyName("overall_tuition")] double? OverallTuition,
+    [property: JsonPropertyName("additional_fees")] List<AdditionalFeeInput>? AdditionalFees,
+    [property: JsonPropertyName("remarks")] string? Remarks,
+    [property: JsonPropertyName("intake_category")] string? IntakeCategory = null,
+    [property: JsonPropertyName("force_overload")] bool ForceOverload = false,
+    [property: JsonPropertyName("override_window")] bool OverrideWindow = false,
+    [property: JsonPropertyName("override_holds")] bool OverrideHolds = false,
+    [property: JsonPropertyName("override_holds_reason")] string? OverrideHoldsReason = null,
+    [property: JsonPropertyName("override_schedule_conflicts")] bool OverrideScheduleConflicts = false,
+    [property: JsonPropertyName("confirm_grade_loss")] bool ConfirmGradeLoss = false,
+    [property: JsonPropertyName("notify_student")] bool NotifyStudent = false,
+    [property: JsonPropertyName("change_reason")] string? ChangeReason = null);
+
+public sealed record EnrollmentUpdateErrorResponse(
+    [property: JsonPropertyName("error")] bool Error,
+    [property: JsonPropertyName("message")] string? Message,
+    [property: JsonPropertyName("requires_grade_loss_confirmation")] bool RequiresGradeLossConfirmation = false,
+    [property: JsonPropertyName("graded_subjects")] List<string>? GradedSubjects = null);
+
+public sealed record SwapSubjectSectionRequest(
+    [property: JsonPropertyName("class_id")] int? ClassId,
+    [property: JsonPropertyName("force_overload")] bool ForceOverload = false,
     [property: JsonPropertyName("override_schedule_conflicts")] bool OverrideScheduleConflicts = false);
+
+public sealed record UpdateSubjectLoadRequest(
+    [property: JsonPropertyName("enrolled_lecture_units")] int? EnrolledLectureUnits,
+    [property: JsonPropertyName("enrolled_laboratory_units")] int? EnrolledLaboratoryUnits,
+    [property: JsonPropertyName("is_modular")] bool IsModular,
+    [property: JsonPropertyName("exclude_from_tuition")] bool ExcludeFromTuition,
+    [property: JsonPropertyName("lecture_fee")] double? LectureFee = null,
+    [property: JsonPropertyName("laboratory_fee")] double? LaboratoryFee = null);
+
+public sealed record RetryClassEnrollmentRequest(
+    [property: JsonPropertyName("force_overload")] bool ForceOverload = false);
+
+public sealed record StoreEnrollmentTransactionRequest(
+    [property: JsonPropertyName("invoicenumber")] string InvoiceNumber,
+    [property: JsonPropertyName("payment_method")] string PaymentMethod,
+    [property: JsonPropertyName("amount")] double? Amount,
+    [property: JsonPropertyName("description")] string? Description,
+    [property: JsonPropertyName("settlements")] CashierSettlementsInput? Settlements);
+
+public sealed record UpdateEnrollmentTransactionRequest(
+    [property: JsonPropertyName("invoicenumber")] string InvoiceNumber,
+    [property: JsonPropertyName("amount")] double? Amount,
+    [property: JsonPropertyName("payment_method")] string? PaymentMethod,
+    [property: JsonPropertyName("description")] string? Description,
+    [property: JsonPropertyName("settlements")] CashierSettlementsInput? Settlements = null);
+
+public sealed record RecalculateBalanceRequest(
+    [property: JsonPropertyName("recompute_assessment")] bool RecomputeAssessment = false);
+
+public sealed record QuickEnrollRequest(
+    [property: JsonPropertyName("reason")] string Reason);
+
+public sealed record CreateDiscountPresetRequest(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("percentage")] int Percentage);
+
+public sealed record DiscountPresetEnvelope(
+    [property: JsonPropertyName("message")] string? Message,
+    [property: JsonPropertyName("data")] EnrollmentDiscountOptionDto? Data);
 
 public sealed record TransitionEnrollmentRequest(
     [property: JsonPropertyName("transition_key")] string? TransitionKey,
@@ -723,17 +898,22 @@ public sealed record UpsertEnrollmentPeriodRequest(
     [property: JsonPropertyName("is_manually_closed")] bool IsManuallyClosed,
     [property: JsonPropertyName("notes")] string? Notes);
 
+[JsonSourceGenerationOptions(
+    PropertyNameCaseInsensitive = true,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(ScheduleSlotDto))]
 [JsonSerializable(typeof(EnrollmentWorkspaceEnvelope))]
 [JsonSerializable(typeof(EnrollmentDetailEnvelope))]
 [JsonSerializable(typeof(EnrollmentOptionsEnvelope))]
 [JsonSerializable(typeof(EnrollmentPeriodEnvelope))]
 [JsonSerializable(typeof(EnrollmentCancelErrorResponse))]
+[JsonSerializable(typeof(EnrollmentUpdateErrorResponse))]
 [JsonSerializable(typeof(IntakeStudentContextEnvelope))]
 [JsonSerializable(typeof(IntakeStudentsEnvelope))]
 [JsonSerializable(typeof(IntakeSubjectsEnvelope))]
 [JsonSerializable(typeof(IntakeSectionsEnvelope))]
 [JsonSerializable(typeof(IntakeFeeCalculationEnvelope))]
+[JsonSerializable(typeof(DiscountPresetEnvelope))]
 [JsonSerializable(typeof(LoadChangesIndexEnvelope))]
 [JsonSerializable(typeof(LoadChangePreviewEnvelope))]
 [JsonSerializable(typeof(TransferOptionsEnvelope))]
@@ -742,6 +922,15 @@ public sealed record UpsertEnrollmentPeriodRequest(
 [JsonSerializable(typeof(BatchPreviewEnvelope))]
 [JsonSerializable(typeof(IntakeCalculateFeesRequest))]
 [JsonSerializable(typeof(CreateEnrollmentRequest))]
+[JsonSerializable(typeof(UpdateEnrollmentRequest))]
+[JsonSerializable(typeof(SwapSubjectSectionRequest))]
+[JsonSerializable(typeof(UpdateSubjectLoadRequest))]
+[JsonSerializable(typeof(RetryClassEnrollmentRequest))]
+[JsonSerializable(typeof(StoreEnrollmentTransactionRequest))]
+[JsonSerializable(typeof(UpdateEnrollmentTransactionRequest))]
+[JsonSerializable(typeof(RecalculateBalanceRequest))]
+[JsonSerializable(typeof(QuickEnrollRequest))]
+[JsonSerializable(typeof(CreateDiscountPresetRequest))]
 [JsonSerializable(typeof(TransitionEnrollmentRequest))]
 [JsonSerializable(typeof(VerifyEnrollmentPaymentRequest))]
 [JsonSerializable(typeof(CancelEnrollmentRequest))]

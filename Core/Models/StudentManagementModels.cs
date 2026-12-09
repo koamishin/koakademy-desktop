@@ -34,7 +34,10 @@ public sealed record CourseOptionDto(
     [property: JsonPropertyName("code")] string Code,
     [property: JsonPropertyName("title")] string Title,
     [property: JsonPropertyName("department")] string? Department = null,
-    [property: JsonPropertyName("curriculum_kind")] string? CurriculumKind = null)
+    [property: JsonPropertyName("curriculum_kind")] string? CurriculumKind = null,
+    [property: JsonPropertyName("lec_per_unit")] double LecPerUnit = 0,
+    [property: JsonPropertyName("lab_per_unit")] double LabPerUnit = 0,
+    [property: JsonPropertyName("miscellaneous_fee")] double MiscellaneousFee = 0)
 {
     public string DisplayLabel => string.IsNullOrWhiteSpace(Title) || Title == Code ? Code : $"{Code} — {Title}";
 }

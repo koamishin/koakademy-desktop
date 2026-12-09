@@ -12,6 +12,13 @@ namespace KoAkademyDesktop.Services.Api;
 
 public sealed record CancelEnrollmentResult(bool IsSuccess, string Message, bool RequiresPaymentAcknowledgment = false);
 
+public sealed record EnrollmentUpdateApiResult(
+    bool IsSuccess,
+    EnrollmentDetailDto? Detail,
+    string Message,
+    bool RequiresGradeLossConfirmation = false,
+    List<string>? GradedSubjects = null);
+
 public sealed class EnrollmentManagementService
 {
     private readonly HttpClient _http;
@@ -29,6 +36,13 @@ public sealed class EnrollmentManagementService
     private static readonly TimeSpan WorkspaceTtl = TimeSpan.FromSeconds(25);
 
     private static List<EnrollmentListItemDto>? _previewStore;
+    private static readonly Dictionary<string, EnrollmentDetailDto> PreviewDetails = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly List<EnrollmentDiscountOptionDto> PreviewDiscounts =
+    [
+        new("1", "Dean's Lister", 25),
+        new("2", "Academic Scholar", 50),
+        new("3", "Sibling Discount", 10),
+    ];
     private static EnrollmentPeriodDto _previewPeriod = new(
         Configured: true,
         SchoolYear: "2025 - 2026",
@@ -285,11 +299,11 @@ public sealed class EnrollmentManagementService
                 Semester: 1,
                 Courses:
                 [
-                    new("1", "BSCS", "BS Computer Science"),
-                    new("2", "BSIT", "BS Information Technology"),
-                    new("3", "BSA", "BS Accountancy"),
-                    new("4", "BSBA", "BS Business Administration"),
-                    new("5", "BSEE", "BS Electrical Engineering"),
+                    new("1", "BSCS", "BS Computer Science", LecPerUnit: 550, LabPerUnit: 1200, MiscellaneousFee: 3500),
+                    new("2", "BSIT", "BS Information Technology", LecPerUnit: 550, LabPerUnit: 1200, MiscellaneousFee: 3500),
+                    new("3", "BSA", "BS Accountancy", LecPerUnit: 520, LabPerUnit: 900, MiscellaneousFee: 3400),
+                    new("4", "BSBA", "BS Business Administration", LecPerUnit: 480, LabPerUnit: 850, MiscellaneousFee: 3200),
+                    new("5", "BSEE", "BS Electrical Engineering", LecPerUnit: 580, LabPerUnit: 1400, MiscellaneousFee: 3700),
                 ],
                 Students:
                 [
@@ -310,12 +324,7 @@ public sealed class EnrollmentManagementService
                     new("maya", "Maya"),
                     new("check", "Check"),
                 ],
-                Discounts:
-                [
-                    new("1", "Dean's Lister", 25),
-                    new("2", "Academic Scholar", 50),
-                    new("3", "Sibling Discount", 10),
-                ],
+                Discounts: [.. PreviewDiscounts],
                 HoldOffices:
                 [
                     new("registrar", "Registrar"),
@@ -323,7 +332,15 @@ public sealed class EnrollmentManagementService
                     new("library", "Library"),
                     new("student_affairs", "Student Affairs"),
                 ],
-                EnrollmentPeriod: _previewPeriod));
+                EnrollmentPeriod: _previewPeriod,
+                AvailableSemesters:
+                [
+                    new("1", "1st Semester"),
+                    new("2", "2nd Semester"),
+                    new("3", "Summer"),
+                ],
+                CanManageTuitionFees: true,
+                BillingDefaults: new EnrollmentBillingConfigDto(2400, 3500, 3500, 550, 1200, "lecture_only", 0.5, "combined_units", "flat_subject")));
         }
 
         if (!bypassCache && OptionsCache.TryGetValue(ScopeKey, out var cachedOpts) && cachedOpts.ExpiresAt > DateTimeOffset.UtcNow)
@@ -395,8 +412,14 @@ public sealed class EnrollmentManagementService
         if (IsOfflinePreview)
         {
             var store = EnsurePreviewStore();
+            if (PreviewDetails.TryGetValue(enrollmentId, out var existing))
+            {
+                return ApiResult<EnrollmentDetailDto>.Success(existing);
+            }
             var match = store.FirstOrDefault(e => e.Id == enrollmentId) ?? store[0];
-            return ApiResult<EnrollmentDetailDto>.Success(BuildPreviewDetail(match));
+            var built = BuildPreviewDetail(match);
+            PreviewDetails[built.Id] = built;
+            return ApiResult<EnrollmentDetailDto>.Success(built);
         }
 
         var tryRich = !SupportsRichDetailByHost.TryGetValue(BaseUrl, out var supportsRich) || supportsRich;
@@ -547,7 +570,12 @@ public sealed class EnrollmentManagementService
                 ChecklistSummary: new IntakeChecklistSummaryDto(24, 0, 6),
                 BlockingHoldsCount: 0,
                 EnrollmentPeriod: _previewPeriod,
-                Discounts: [new("1", "Dean's Lister", 25), new("2", "Academic Scholar", 50)]));
+                Discounts: [.. PreviewDiscounts],
+                ActiveHolds: [],
+                ScholarshipType: match.Id == "101" ? "academic" : "",
+                ScholarshipLabel: match.Id == "101" ? "Dean's Lister" : "",
+                CanManageTuitionFees: true,
+                BillingConfiguration: new EnrollmentBillingConfigDto(2400, 3500, 3500, 550, 1200, "lecture_only", 0.5, "combined_units", "flat_subject")));
         }
 
         var url = $"{BaseUrl}/api/v1/admin/enrollments/intake/student-context/{Uri.EscapeDataString(studentId)}";
@@ -557,18 +585,38 @@ public sealed class EnrollmentManagementService
             : ApiResult<IntakeStudentContextDto>.Failure(res.ErrorMessage ?? "Unable to load student intake context.", status: res.StatusCode);
     }
 
-    public async Task<ApiResult<List<IntakeSubjectDto>>> GetIntakeSubjectsAsync(string courseId, string? studentId = null, int? academicYear = null, int? semester = null, string? search = null, CancellationToken ct = default)
+    public async Task<ApiResult<List<IntakeSubjectDto>>> GetIntakeSubjectsAsync(string courseId, string? studentId = null, int? academicYear = null, int? semester = null, string? search = null, string? filter = null, CancellationToken ct = default)
     {
         if (IsOfflinePreview)
         {
-            return ApiResult<List<IntakeSubjectDto>>.Success(
-            [
-                new("11", "CS 101", "Introduction to Computing", 1, 1, 3, 0, 3, true, false, false, true, "", true),
-                new("12", "CS 102", "Computer Programming 1", 1, 1, 2, 1, 3, true, false, false, true, "", true),
-                new("13", "MATH 101", "Discrete Structures", 1, 1, 3, 0, 3, true, false, false, true, "", true),
-                new("14", "GE 101", "Understanding the Self", 1, 1, 3, 0, 3, true, false, false, true, "", true),
-                new("15", "NSTP 1", "National Service Training Program 1", 1, 1, 3, 0, 3, true, false, false, true, "", true),
-            ]);
+            var catalog = new List<IntakeSubjectDto>
+            {
+                new("11", "CS 101", "Introduction to Computing", 1, 1, 2, 1, 3, true, false, false, true, "", true, 550, 1200),
+                new("12", "CS 102", "Computer Programming 1", 1, 1, 2, 1, 3, true, false, false, true, "", true, 550, 1200),
+                new("13", "MATH 101", "Discrete Structures", 1, 1, 3, 0, 3, true, false, false, true, "", true, 550, 1200),
+                new("14", "GE 101", "Understanding the Self", 1, 1, 3, 0, 3, true, false, false, true, "", true, 550, 1200),
+                new("15", "NSTP 1", "National Service Training Program 1", 1, 1, 3, 0, 3, true, false, false, true, "", true, 550, 1200),
+                new("16", "CS 201", "Data Structures & Algorithms", 2, 1, 2, 1, 3, true, false, true, true, "", true, 550, 1200),
+                new("17", "CS 202", "Object-Oriented Programming", 2, 1, 2, 1, 3, true, false, false, false, "CS 102", false, 550, 1200),
+                new("18", "PE 101", "Movement Enhancement", 1, 1, 2, 0, 2, false, true, false, true, "", false, 550, 1200),
+            };
+            IEnumerable<IntakeSubjectDto> q = catalog;
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim();
+                q = q.Where(s => s.Code.Contains(term, StringComparison.OrdinalIgnoreCase) || s.Title.Contains(term, StringComparison.OrdinalIgnoreCase));
+            }
+            if (!string.IsNullOrWhiteSpace(filter))
+            {
+                q = filter.ToLowerInvariant() switch
+                {
+                    "recommended" => q.Where(s => s.Recommended),
+                    "has_classes" => q.Where(s => s.HasClasses),
+                    "retakes" => q.Where(s => s.IsFailedRetake),
+                    _ => q,
+                };
+            }
+            return ApiResult<List<IntakeSubjectDto>>.Success(q.ToList());
         }
 
         var parts = new List<string> { $"course_id={Uri.EscapeDataString(courseId)}" };
@@ -576,6 +624,8 @@ public sealed class EnrollmentManagementService
         if (academicYear.HasValue) parts.Add($"academic_year={academicYear.Value}");
         if (semester.HasValue) parts.Add($"semester={semester.Value}");
         if (!string.IsNullOrWhiteSpace(search)) parts.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        if (!string.IsNullOrWhiteSpace(filter) && !string.Equals(filter, "all", StringComparison.OrdinalIgnoreCase))
+            parts.Add($"filter={Uri.EscapeDataString(filter.Trim())}");
 
         var url = $"{BaseUrl}/api/v1/admin/enrollments/intake/subjects?{string.Join("&", parts)}";
         var res = await SendAsync(HttpMethod.Get, url, EnrollmentManagementJsonContext.Default.IntakeSubjectsEnvelope, null, null, ct);
@@ -663,15 +713,91 @@ public sealed class EnrollmentManagementService
     {
         if (IsOfflinePreview)
         {
-            var lecUnits = request.Subjects.Count * 3.0;
-            var lecFee = lecUnits * 550;
-            var labFee = request.Subjects.Count > 1 ? 1500 : 0;
+            double lecUnits = 0, labUnits = 0, grossLec = 0, labFee = 0, modFee = 0;
+            int excludedCount = 0, modularCount = 0;
+            var perSubject = new List<IntakeSubjectFeePreviewDto>();
+
+            foreach (var item in request.Subjects)
+            {
+                var effLec = item.EnrolledLectureUnits ?? (item.SubjectId is 11 or 12 or 16 or 17 ? 2 : 3);
+                var effLab = item.EnrolledLaboratoryUnits ?? (item.SubjectId is 11 or 12 or 16 or 17 ? 1 : 0);
+                lecUnits += effLec;
+                labUnits += effLab;
+                if (item.IsModular) modularCount++;
+
+                if (item.ExcludeFromTuition)
+                {
+                    excludedCount++;
+                    perSubject.Add(new IntakeSubjectFeePreviewDto(item.SubjectId.ToString(), effLec, effLab, 0, 0, 0, true));
+                    continue;
+                }
+
+                var isNstp = item.SubjectId == 15;
+                var computedLec = effLec > 0 ? (effLec + effLab) * 550.0 * (isNstp ? 0.5 : 1.0) : 0.0;
+                var computedLab = effLab > 0 ? 1200.0 : 0.0;
+                var rowLec = Math.Round(item.LectureFee ?? computedLec, 2);
+                var rowLab = Math.Round(item.LaboratoryFee ?? computedLab, 2);
+                var rowMod = item.IsModular ? 2400.0 : 0.0;
+                grossLec += rowLec;
+                labFee += rowLab;
+                modFee += rowMod;
+                perSubject.Add(new IntakeSubjectFeePreviewDto(item.SubjectId.ToString(), effLec, effLab, rowLec, rowLab, rowMod, false));
+            }
+
             var misc = request.MiscellaneousFee ?? 3500;
-            var discPct = request.DiscountId == 1 ? 25 : (request.DiscountId == 2 ? 50 : 0);
-            var discAmt = Math.Round(lecFee * (discPct / 100.0), 2);
-            var total = Math.Max(0, lecFee - discAmt + labFee + misc);
+            var addTotal = (request.AdditionalFees ?? []).Sum(f => Math.Max(0, f.Amount));
+            var discPct = request.Discount ?? 0;
+            if (request.DiscountId.HasValue)
+            {
+                var preset = PreviewDiscounts.FirstOrDefault(d => d.Id == request.DiscountId.Value.ToString());
+                if (preset is not null) discPct = preset.Percentage;
+            }
+            var discAmt = Math.Round(grossLec * (discPct / 100.0), 2);
+            var discountedLec = Math.Round(grossLec - discAmt, 2);
+            var computedTotal = Math.Max(0, Math.Round(discountedLec + labFee + modFee + misc + addTotal, 2));
+            var total = request.OverallTuition.HasValue ? Math.Max(0, Math.Round(request.OverallTuition.Value, 2)) : computedTotal;
+
+            double? prevTotal = null, delta = null, paid = null, projBal = null, projCred = null;
+            if (request.EnrollmentId.HasValue)
+            {
+                var key = request.EnrollmentId.Value.ToString();
+                var existing = PreviewDetails.TryGetValue(key, out var det)
+                    ? det
+                    : EnsurePreviewStore().FirstOrDefault(e => e.Id == key) is { } row ? BuildPreviewDetail(row) : null;
+                if (existing is not null)
+                {
+                    prevTotal = existing.OverallTuition;
+                    delta = Math.Round(total - existing.OverallTuition, 2);
+                    paid = existing.TotalPaid;
+                    var signed = Math.Round(total - existing.TotalPaid, 2);
+                    projBal = Math.Max(0, signed);
+                    projCred = Math.Max(0, -signed);
+                }
+            }
+
             return ApiResult<IntakeFeeCalculationDto>.Success(new IntakeFeeCalculationDto(
-                lecUnits, request.Subjects.Count > 1 ? 1 : 0, lecFee, labFee, misc, 0, 0, discPct, discAmt, total, Math.Min(total, 5000)));
+                LectureUnits: lecUnits,
+                LaboratoryUnits: labUnits,
+                LectureFee: discountedLec,
+                LaboratoryFee: labFee,
+                MiscellaneousFee: misc,
+                AdditionalFeesTotal: addTotal,
+                LateFee: 0,
+                DiscountPercentage: discPct,
+                DiscountAmount: discAmt,
+                OverallTuition: total,
+                RecommendedDownpayment: Math.Min(total, 3500),
+                TotalUnits: lecUnits + labUnits,
+                ExcludedCount: excludedCount,
+                ModularCount: modularCount,
+                GrossLectureFee: grossLec,
+                ModularFee: modFee,
+                PreviousTotal: prevTotal,
+                TuitionDelta: delta,
+                TotalPaid: paid,
+                ProjectedBalance: projBal,
+                ProjectedOverpaymentCredit: projCred,
+                PerSubject: perSubject));
         }
 
         var url = $"{BaseUrl}/api/v1/admin/enrollments/intake/calculate-fees";
@@ -686,14 +812,24 @@ public sealed class EnrollmentManagementService
             : ApiResult<IntakeFeeCalculationDto>.Failure(res.ErrorMessage ?? "Could not calculate fees.", status: res.StatusCode);
     }
 
-    public async Task<ApiResult<string>> CreateEnrollmentAsync(CreateEnrollmentRequest request, CancellationToken ct = default)
+    public async Task<ApiResult<EnrollmentDetailDto>> CreateEnrollmentAsync(CreateEnrollmentRequest request, CancellationToken ct = default)
     {
         if (IsOfflinePreview)
         {
             var store = EnsurePreviewStore();
             var nextId = (store.Count + 201).ToString();
-            var total = Math.Max(request.OverallTuition ?? ((request.Subjects?.Count ?? 4) * 1650 + 3500), request.Downpayment ?? 0);
-            store.Insert(0, new EnrollmentListItemDto(
+            var calc = await CalculateIntakeFeesAsync(new IntakeCalculateFeesRequest(
+                request.StudentId,
+                request.Subjects ?? [],
+                request.DiscountId,
+                request.MiscellaneousFee,
+                request.SchoolYear,
+                request.Semester,
+                request.Discount,
+                request.AdditionalFees,
+                request.OverallTuition), ct);
+            var total = request.OverallTuition ?? calc.Data?.OverallTuition ?? 12500;
+            var listItem = new EnrollmentListItemDto(
                 Id: nextId, StudentRecordId: request.StudentId.ToString(), StudentName: "Lukas Navarro",
                 StudentId: $"2025-0{nextId}", Email: "lukas.navarro@school.edu",
                 Program: request.CourseId switch { 2 => "BSIT", 3 => "BSA", 4 => "BSBA", 5 => "BSEE", _ => "BSCS" },
@@ -701,11 +837,14 @@ public sealed class EnrollmentManagementService
                 SchoolYear: request.SchoolYear ?? "2025 - 2026", Semester: request.Semester ?? 1, YearLevel: request.AcademicYear,
                 Status: string.IsNullOrWhiteSpace(request.Status) ? "Pending" : request.Status, TerminalOutcome: string.Empty,
                 IsCancelled: false, IsTrashed: false, IsCompleted: false,
-                OverallTuition: total, TotalPaid: 0, Balance: total, Downpayment: request.Downpayment ?? 5000,
+                OverallTuition: total, TotalPaid: 0, Balance: total, Downpayment: request.Downpayment ?? 3500,
                 SubjectsCount: request.Subjects?.Count ?? 5, ActiveHoldsCount: 0,
                 NextStageStatus: "Verified", NextStageLabel: "Verify Dept",
-                Remarks: request.Remarks ?? "Created via intake wizard (preview)", CreatedAt: "Just now"));
-            return ApiResult<string>.Success("Enrollment created via KoAkademy intake procedure (preview).");
+                Remarks: request.Remarks ?? "Created via 4-step guided intake wizard", CreatedAt: "Just now");
+            store.Insert(0, listItem);
+            var detail = BuildPreviewDetail(listItem);
+            PreviewDetails[nextId] = detail;
+            return ApiResult<EnrollmentDetailDto>.Success(detail);
         }
 
         var url = $"{BaseUrl}/api/v1/admin/enrollments";
@@ -715,9 +854,429 @@ public sealed class EnrollmentManagementService
             request,
             EnrollmentManagementJsonContext.Default.CreateEnrollmentRequest,
             ct);
-        return res.IsSuccess
-            ? ApiResult<string>.Success(res.Data?.Message ?? "Enrollment created.")
-            : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not create enrollment.", status: res.StatusCode);
+        return res.IsSuccess && res.Data?.Data is not null
+            ? ApiResult<EnrollmentDetailDto>.Success(res.Data.Data)
+            : ApiResult<EnrollmentDetailDto>.Failure(res.ErrorMessage ?? "Could not create enrollment.", status: res.StatusCode);
+    }
+
+    public async Task<EnrollmentUpdateApiResult> UpdateEnrollmentAsync(string enrollmentId, UpdateEnrollmentRequest request, CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            var currentRes = await GetDetailAsync(enrollmentId, ct);
+            if (!currentRes.IsSuccess || currentRes.Data is null)
+                return new EnrollmentUpdateApiResult(false, null, "Enrollment not found in preview store.");
+
+            var cur = currentRes.Data;
+            var incomingIds = request.Subjects.Select(s => s.SubjectId.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var droppedGraded = (cur.Subjects ?? [])
+                .Where(s => s.HasGrades && !incomingIds.Contains(s.SubjectId))
+                .Select(s => s.SubjectCode)
+                .ToList();
+            if (droppedGraded.Count > 0 && !request.ConfirmGradeLoss)
+            {
+                return new EnrollmentUpdateApiResult(
+                    false,
+                    null,
+                    $"Cannot remove graded subject(s) [{string.Join(", ", droppedGraded)}] without explicit confirmation.",
+                    RequiresGradeLossConfirmation: true,
+                    GradedSubjects: droppedGraded);
+            }
+
+            var calcRes = await CalculateIntakeFeesAsync(new IntakeCalculateFeesRequest(
+                int.TryParse(cur.StudentRecordId, out var sid) ? sid : 101,
+                request.Subjects,
+                request.DiscountId,
+                request.MiscellaneousFee,
+                cur.SchoolYear,
+                request.Semester,
+                request.Discount,
+                request.AdditionalFees,
+                request.OverallTuition,
+                int.TryParse(enrollmentId, out var eid) ? eid : null), ct);
+            var calc = calcRes.Data;
+            var newOverall = !string.IsNullOrWhiteSpace(cur.ActiveRevisionId)
+                ? cur.OverallTuition
+                : (calc?.OverallTuition ?? cur.OverallTuition);
+            var newBalance = Math.Max(0, Math.Round(newOverall - cur.TotalPaid, 2));
+            var newCredit = Math.Max(0, Math.Round(cur.TotalPaid - newOverall, 2));
+
+            var updatedSubjects = new List<EnrollmentSubjectItemDto>();
+            var existingBySubId = (cur.Subjects ?? []).ToDictionary(s => s.SubjectId, StringComparer.OrdinalIgnoreCase);
+            var feeBySubId = (calc?.PerSubject ?? []).ToDictionary(p => p.SubjectId, StringComparer.OrdinalIgnoreCase);
+            var seq = 1;
+            foreach (var sub in request.Subjects)
+            {
+                var key = sub.SubjectId.ToString();
+                existingBySubId.TryGetValue(key, out var prev);
+                feeBySubId.TryGetValue(key, out var pf);
+                var lec = sub.EnrolledLectureUnits ?? prev?.EnrolledLectureUnits ?? 2;
+                var lab = sub.EnrolledLaboratoryUnits ?? prev?.EnrolledLaboratoryUnits ?? 1;
+                var sLec = prev?.SubjectLectureUnits ?? 2;
+                var sLab = prev?.SubjectLaboratoryUnits ?? 1;
+                var mode = (lec == 0 && lab > 0 && sLec > 0) ? "lab_only"
+                    : (lab == 0 && lec > 0 && sLab > 0) ? "lecture_only"
+                    : (lec != sLec || lab != sLab ? "custom" : "full");
+                updatedSubjects.Add(new EnrollmentSubjectItemDto(
+                    Id: prev?.Id ?? $"se-{seq++}",
+                    SubjectId: key,
+                    ClassId: sub.ClassId?.ToString() ?? string.Empty,
+                    SubjectCode: prev?.SubjectCode ?? $"SUBJ {sub.SubjectId}",
+                    SubjectTitle: prev?.SubjectTitle ?? $"Curriculum Subject #{sub.SubjectId}",
+                    Units: lec + lab,
+                    Section: sub.ClassId.HasValue ? (prev?.Section is { Length: > 0 } sec && sec != "Unassigned" ? sec : $"{cur.Program}-{request.AcademicYear}A") : "Unassigned",
+                    Instructor: sub.ClassId.HasValue ? (prev?.Instructor ?? "Prof. Rafael Navarro") : "TBA",
+                    HasClassSeat: sub.ClassId.HasValue,
+                    Schedule: sub.ClassId.HasValue ? (prev?.Schedule ?? "Mon/Wed 8:30 AM–10:00 AM") : "TBA",
+                    Schedules: sub.ClassId.HasValue ? (prev?.Schedules ?? []) : [],
+                    EnrolledLectureUnits: lec,
+                    EnrolledLaboratoryUnits: lab,
+                    SubjectLectureUnits: sLec,
+                    SubjectLaboratoryUnits: sLab,
+                    UnitMode: mode,
+                    LectureFee: pf?.LectureFee ?? 0,
+                    LaboratoryFee: pf?.LaboratoryFee ?? 0,
+                    ModularFee: pf?.ModularFee ?? 0,
+                    IsModular: sub.IsModular,
+                    ExcludeFromTuition: sub.ExcludeFromTuition,
+                    HasGrades: prev?.HasGrades ?? false,
+                    GradeSummary: prev?.GradeSummary));
+            }
+
+            var updatedFees = (request.AdditionalFees ?? [])
+                .Select((f, idx) => new EnrollmentAdditionalFeeDto(
+                    (f.Id ?? (800 + idx)).ToString(), f.FeeName, f.Amount, f.IsSeparateTransaction, string.Empty))
+                .ToList();
+
+            var hist = new List<EnrollmentEditHistoryItemDto>(cur.EditHistory ?? []);
+            hist.Insert(0, new EnrollmentEditHistoryItemDto(
+                Guid.NewGuid().ToString("N")[..6],
+                "enrollment_edited",
+                string.IsNullOrWhiteSpace(request.ChangeReason) ? "Updated enrollment load & assessment" : request.ChangeReason,
+                _session.User?.Name ?? "Administrator",
+                "Just now"));
+
+            var updated = cur with
+            {
+                Semester = request.Semester,
+                YearLevel = request.AcademicYear,
+                IntakeCategory = request.IntakeCategory ?? cur.IntakeCategory,
+                Remarks = request.Remarks ?? cur.Remarks,
+                OverallTuition = newOverall,
+                Balance = newBalance,
+                OverpaymentCredit = newCredit,
+                Downpayment = request.Downpayment ?? cur.Downpayment,
+                Discount = calc?.DiscountPercentage ?? cur.Discount,
+                DiscountId = request.DiscountId?.ToString() ?? string.Empty,
+                DiscountAmount = calc?.DiscountAmount ?? cur.DiscountAmount,
+                GrossLectureFee = calc?.GrossLectureFee ?? cur.GrossLectureFee,
+                TotalLectures = calc?.LectureFee ?? cur.TotalLectures,
+                TotalLaboratory = calc?.LaboratoryFee ?? cur.TotalLaboratory,
+                TotalModularFee = calc?.ModularFee ?? cur.TotalModularFee,
+                MiscellaneousFee = calc?.MiscellaneousFee ?? cur.MiscellaneousFee,
+                AdditionalFeesTotal = calc?.AdditionalFeesTotal ?? cur.AdditionalFeesTotal,
+                NeedsFinanceReview = !string.IsNullOrWhiteSpace(cur.ActiveRevisionId) || cur.NeedsFinanceReview,
+                MissingClassesCount = updatedSubjects.Count(s => !s.HasClassSeat),
+                Subjects = updatedSubjects,
+                AdditionalFees = updatedFees,
+                EditHistory = hist,
+            };
+
+            PreviewDetails[enrollmentId] = updated;
+            var store = EnsurePreviewStore();
+            var idxRow = store.FindIndex(e => e.Id == enrollmentId);
+            if (idxRow >= 0)
+            {
+                store[idxRow] = store[idxRow] with
+                {
+                    Semester = updated.Semester,
+                    YearLevel = updated.YearLevel,
+                    OverallTuition = updated.OverallTuition,
+                    Balance = updated.Balance,
+                    Downpayment = updated.Downpayment,
+                    SubjectsCount = updatedSubjects.Count,
+                    Remarks = updated.Remarks,
+                };
+            }
+
+            return new EnrollmentUpdateApiResult(true, updated, "Enrollment updated successfully (preview).");
+        }
+
+        try
+        {
+            var url = $"{BaseUrl}/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId)}";
+            using var req = BuildHttpRequest(HttpMethod.Put, url);
+            var json = JsonSerializer.Serialize(request, EnrollmentManagementJsonContext.Default.UpdateEnrollmentRequest);
+            req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var resp = await _http.SendAsync(req, ct);
+            var raw = await resp.Content.ReadAsStringAsync(ct);
+
+            if (resp.IsSuccessStatusCode)
+            {
+                InvalidateCaches();
+                var env = JsonSerializer.Deserialize(raw, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope);
+                return new EnrollmentUpdateApiResult(true, env?.Data, env?.Message ?? "Enrollment updated successfully.");
+            }
+
+            var err = JsonSerializer.Deserialize(raw, EnrollmentManagementJsonContext.Default.EnrollmentUpdateErrorResponse);
+            return new EnrollmentUpdateApiResult(
+                false,
+                null,
+                err?.Message ?? $"Update failed ({(int)resp.StatusCode}).",
+                err?.RequiresGradeLossConfirmation ?? false,
+                err?.GradedSubjects);
+        }
+        catch (Exception ex)
+        {
+            return new EnrollmentUpdateApiResult(false, null, $"Network error: {ex.Message}");
+        }
+    }
+
+    public async Task<ApiResult<EnrollmentDetailDto>> SwapSubjectSectionAsync(string enrollmentId, string subjectEnrollmentId, SwapSubjectSectionRequest request, CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            var detRes = await GetDetailAsync(enrollmentId, ct);
+            if (!detRes.IsSuccess || detRes.Data is null) return ApiResult<EnrollmentDetailDto>.Failure("Not found.");
+            var cur = detRes.Data;
+            var list = (cur.Subjects ?? []).Select(s => s.Id == subjectEnrollmentId
+                ? s with
+                {
+                    ClassId = request.ClassId?.ToString() ?? string.Empty,
+                    Section = request.ClassId.HasValue ? $"{cur.Program}-{cur.YearLevel}B" : "Unassigned",
+                    HasClassSeat = request.ClassId.HasValue,
+                    Schedule = request.ClassId.HasValue ? "Tue/Thu 1:00 PM–2:30 PM (Lab 202)" : "TBA",
+                }
+                : s).ToList();
+            var updated = cur with { Subjects = list, MissingClassesCount = list.Count(x => !x.HasClassSeat) };
+            PreviewDetails[enrollmentId] = updated;
+            return ApiResult<EnrollmentDetailDto>.Success(updated);
+        }
+
+        var url = $"{BaseUrl}/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId)}/subjects/{Uri.EscapeDataString(subjectEnrollmentId)}/section";
+        var res = await SendAsync(HttpMethod.Patch, url, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope, request, EnrollmentManagementJsonContext.Default.SwapSubjectSectionRequest, ct);
+        return res.IsSuccess && res.Data?.Data is not null
+            ? ApiResult<EnrollmentDetailDto>.Success(res.Data.Data)
+            : ApiResult<EnrollmentDetailDto>.Failure(res.ErrorMessage ?? "Could not swap class section.", status: res.StatusCode);
+    }
+
+    public async Task<ApiResult<EnrollmentDetailDto>> UpdateSubjectLoadAsync(string enrollmentId, string subjectEnrollmentId, UpdateSubjectLoadRequest request, CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            var detRes = await GetDetailAsync(enrollmentId, ct);
+            if (!detRes.IsSuccess || detRes.Data is null) return ApiResult<EnrollmentDetailDto>.Failure("Not found.");
+            var cur = detRes.Data;
+            var list = (cur.Subjects ?? []).Select(s =>
+            {
+                if (s.Id != subjectEnrollmentId) return s;
+                var lec = request.EnrolledLectureUnits ?? s.EnrolledLectureUnits ?? 2;
+                var lab = request.EnrolledLaboratoryUnits ?? s.EnrolledLaboratoryUnits ?? 1;
+                var sLec = s.SubjectLectureUnits ?? 2;
+                var sLab = s.SubjectLaboratoryUnits ?? 1;
+                var mode = (lec == 0 && lab > 0 && sLec > 0) ? "lab_only"
+                    : (lab == 0 && lec > 0 && sLab > 0) ? "lecture_only"
+                    : (lec != sLec || lab != sLab ? "custom" : "full");
+                var lecFee = request.ExcludeFromTuition ? 0 : (request.LectureFee ?? (lec > 0 ? (lec + lab) * 550.0 : 0));
+                var labFee = request.ExcludeFromTuition ? 0 : (request.LaboratoryFee ?? (lab > 0 ? 1200.0 : 0));
+                var modFee = request.ExcludeFromTuition || !request.IsModular ? 0 : 2400.0;
+                return s with
+                {
+                    Units = lec + lab,
+                    EnrolledLectureUnits = lec,
+                    EnrolledLaboratoryUnits = lab,
+                    UnitMode = mode,
+                    IsModular = request.IsModular,
+                    ExcludeFromTuition = request.ExcludeFromTuition,
+                    LectureFee = lecFee,
+                    LaboratoryFee = labFee,
+                    ModularFee = modFee,
+                };
+            }).ToList();
+            var grossLec = list.Sum(x => x.LectureFee);
+            var totalLab = list.Sum(x => x.LaboratoryFee);
+            var totalMod = list.Sum(x => x.ModularFee);
+            var discAmt = Math.Round(grossLec * (cur.Discount / 100.0), 2);
+            var newOverall = Math.Max(0, Math.Round((grossLec - discAmt) + totalLab + totalMod + cur.MiscellaneousFee + cur.AdditionalFeesTotal, 2));
+            var updated = cur with
+            {
+                Subjects = list,
+                GrossLectureFee = grossLec,
+                TotalLectures = grossLec - discAmt,
+                TotalLaboratory = totalLab,
+                TotalModularFee = totalMod,
+                DiscountAmount = discAmt,
+                OverallTuition = newOverall,
+                Balance = Math.Max(0, Math.Round(newOverall - cur.TotalPaid, 2)),
+            };
+            PreviewDetails[enrollmentId] = updated;
+            return ApiResult<EnrollmentDetailDto>.Success(updated);
+        }
+
+        var url = $"{BaseUrl}/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId)}/subjects/{Uri.EscapeDataString(subjectEnrollmentId)}";
+        var res = await SendAsync(HttpMethod.Patch, url, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope, request, EnrollmentManagementJsonContext.Default.UpdateSubjectLoadRequest, ct);
+        return res.IsSuccess && res.Data?.Data is not null
+            ? ApiResult<EnrollmentDetailDto>.Success(res.Data.Data)
+            : ApiResult<EnrollmentDetailDto>.Failure(res.ErrorMessage ?? "Could not update subject load.", status: res.StatusCode);
+    }
+
+    public async Task<ApiResult<EnrollmentDetailDto>> RetryClassEnrollmentAsync(string enrollmentId, bool forceOverload = false, CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            var detRes = await GetDetailAsync(enrollmentId, ct);
+            if (!detRes.IsSuccess || detRes.Data is null) return ApiResult<EnrollmentDetailDto>.Failure("Not found.");
+            var cur = detRes.Data;
+            var list = (cur.Subjects ?? []).Select(s => s.HasClassSeat ? s : s with
+            {
+                ClassId = "109",
+                Section = $"{cur.Program}-{cur.YearLevel}A",
+                Instructor = "Prof. Carlos Vega",
+                HasClassSeat = true,
+                Schedule = "Sat 8:00 AM–11:00 AM (Room 204)",
+            }).ToList();
+            var updated = cur with { Subjects = list, MissingClassesCount = 0 };
+            PreviewDetails[enrollmentId] = updated;
+            return ApiResult<EnrollmentDetailDto>.Success(updated);
+        }
+
+        var url = $"{BaseUrl}/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId)}/retry-class-enrollment";
+        var res = await SendAsync(HttpMethod.Post, url, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope, new RetryClassEnrollmentRequest(forceOverload), EnrollmentManagementJsonContext.Default.RetryClassEnrollmentRequest, ct);
+        return res.IsSuccess && res.Data?.Data is not null
+            ? ApiResult<EnrollmentDetailDto>.Success(res.Data.Data)
+            : ApiResult<EnrollmentDetailDto>.Failure(res.ErrorMessage ?? "Could not retry class enrollment.", status: res.StatusCode);
+    }
+
+    public async Task<ApiResult<EnrollmentDetailDto>> StoreTransactionAsync(string enrollmentId, StoreEnrollmentTransactionRequest request, CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            var detRes = await GetDetailAsync(enrollmentId, ct);
+            if (!detRes.IsSuccess || detRes.Data is null) return ApiResult<EnrollmentDetailDto>.Failure("Not found.");
+            var cur = detRes.Data;
+            var total = request.Settlements is not null
+                ? request.Settlements.RegistrationFee + request.Settlements.TuitionFee + request.Settlements.MiscelanousFee + request.Settlements.Others
+                : (request.Amount ?? 0);
+            var txns = new List<EnrollmentTransactionDto>(cur.Transactions ?? []);
+            txns.Insert(0, new EnrollmentTransactionDto(
+                (510 + txns.Count).ToString(),
+                request.InvoiceNumber,
+                request.PaymentMethod,
+                string.IsNullOrWhiteSpace(request.Description) ? "Enrollment payment" : request.Description,
+                "Paid",
+                total,
+                "Just now",
+                true,
+                "enrollment",
+                true,
+                request.Settlements));
+            var paid = Math.Round(cur.TotalPaid + total, 2);
+            var updated = cur with
+            {
+                Transactions = txns,
+                TotalPaid = paid,
+                Balance = Math.Max(0, Math.Round(cur.OverallTuition - paid, 2)),
+                OverpaymentCredit = Math.Max(0, Math.Round(paid - cur.OverallTuition, 2)),
+            };
+            PreviewDetails[enrollmentId] = updated;
+            return ApiResult<EnrollmentDetailDto>.Success(updated);
+        }
+
+        var url = $"{BaseUrl}/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId)}/transactions";
+        var res = await SendAsync(HttpMethod.Post, url, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope, request, EnrollmentManagementJsonContext.Default.StoreEnrollmentTransactionRequest, ct);
+        return res.IsSuccess && res.Data?.Data is not null
+            ? ApiResult<EnrollmentDetailDto>.Success(res.Data.Data)
+            : ApiResult<EnrollmentDetailDto>.Failure(res.ErrorMessage ?? "Could not record payment transaction.", status: res.StatusCode);
+    }
+
+    public async Task<ApiResult<EnrollmentDetailDto>> UpdateTransactionAsync(string enrollmentId, string transactionId, UpdateEnrollmentTransactionRequest request, CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            var detRes = await GetDetailAsync(enrollmentId, ct);
+            if (!detRes.IsSuccess || detRes.Data is null) return ApiResult<EnrollmentDetailDto>.Failure("Not found.");
+            var cur = detRes.Data;
+            var newAmt = request.Settlements is not null
+                ? request.Settlements.RegistrationFee + request.Settlements.TuitionFee + request.Settlements.MiscelanousFee + request.Settlements.Others
+                : (request.Amount ?? 0);
+            var txns = (cur.Transactions ?? []).Select(t => t.Id == transactionId
+                ? t with
+                {
+                    InvoiceNumber = request.InvoiceNumber,
+                    Amount = newAmt,
+                    PaymentMethod = request.PaymentMethod ?? t.PaymentMethod,
+                    Description = request.Description ?? t.Description,
+                    Settlements = request.Settlements ?? t.Settlements,
+                }
+                : t).ToList();
+            var paid = Math.Round(txns.Sum(t => t.Amount), 2);
+            var updated = cur with
+            {
+                Transactions = txns,
+                TotalPaid = paid,
+                Balance = Math.Max(0, Math.Round(cur.OverallTuition - paid, 2)),
+                OverpaymentCredit = Math.Max(0, Math.Round(paid - cur.OverallTuition, 2)),
+            };
+            PreviewDetails[enrollmentId] = updated;
+            return ApiResult<EnrollmentDetailDto>.Success(updated);
+        }
+
+        var url = $"{BaseUrl}/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId)}/transactions/{Uri.EscapeDataString(transactionId)}";
+        var res = await SendAsync(HttpMethod.Patch, url, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope, request, EnrollmentManagementJsonContext.Default.UpdateEnrollmentTransactionRequest, ct);
+        return res.IsSuccess && res.Data?.Data is not null
+            ? ApiResult<EnrollmentDetailDto>.Success(res.Data.Data)
+            : ApiResult<EnrollmentDetailDto>.Failure(res.ErrorMessage ?? "Could not update transaction.", status: res.StatusCode);
+    }
+
+    public async Task<ApiResult<EnrollmentDetailDto>> RecalculateBalanceAsync(string enrollmentId, bool recomputeAssessment = false, CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            return await GetDetailAsync(enrollmentId, ct);
+        }
+
+        var url = $"{BaseUrl}/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId)}/recalculate-balance";
+        var res = await SendAsync(HttpMethod.Post, url, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope, new RecalculateBalanceRequest(recomputeAssessment), EnrollmentManagementJsonContext.Default.RecalculateBalanceRequest, ct);
+        return res.IsSuccess && res.Data?.Data is not null
+            ? ApiResult<EnrollmentDetailDto>.Success(res.Data.Data)
+            : ApiResult<EnrollmentDetailDto>.Failure(res.ErrorMessage ?? "Could not recalculate balance.", status: res.StatusCode);
+    }
+
+    public async Task<ApiResult<EnrollmentDetailDto>> QuickEnrollAsync(string enrollmentId, string reason, CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            var detRes = await GetDetailAsync(enrollmentId, ct);
+            if (!detRes.IsSuccess || detRes.Data is null) return ApiResult<EnrollmentDetailDto>.Failure("Not found.");
+            var updated = detRes.Data with { Status = "Enrolled", IsCompleted = true, StageIndex = 2, AllowedTransitions = [] };
+            PreviewDetails[enrollmentId] = updated;
+            return ApiResult<EnrollmentDetailDto>.Success(updated);
+        }
+
+        var url = $"{BaseUrl}/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId)}/quick-enroll";
+        var res = await SendAsync(HttpMethod.Post, url, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope, new QuickEnrollRequest(reason), EnrollmentManagementJsonContext.Default.QuickEnrollRequest, ct);
+        return res.IsSuccess && res.Data?.Data is not null
+            ? ApiResult<EnrollmentDetailDto>.Success(res.Data.Data)
+            : ApiResult<EnrollmentDetailDto>.Failure(res.ErrorMessage ?? "Could not quick-enroll student.", status: res.StatusCode);
+    }
+
+    public async Task<ApiResult<EnrollmentDiscountOptionDto>> CreateDiscountPresetAsync(CreateDiscountPresetRequest request, CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            var created = new EnrollmentDiscountOptionDto((PreviewDiscounts.Count + 1).ToString(), request.Name.Trim(), request.Percentage);
+            PreviewDiscounts.Add(created);
+            return ApiResult<EnrollmentDiscountOptionDto>.Success(created);
+        }
+
+        var url = $"{BaseUrl}/api/v1/admin/enrollments/discounts";
+        var res = await SendAsync(HttpMethod.Post, url, EnrollmentManagementJsonContext.Default.DiscountPresetEnvelope, request, EnrollmentManagementJsonContext.Default.CreateDiscountPresetRequest, ct);
+        if (res.IsSuccess && res.Data?.Data is not null)
+        {
+            InvalidateCaches(includeOptions: true);
+            return ApiResult<EnrollmentDiscountOptionDto>.Success(res.Data.Data);
+        }
+        return ApiResult<EnrollmentDiscountOptionDto>.Failure(res.ErrorMessage ?? "Could not create discount preset.", status: res.StatusCode);
     }
 
     // --- Workflow Transitions, Cashier, Undo, Cancel, Reopen, Resend ---
@@ -1384,25 +1943,35 @@ public sealed class EnrollmentManagementService
                     [
                         new("Monday", "08:30", "10:00", "8:30 AM - 10:00 AM", "Lab 204", "face_to_face", "F2F", false, true),
                         new("Wednesday", "08:30", "10:00", "8:30 AM - 10:00 AM", "Lab 204", "face_to_face", "F2F", false, true),
-                    ]),
-                new("2", "12", "102", "CS 305", "Database Systems", 3, $"{e.Program}-{e.YearLevel}A", "Prof. Liza Soriano", true,
+                    ],
+                    EnrolledLectureUnits: 2, EnrolledLaboratoryUnits: 1, SubjectLectureUnits: 2, SubjectLaboratoryUnits: 1,
+                    UnitMode: "full", LectureFee: 1650, LaboratoryFee: 1200, ModularFee: 0, IsModular: false, ExcludeFromTuition: false, DeliveryMode: "face_to_face"),
+                new("2", "12", "102", "CS 305", "Database Systems", 1, $"{e.Program}-{e.YearLevel}A", "Prof. Liza Soriano", true,
                     "Tue/Thu 10:00 AM–11:30 AM (Room 302)",
                     [
                         new("Tuesday", "10:00", "11:30", "10:00 AM - 11:30 AM", "Room 302", "face_to_face", "F2F", false, true),
                         new("Thursday", "10:00", "11:30", "10:00 AM - 11:30 AM", "Room 302", "face_to_face", "F2F", false, true),
-                    ]),
+                    ],
+                    EnrolledLectureUnits: 0, EnrolledLaboratoryUnits: 1, SubjectLectureUnits: 2, SubjectLaboratoryUnits: 1,
+                    UnitMode: "lab_only", LectureFee: 0, LaboratoryFee: 1200, ModularFee: 0, IsModular: false, ExcludeFromTuition: false, DeliveryMode: "face_to_face"),
                 new("3", "14", "104", "CS 308", "Web Systems & Technologies", 3, $"{e.Program}-{e.YearLevel}A", "Prof. Andrea Bautista", true,
                     "Mon/Wed 1:00 PM–2:30 PM · Online Sync",
                     [
                         new("Monday", "13:00", "14:30", "1:00 PM - 2:30 PM", null, "online_sync", "Online Sync", true, true),
                         new("Wednesday", "13:00", "14:30", "1:00 PM - 2:30 PM", null, "online_sync", "Online Sync", true, true),
-                    ]),
+                    ],
+                    EnrolledLectureUnits: 3, EnrolledLaboratoryUnits: 0, SubjectLectureUnits: 3, SubjectLaboratoryUnits: 0,
+                    UnitMode: "full", LectureFee: 1650, LaboratoryFee: 0, ModularFee: 2400, IsModular: true, ExcludeFromTuition: false, DeliveryMode: "online_sync"),
                 new("4", "15", "105", "CS 312", "Information Assurance", 3, $"{e.Program}-{e.YearLevel}A", "Dr. Marco Aquino", true,
                     "Fri 9:00 AM–12:00 PM (Lab 201)",
                     [
                         new("Friday", "09:00", "12:00", "9:00 AM - 12:00 PM", "Lab 201", "face_to_face", "F2F", false, true),
-                    ]),
-                new("5", "13", "", "CS 310", "Operating Systems", 3, "Unassigned", "TBA", false, "TBA", []),
+                    ],
+                    EnrolledLectureUnits: 2, EnrolledLaboratoryUnits: 1, SubjectLectureUnits: 2, SubjectLaboratoryUnits: 1,
+                    UnitMode: "full", LectureFee: 1650, LaboratoryFee: 1200, ModularFee: 0, IsModular: false, ExcludeFromTuition: false, HasGrades: true, GradeSummary: "1.75", DeliveryMode: "face_to_face"),
+                new("5", "13", "", "CS 310", "Operating Systems", 3, "Unassigned", "TBA", false, "TBA", [],
+                    EnrolledLectureUnits: 3, EnrolledLaboratoryUnits: 0, SubjectLectureUnits: 3, SubjectLaboratoryUnits: 0,
+                    UnitMode: "full", LectureFee: 0, LaboratoryFee: 0, ModularFee: 0, IsModular: false, ExcludeFromTuition: true, DeliveryMode: "face_to_face"),
             ],
             ActiveHolds: e.ActiveHoldsCount > 0
                 ? [new("90", "Unreturned Library Materials", "library", "Library", "blocking", "active", "2 overdue textbooks from previous term", true, true, true, "Librarian", "", "")]
@@ -1413,15 +1982,19 @@ public sealed class EnrollmentManagementService
             CanUndoCashier: !e.IsCancelled && !e.IsTrashed && e.IsCompleted,
             MissingClassesCount: 1,
             AllowedTransitions: transitions,
-            AdditionalFees: [],
+            AdditionalFees:
+            [
+                new("701", "Student ID & Portal Access", 450, false, ""),
+                new("702", "Laboratory Manual Kit", 650, true, e.TotalPaid > 0 ? "OR-2025-4419" : ""),
+            ],
             Requirements:
             [
                 new("1", "form_137", "Form 137 / Transcript of Records", "verified", true, "Oct 12, 2025", "", true, "form_137_transcript.pdf"),
                 new("2", "good_moral", "Certificate of Good Moral Character", "pending", true, "", "", true, "good_moral_cert.pdf"),
             ],
             Transactions: e.TotalPaid > 0
-                ? [new("501", "OR-2025-4418", "Cash", "Downpayment settlement", "Settled", e.TotalPaid, "Today · 9:15 AM", true)]
-                : [new("501", "OR-2025-4418", "Cash", "Initial Registration Fee", "Settled", 1500, "Oct 10, 2025 · 10:20 AM", true)],
+                ? [new("501", "OR-2025-4418", "Cash", "Downpayment settlement", "Settled", e.TotalPaid, "Today · 9:15 AM", true, "enrollment", true, new CashierSettlementsInput(500, Math.Max(0, e.TotalPaid - 500), 0, 0))]
+                : [new("501", "OR-2025-4418", "Cash", "Initial Registration Fee", "Settled", 1500, "Oct 10, 2025 · 10:20 AM", true, "enrollment", true, new CashierSettlementsInput(1500, 0, 0, 0))],
             Timeline:
             [
                 new("ev-1", "created", "Enrollment record created", $"{e.Program} · SY {e.SchoolYear} (Sem {e.Semester})", e.CreatedAt, "info"),
@@ -1437,6 +2010,31 @@ public sealed class EnrollmentManagementService
                 new("Prelim", 1, 40, Math.Round(e.OverallTuition * 0.40, 2)),
                 new("Midterm", 2, 30, Math.Round(e.OverallTuition * 0.30, 2)),
                 new("Finals", 3, 30, Math.Round(e.OverallTuition * 0.30, 2)),
+            ],
+            IntakeCategory: e.YearLevel == 1 ? "new_freshman" : "",
+            ScholarshipLabel: e.Id == "1" ? "Dean's Lister" : "",
+            IsTerminalLocked: e.IsCancelled,
+            CanManageTuitionFees: true,
+            CanEditEnrollment: !e.IsCancelled && !e.IsTrashed,
+            GrossLectureFee: 4950,
+            TotalLectures: 4950,
+            TotalLaboratory: 3600,
+            TotalModularFee: 2400,
+            TotalTuition: 10950,
+            MiscellaneousFee: 3500,
+            AdditionalFeesTotal: 1100,
+            DiscountId: "",
+            DiscountName: "",
+            DiscountAmount: 0,
+            AssessmentAdjustment: 0,
+            OverpaymentCredit: Math.Max(0, e.TotalPaid - e.OverallTuition),
+            ActiveRevisionId: "",
+            NeedsFinanceReview: false,
+            PaymentStatus: e.Balance <= 0 ? "Paid" : (e.TotalPaid > 0 ? "Downpayment" : "Pending"),
+            EnrollmentPeriod: _previewPeriod,
+            EditHistory:
+            [
+                new("hist-1", "enrollment_created", $"Initial {e.Program} study load assessed", "Registrar", e.CreatedAt),
             ]);
     }
 

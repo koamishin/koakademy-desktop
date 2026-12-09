@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentDialog
+    x:Class="KoAkademyDesktop.Views.Enrollments.Controls.SubjectUnitEditorDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Title="Configure Subject Units &amp; Modifiers"
+    CloseButtonText="Cancel"
+    DefaultButton="Primary"
+    PrimaryButtonText="Apply Changes"
+    mc:Ignorable="d">
+
+    <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto">
+        <StackPanel MinWidth="420" MaxWidth="480" Padding="0,4,4,4" Spacing="14">
+            <!-- Subject Context Header -->
+            <Border
+                Padding="12,10"
+                Background="{ThemeResource KoSurfaceSubtleBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6">
+                <StackPanel Spacing="2">
+                    <TextBlock x:Name="SubjectHeaderText" FontSize="14" FontWeight="SemiBold" Text="CS 102 — Computer Programming 1" TextWrapping="Wrap" />
+                    <TextBlock x:Name="CurriculumDefaultText" Style="{StaticResource KoCaptionMutedStyle}" Text="Curriculum default: 2 Lecture + 1 Laboratory (3 total units)" />
+                </StackPanel>
+            </Border>
+
+            <!-- Quick Unit Mode Presets -->
+            <StackPanel Spacing="6">
+                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="ENROLLMENT UNIT MODE" />
+                <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Choose Full Subject, Lecture Only (no lab fee), Laboratory Only (no lecture fee), or Custom units." TextWrapping="Wrap" />
+                <Grid ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ToggleButton x:Name="ModeFullBtn" Grid.Column="0" HorizontalAlignment="Stretch" Click="ModePreset_Click" Content="Full" Tag="full" />
+                    <ToggleButton x:Name="ModeLecOnlyBtn" Grid.Column="1" HorizontalAlignment="Stretch" Click="ModePreset_Click" Content="Lec Only" Tag="lecture_only" />
+                    <ToggleButton x:Name="ModeLabOnlyBtn" Grid.Column="2" HorizontalAlignment="Stretch" Click="ModePreset_Click" Content="Lab Only" Tag="lab_only" />
+                    <ToggleButton x:Name="ModeCustomBtn" Grid.Column="3" HorizontalAlignment="Stretch" Click="ModePreset_Click" Content="Custom" Tag="custom" />
+                </Grid>
+            </StackPanel>
+
+            <!-- Unit Inputs -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <NumberBox
+                    x:Name="LectureUnitsBox"
+                    Grid.Column="0"
+                    Header="Enrolled Lecture Units"
+                    Maximum="30"
+                    Minimum="0"
+                    SmallChange="1"
+                    SpinButtonPlacementMode="Inline"
+                    ValueChanged="UnitInput_ValueChanged" />
+                <NumberBox
+                    x:Name="LabUnitsBox"
+                    Grid.Column="1"
+                    Header="Enrolled Laboratory Units"
+                    Maximum="30"
+                    Minimum="0"
+                    SmallChange="1"
+                    SpinButtonPlacementMode="Inline"
+                    ValueChanged="UnitInput_ValueChanged" />
+            </Grid>
+
+            <InfoBar x:Name="ZeroUnitWarningBar" IsClosable="False" IsOpen="False" Severity="Warning" Title="0 total units selected" Message="Set at least 1 lecture or laboratory unit unless this subject is intentionally zero-unit or excluded." />
+
+            <!-- Modular & Exclusion Toggles -->
+            <Border
+                Padding="12,10"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6">
+                <StackPanel Spacing="10">
+                    <Grid ColumnSpacing="12">
+                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="Modular Learning Mode" />
+                            <TextBlock x:Name="ModularHintText" Style="{StaticResource KoCaptionMutedStyle}" Text="Adds flat modular surcharge (₱2,400, not discounted)." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="ModularToggle" HorizontalAlignment="Right" OffContent="Off" OnContent="Modular" Toggled="ModifierToggle_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <Grid ColumnSpacing="12">
+                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="Exclude from Tuition Billing" />
+                            <TextBlock x:Name="ExcludeHintText" Style="{StaticResource KoCaptionMutedStyle}" Text="Keeps student enrolled in the subject with ₱0.00 assessed tuition &amp; lab fees." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="ExcludeToggle" HorizontalAlignment="Right" OffContent="Billed" OnContent="Excluded" Toggled="ModifierToggle_Toggled" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Optional Manual Fee Overrides -->
+            <Expander x:Name="FeeOverridesExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="Manual Fee Overrides (Optional)">
+                <StackPanel Spacing="10">
+                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Leave blank to use automatic rate calculation from enrolled units. Enter 0 to explicitly waive a component." TextWrapping="Wrap" />
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <NumberBox
+                            x:Name="LectureFeeOverrideBox"
+                            Grid.Column="0"
+                            Header="Lecture Fee Override (₱)"
+                            Minimum="0"
+                            PlaceholderText="Auto"
+                            SpinButtonPlacementMode="Hidden"
+                            ValueChanged="FeeOverride_ValueChanged" />
+                        <NumberBox
+                            x:Name="LabFeeOverrideBox"
+                            Grid.Column="1"
+                            Header="Lab Fee Override (₱)"
+                            Minimum="0"
+                            PlaceholderText="Auto"
+                            SpinButtonPlacementMode="Hidden"
+                            ValueChanged="FeeOverride_ValueChanged" />
+                    </Grid>
+                    <Button HorizontalAlignment="Left" Click="ResetOverrides_Click" Content="Reset Fee Overrides to Auto" FontSize="12" />
+                </StackPanel>
+            </Expander>
+
+            <!-- Live Fee Preview -->
+            <Border
+                Padding="12,10"
+                Background="{ThemeResource KoBrandAccentSoftBrush}"
+                BorderBrush="{ThemeResource KoBrandAccentBrush}"
+                BorderThickness="1"
+                CornerRadius="6">
+                <Grid ColumnSpacing="10">
+                    <StackPanel Spacing="1" VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="ESTIMATED SUBJECT ASSESSMENT" />
+                        <TextBlock x:Name="FeeBreakdownPreviewText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Lecture ₱0.00 · Lab ₱0.00" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBlock x:Name="FeeTotalPreviewText" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" FontSize="15" FontWeight="Bold" Text="₱0.00" />
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

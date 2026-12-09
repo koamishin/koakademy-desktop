@@ -2890,7 +2890,7 @@ public sealed partial class StudentsPage : Page
     private void DrawerEnrollStudent_Click(object sender, RoutedEventArgs e)
     {
         InspectorSplitView.IsPaneOpen = false;
-        Frame?.Navigate(typeof(EnrollmentCreatePage));
+        Frame?.Navigate(typeof(EnrollmentCreatePage), new EnrollmentCreateNavArgs(PreselectStudentId: _selectedStudentId));
     }
 
     // ========================================================================
@@ -3331,7 +3331,7 @@ public sealed partial class StudentsPage : Page
         {
             if (confirmed == ContentDialogResult.Secondary)
             {
-                Frame?.Navigate(typeof(EnrollmentCreatePage));
+                Frame?.Navigate(typeof(EnrollmentCreatePage), new EnrollmentCreateNavArgs(PreselectStudentId: res.Data.CreatedId));
             }
             else
             {

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentDialog
+    x:Class="KoAkademyDesktop.Views.Enrollments.Controls.TransactionEditorDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Title="Record Payment Transaction"
+    CloseButtonText="Cancel"
+    DefaultButton="Primary"
+    PrimaryButtonText="Save Payment"
+    mc:Ignorable="d">
+
+    <StackPanel MinWidth="440" MaxWidth="500" Padding="0,4,0,4" Spacing="12">
+        <TextBlock x:Name="SubtitleHintText" Style="{StaticResource KoCaptionMutedStyle}" Text="Enter Official Receipt details and itemized settlement breakdown. Student tuition balance syncs automatically." TextWrapping="Wrap" />
+
+        <InfoBar x:Name="ValidationErrorBar" IsClosable="False" IsOpen="False" Severity="Error" />
+
+        <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.25*" />
+                <ColumnDefinition Width="1*" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="InvoiceNumberBox" Grid.Column="0" Header="Official Receipt / Invoice # *" PlaceholderText="e.g. OR-2026-00412" />
+            <ComboBox x:Name="PaymentMethodCombo" Grid.Column="1" HorizontalAlignment="Stretch" Header="Payment Method *" />
+        </Grid>
+
+        <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="ITEMIZED SETTLEMENTS (₱)" />
+
+        <Grid ColumnSpacing="10" RowSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <NumberBox x:Name="RegFeeBox" Grid.Row="0" Grid.Column="0" Header="Registration Fee (₱)" Minimum="0" SpinButtonPlacementMode="Hidden" Value="0" ValueChanged="Settlement_ValueChanged" />
+            <NumberBox x:Name="TuitionFeeBox" Grid.Row="0" Grid.Column="1" Header="Tuition Fee (₱)" Minimum="0" SpinButtonPlacementMode="Hidden" Value="0" ValueChanged="Settlement_ValueChanged" />
+            <NumberBox x:Name="MiscFeeBox" Grid.Row="1" Grid.Column="0" Header="Miscellaneous Fee (₱)" Minimum="0" SpinButtonPlacementMode="Hidden" Value="0" ValueChanged="Settlement_ValueChanged" />
+            <NumberBox x:Name="OthersFeeBox" Grid.Row="1" Grid.Column="1" Header="Other Charges (₱)" Minimum="0" SpinButtonPlacementMode="Hidden" Value="0" ValueChanged="Settlement_ValueChanged" />
+        </Grid>
+
+        <TextBox x:Name="DescriptionBox" Header="Description / Notes" PlaceholderText="e.g. Midterm installment payment" />
+
+        <Border
+            Padding="12,10"
+            Background="{ThemeResource KoSuccessSoftBrush}"
+            BorderBrush="{ThemeResource KoSuccessBrush}"
+            BorderThickness="1"
+            CornerRadius="6">
+            <Grid>
+                <TextBlock VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Text="Total Payment Amount" />
+                <TextBlock x:Name="TotalAmountText" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" FontSize="15" FontWeight="Bold" Foreground="{ThemeResource KoSuccessBrush}" Text="₱0.00" />
+            </Grid>
+        </Border>
+    </StackPanel>
+</ContentDialog>

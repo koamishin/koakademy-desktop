@@ -401,7 +401,7 @@ public sealed partial class EnrollmentsPage : Page
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.95, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.85, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(102) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(134) });
 
             // Col 0: Left 3px Semantic Stage Strip + Avatar + Highlighted Student Name + Meta/Hold Chip
             var identityGrid = new Grid { ColumnSpacing = 9 };
@@ -567,8 +567,33 @@ public sealed partial class EnrollmentsPage : Page
                 actionBtn.Click += (_, _) => OpenEnrollmentPage(captured);
             }
 
-            Grid.SetColumn(actionBtn, 6);
-            row.Children.Add(actionBtn);
+            var actionGroup = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+
+            if (!item.IsTrashed && !item.IsCancelled)
+            {
+                var editBtn = new Button
+                {
+                    Width = 26,
+                    Height = 26,
+                    Padding = new Thickness(0),
+                    CornerRadius = new CornerRadius(4),
+                    Content = new FontIcon { Glyph = "\uE70F", FontSize = 11 },
+                };
+                ToolTipService.SetToolTip(editBtn, "Edit Enrollment");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(editBtn, $"Edit {item.StudentName}");
+                editBtn.Click += (_, _) => Frame?.Navigate(typeof(EnrollmentEditPage), new EnrollmentEditNavArgs(captured.Id, queueIds));
+                actionGroup.Children.Add(editBtn);
+            }
+
+            actionGroup.Children.Add(actionBtn);
+            Grid.SetColumn(actionGroup, 6);
+            row.Children.Add(actionGroup);
 
             wrapper.Child = row;
             EnrollmentsListView.Items.Add(wrapper);

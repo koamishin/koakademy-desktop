@@ -1,0 +1,397 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="KoAkademyDesktop.Views.Enrollments.EnrollmentEditPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:KoAkademyDesktop.Views.Enrollments.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid Background="{ThemeResource KoWorkspaceSurfaceBrush}" RowSpacing="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- ROW 0: COMPACT COMMAND HEADER -->
+        <Border Grid.Row="0" Padding="20,9,20,9" Style="{StaticResource KoCommandHeaderBarStyle}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                    <Button Height="28" Padding="8,0" Background="Transparent" BorderThickness="0" Click="BackToDossier_Click" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon FontSize="11" Glyph="&#xE72B;" />
+                            <TextBlock FontSize="12" Text="Back to Dossier" />
+                        </StackPanel>
+                    </Button>
+                    <FontIcon VerticalAlignment="Center" FontSize="9.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE76C;" />
+                    <TextBlock x:Name="HeaderTitleText" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" Text="Edit Enrollment" />
+                    <Border x:Name="HeaderStatusBadge" Style="{StaticResource KoPillBadgeStyle}" Background="{ThemeResource KoInfoSoftBrush}">
+                        <TextBlock x:Name="HeaderStatusText" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource KoInfoBrush}" Text="Pending" />
+                    </Border>
+                    <Border Padding="8,2,8,3" CornerRadius="4" Background="{ThemeResource KoSurfaceSubtleBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                        <TextBlock x:Name="HeaderTermText" FontSize="11.5" Style="{StaticResource KoMonoTextStyle}" Text="SY 2025 - 2026 · Sem 1" />
+                    </Border>
+                    <Border x:Name="LiveDiffBadge" Style="{StaticResource KoPillBadgeStyle}" Background="{ThemeResource KoWarningSoftBrush}" Visibility="Collapsed">
+                        <TextBlock x:Name="LiveDiffBadgeText" Style="{StaticResource KoMonoTextStyle}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource KoWarningBrush}" Text="" />
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Height="28" Padding="10,0" Click="JumpToLoadChange_Click" FontSize="12" ToolTipService.ToolTip="Open Formal Change of Load (COL) in Dossier">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon FontSize="11" Glyph="&#xE8AB;" />
+                            <TextBlock Text="Add/Drop (COL)" />
+                        </StackPanel>
+                    </Button>
+                    <Button Height="28" Padding="10,0" Click="JumpToTransfer_Click" FontSize="12" ToolTipService.ToolTip="Open Section Transfer or Program Shift">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon FontSize="11" Glyph="&#xE8AC;" />
+                            <TextBlock Text="Transfer" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ROW 1: CONTEXTUAL GUARD BANNERS & FEEDBACK -->
+        <StackPanel Grid.Row="1" Spacing="0">
+            <InfoBar x:Name="PageInfoBar" Margin="20,8,20,0" IsClosable="True" IsOpen="False" Severity="Warning" />
+            <InfoBar x:Name="TerminalLockedBar" Margin="20,8,20,0" IsClosable="False" IsOpen="False" Severity="Error" Title="Enrollment Locked" Message="Cancelled, rejected, or trashed enrollments cannot be edited directly. Restore or reopen it from the dossier first." />
+            <InfoBar x:Name="FinanceRevisionLockBar" Margin="20,8,20,0" IsClosable="False" IsOpen="False" Severity="Warning" Title="Finance Revision Locked" Message="Tuition amounts are frozen by an approved Finance revision. You can still edit subjects and sections; saving will flag this record for Finance Review." />
+            <InfoBar x:Name="PaymentsRecordedBar" Margin="20,8,20,0" IsClosable="False" IsOpen="False" Severity="Informational" Title="Payments Already Recorded" />
+
+            <!-- Conditional Add/Drop Window & Blocking Hold Overrides -->
+            <Border x:Name="GuardOverridesBanner" Margin="20,8,20,0" Padding="14,10" CornerRadius="6" Background="{ThemeResource KoWarningSoftBrush}" BorderBrush="{ThemeResource KoWarningBrush}" BorderThickness="1" Visibility="Collapsed">
+                <StackPanel Spacing="8">
+                    <TextBlock FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource KoWarningBrush}" Text="Add / Drop Policy Overrides Required for Subject Changes" />
+                    <CheckBox x:Name="OverrideWindowCheck" Content="Override closed Add/Drop window" Visibility="Collapsed" />
+                    <CheckBox x:Name="OverrideHoldsCheck" Checked="OverrideHoldsCheck_Changed" Content="Override blocking Add/Drop student holds (audited)" Unchecked="OverrideHoldsCheck_Changed" Visibility="Collapsed" />
+                    <TextBox x:Name="OverrideHoldsReasonBox" MaxWidth="520" HorizontalAlignment="Left" PlaceholderText="Required audit reason for hold override (min 5 chars)..." Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- ROW 2: SPLIT-PANE WORKBENCH (* Left Editor | 332px Right Sticky Assessment Diff Rail) -->
+        <Grid Grid.Row="2" ColumnSpacing="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="332" />
+            </Grid.ColumnDefinitions>
+
+            <ProgressRing x:Name="EditLoadingRing" Grid.ColumnSpan="2" Width="32" Height="32" HorizontalAlignment="Center" VerticalAlignment="Center" Canvas.ZIndex="20" IsActive="False" Visibility="Collapsed" />
+
+            <!-- LEFT COLUMN: UNIFIED ENROLLMENT WORKBENCH -->
+            <ScrollViewer Grid.Column="0" Padding="24,16,24,28" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="16">
+                    <!-- 1. Student Identity & Term Configuration -->
+                    <Border Style="{StaticResource KoCardBorderStyle}">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <PersonPicture x:Name="StudentAvatar" Grid.Column="0" Width="40" Height="40" DisplayName="Student" />
+                                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock x:Name="StudentNameText" FontSize="15" FontWeight="SemiBold" Text="Loading..." />
+                                        <Border x:Name="ScholarshipBadge" Style="{StaticResource KoPillBadgeStyle}" Background="{ThemeResource KoInfoSoftBrush}" Visibility="Collapsed">
+                                            <TextBlock x:Name="ScholarshipBadgeText" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource KoInfoBrush}" Text="" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock x:Name="StudentMetaText" Style="{StaticResource KoCaptionMutedStyle}" Text="" />
+                                </StackPanel>
+                                <TextBlock x:Name="StudentUnitsQuickText" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" FontSize="12.5" FontWeight="SemiBold" Text="0u" />
+                            </Grid>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.4*" />
+                                    <ColumnDefinition Width="0.9*" />
+                                    <ColumnDefinition Width="0.9*" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="CourseComboBox" Grid.Column="0" HorizontalAlignment="Stretch" Header="Program / Course" SelectionChanged="TermField_Changed" />
+                                <ComboBox x:Name="YearLevelComboBox" Grid.Column="1" HorizontalAlignment="Stretch" Header="Year / Grade Level" SelectionChanged="TermField_Changed">
+                                    <ComboBoxItem Content="1st Year" Tag="1" />
+                                    <ComboBoxItem Content="2nd Year" Tag="2" />
+                                    <ComboBoxItem Content="3rd Year" Tag="3" />
+                                    <ComboBoxItem Content="4th Year" Tag="4" />
+                                    <ComboBoxItem Content="5th Year" Tag="5" />
+                                    <ComboBoxItem Content="Grade 11" Tag="11" />
+                                    <ComboBoxItem Content="Grade 12" Tag="12" />
+                                </ComboBox>
+                                <ComboBox x:Name="SemesterComboBox" Grid.Column="2" HorizontalAlignment="Stretch" Header="Semester" SelectionChanged="TermField_Changed">
+                                    <ComboBoxItem Content="1st Semester" Tag="1" />
+                                    <ComboBoxItem Content="2nd Semester" Tag="2" />
+                                    <ComboBoxItem Content="Summer" Tag="3" />
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="RemarksBox" Grid.Column="0" Header="Registrar Remarks" PlaceholderText="Notes on this enrollment..." TextChanged="RemarksOrReason_Changed" />
+                                <ComboBox x:Name="IntakeCategoryComboBox" Grid.Column="1" MinWidth="180" Header="1st Yr Intake" SelectionChanged="TermField_Changed" Visibility="Collapsed">
+                                    <ComboBoxItem Content="Not specified" Tag="" />
+                                    <ComboBoxItem Content="New Freshman" Tag="new_freshman" />
+                                    <ComboBoxItem Content="Continuing First Year" Tag="continuing_first_year" />
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 2. Enrolled Subjects, Unit Modifiers & Class Sections -->
+                    <Border Style="{StaticResource KoCardBorderStyle}">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Enrolled Subjects, Units &amp; Class Sections" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Click any subject's Units pill to set Lab Only, Lecture Only, or Custom units, or click Section to swap classes." TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="AutoAssignEditSectionsBtn" Click="AutoAssignEditSectionsBtn_Click" FontSize="12" Content="Auto-Assign Sections" />
+                                    <Button x:Name="ToggleCatalogDrawerBtn" Click="ToggleCatalogDrawerBtn_Click" Style="{StaticResource AccentButtonStyle}" FontSize="12">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <FontIcon FontSize="11" Glyph="&#xE710;" />
+                                            <TextBlock x:Name="ToggleCatalogBtnText" Text="Add Subjects" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Quick Block Section Strip -->
+                            <StackPanel x:Name="EditQuickBlocksContainer" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+                                <TextBlock Style="{StaticResource KoEyebrowStyle}" VerticalAlignment="Center" Text="QUICK BLOCKS:" />
+                                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                    <StackPanel x:Name="EditQuickBlocksPanel" Orientation="Horizontal" Spacing="6" />
+                                </ScrollViewer>
+                            </StackPanel>
+
+                            <!-- Collapsible Subject Catalog Picker Drawer -->
+                            <Border x:Name="CatalogDrawerBorder" Padding="12" CornerRadius="6" Background="{ThemeResource KoSurfaceSubtleBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Visibility="Collapsed">
+                                <StackPanel Spacing="8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="EditCatalogSearchBox" Grid.Column="0" PlaceholderText="Search curriculum subjects to add (code or title)..." TextChanged="EditCatalogSearchBox_TextChanged" />
+                                        <SelectorBar x:Name="EditCatalogFilterBar" Grid.Column="1" SelectionChanged="EditCatalogFilterBar_SelectionChanged">
+                                            <SelectorBarItem IsSelected="True" Tag="all" Text="All" />
+                                            <SelectorBarItem Tag="recommended" Text="Recommended" />
+                                            <SelectorBarItem Tag="has_classes" Text="Has Classes" />
+                                            <SelectorBarItem Tag="retakes" Text="Retakes" />
+                                        </SelectorBar>
+                                    </Grid>
+                                    <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel x:Name="EditCatalogListPanel" Spacing="4" />
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Current Subjects Rows -->
+                            <StackPanel x:Name="EditSubjectsListPanel" Spacing="6" />
+
+                            <!-- Removed in This Draft Restore Bar -->
+                            <Border x:Name="RemovedSubjectsRestoreBar" Padding="10,8" CornerRadius="6" Background="{ThemeResource KoWarningSoftBrush}" BorderBrush="{ThemeResource KoWarningBrush}" BorderThickness="1" Visibility="Collapsed">
+                                <StackPanel Spacing="6">
+                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource KoWarningBrush}" Text="Removed in this edit draft (click Restore to keep):" />
+                                    <StackPanel x:Name="RemovedSubjectsChipsPanel" Orientation="Horizontal" Spacing="6" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 3. Secondary Tabbed Dock: Schedule, Additional Fees, Transactions, Audit History -->
+                    <Border Style="{StaticResource KoCardBorderStyle}" Padding="0">
+                        <StackPanel Spacing="0">
+                            <Border Padding="14,6,14,6" Background="{ThemeResource KoToolbarSurfaceBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,0,0,1" CornerRadius="8,8,0,0">
+                                <SelectorBar x:Name="SecondaryDockBar" SelectionChanged="SecondaryDockBar_SelectionChanged">
+                                    <SelectorBarItem IsSelected="True" Tag="schedule" Text="Schedule &amp; Clashes" />
+                                    <SelectorBarItem Tag="fees" Text="Additional Fees" />
+                                    <SelectorBarItem Tag="transactions" Text="Transactions" />
+                                    <SelectorBarItem Tag="history" Text="Audit History" />
+                                </SelectorBar>
+                            </Border>
+
+                            <!-- Dock Tab 1: Live Weekly Timetable -->
+                            <Grid x:Name="DockSchedulePanel" MinHeight="380" MaxHeight="520" Visibility="Visible">
+                                <controls:WeeklyTimetableControl x:Name="EditTimetable" ShowClickHint="True" />
+                            </Grid>
+
+                            <!-- Dock Tab 2: Additional Fees (Protected vs Editable) -->
+                            <StackPanel x:Name="DockFeesPanel" Padding="16" Spacing="10" Visibility="Collapsed">
+                                <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Receipted or separate-transaction fees are protected and cannot be deleted during enrollment edits." TextWrapping="Wrap" />
+                                <StackPanel x:Name="EditAdditionalFeesPanel" Spacing="6" />
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.6*" />
+                                        <ColumnDefinition Width="0.8*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="EditNewFeeNameBox" Grid.Column="0" PlaceholderText="Additional fee name (e.g. Lab Kit)" />
+                                    <NumberBox x:Name="EditNewFeeAmountBox" Grid.Column="1" Minimum="0" PlaceholderText="Amount ₱" SpinButtonPlacementMode="Hidden" Value="0" />
+                                    <CheckBox x:Name="EditNewFeeSeparateCheck" Grid.Column="2" VerticalAlignment="Center" Content="Separate Receipt" />
+                                    <Button x:Name="EditAddFeeButton" Grid.Column="3" Click="EditAddFeeButton_Click" Content="+ Add Fee" />
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Dock Tab 3: Live Transactions Manager -->
+                            <StackPanel x:Name="DockTransactionsPanel" Padding="16" Spacing="10" Visibility="Collapsed">
+                                <Grid>
+                                    <StackPanel Spacing="1">
+                                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Enrollment Payment Transactions" />
+                                        <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Record additional installment payments, edit OR# or amounts, or recalculate balance directly." />
+                                    </StackPanel>
+                                    <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="8">
+                                        <Button Click="RecalculateBalanceBtn_Click" Content="Recalculate Balance" FontSize="12" />
+                                        <Button x:Name="RecordTransactionBtn" Click="RecordTransactionBtn_Click" Style="{StaticResource AccentButtonStyle}" FontSize="12" Content="+ Record Payment" />
+                                    </StackPanel>
+                                </Grid>
+                                <StackPanel x:Name="EditTransactionsListPanel" Spacing="6" />
+                            </StackPanel>
+
+                            <!-- Dock Tab 4: Audit History -->
+                            <StackPanel x:Name="DockHistoryPanel" Padding="16" Spacing="8" Visibility="Collapsed">
+                                <StackPanel x:Name="EditHistoryListPanel" Spacing="6" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- RIGHT COLUMN: STICKY ASSESSMENT DIFF RAIL (348px) -->
+            <Border Grid.Column="1" Background="{ThemeResource KoHeaderSurfaceBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1,0,0,0">
+                <Grid RowSpacing="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <ScrollViewer Grid.Row="0" Padding="14,12,14,12" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="10">
+                            <Grid>
+                                <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="LIVE ASSESSMENT DIFF" />
+                                <ProgressRing x:Name="EditFeeCalcRing" Width="14" Height="14" HorizontalAlignment="Right" IsActive="False" Visibility="Collapsed" />
+                            </Grid>
+
+                            <!-- Unit Cap Gauge -->
+                            <StackPanel Spacing="4">
+                                <Grid>
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Study Load" />
+                                    <TextBlock x:Name="RailUnitsText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontSize="12" FontWeight="SemiBold" Text="0 / 24 units" />
+                                </Grid>
+                                <ProgressBar x:Name="RailUnitsBar" Height="6" CornerRadius="3" Maximum="24" Value="0" />
+                                <TextBlock x:Name="RailUnitsSubText" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                            <!-- Tuition Controls (Frozen if active_revision_id set) -->
+                            <StackPanel Spacing="9">
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="EditDiscountCombo" Grid.Column="0" HorizontalAlignment="Stretch" Header="Discount Preset" SelectionChanged="EditDiscountCombo_SelectionChanged" />
+                                    <Button x:Name="EditNewDiscountBtn" Grid.Column="1" VerticalAlignment="Bottom" Height="32" Padding="9,0" Click="EditNewDiscountBtn_Click" ToolTipService.ToolTip="Create new discount preset">
+                                        <FontIcon FontSize="12" Glyph="&#xE710;" />
+                                    </Button>
+                                </Grid>
+
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="0.8*" />
+                                        <ColumnDefinition Width="1.2*" />
+                                    </Grid.ColumnDefinitions>
+                                    <NumberBox x:Name="EditDiscountPctBox" Grid.Column="0" Header="Discount %" Maximum="100" Minimum="0" SpinButtonPlacementMode="Hidden" Value="0" ValueChanged="EditBillingField_Changed" />
+                                    <NumberBox x:Name="EditMiscFeeBox" Grid.Column="1" Header="Misc Fee (₱)" Minimum="0" SpinButtonPlacementMode="Hidden" Value="3500" ValueChanged="EditBillingField_Changed" />
+                                </Grid>
+
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <NumberBox x:Name="EditDownpaymentBox" Grid.Column="0" Header="Downpayment" Minimum="0" SpinButtonPlacementMode="Hidden" Value="0" ValueChanged="EditBillingField_Changed" />
+                                    <NumberBox x:Name="EditManualOverallBox" Grid.Column="1" Header="Manual Total" Minimum="0" PlaceholderText="Auto" SpinButtonPlacementMode="Hidden" ValueChanged="EditBillingField_Changed" />
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Itemized Breakdown -->
+                            <Grid x:Name="EditFeeBreakdownGrid" ColumnSpacing="8" RowSpacing="5" />
+
+                            <!-- Before -> After Financial Diff Box -->
+                            <Border Padding="12,10" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource KoBrandAccentBrush}" BorderThickness="1">
+                                <StackPanel Spacing="5">
+                                    <Grid>
+                                        <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Previous Assessment" />
+                                        <TextBlock x:Name="DiffPrevTotalText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontSize="12" Text="₱0.00" />
+                                    </Grid>
+                                    <Grid>
+                                        <TextBlock FontSize="12" FontWeight="SemiBold" Text="New Assessment" />
+                                        <TextBlock x:Name="DiffNewTotalText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontSize="15" FontWeight="Bold" Text="₱0.00" />
+                                    </Grid>
+                                    <Grid>
+                                        <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Net Change (Δ)" />
+                                        <TextBlock x:Name="DiffDeltaText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontSize="12" FontWeight="SemiBold" Text="₱0.00" />
+                                    </Grid>
+                                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" Margin="0,2" />
+                                    <Grid>
+                                        <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Total Paid" />
+                                        <TextBlock x:Name="DiffPaidText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontSize="12" Foreground="{ThemeResource KoSuccessBrush}" Text="₱0.00" />
+                                    </Grid>
+                                    <Grid>
+                                        <TextBlock x:Name="DiffProjectedLabel" FontSize="12" FontWeight="SemiBold" Text="Projected Balance" />
+                                        <TextBlock x:Name="DiffProjectedValue" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontSize="13" FontWeight="Bold" Text="₱0.00" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Audit Note & Save Options -->
+                            <StackPanel Spacing="6">
+                                <TextBox x:Name="ChangeReasonBox" Header="Audit Change Reason (Optional)" PlaceholderText="e.g. Switched to Lab-Only retake per Dean memo" TextChanged="RemarksOrReason_Changed" />
+                                <CheckBox x:Name="NotifyStudentCheck" Content="Notify student by email of changes" IsChecked="False" />
+                                <CheckBox x:Name="EditForceOverloadCheck" Content="Force class seat overload if full" IsChecked="False" />
+                                <CheckBox x:Name="EditOverrideConflictsCheck" Content="Override schedule time clashes" IsChecked="False" />
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Sticky Save Action Footer on Rail -->
+                    <Border Grid.Row="1" Padding="18,12" Background="{ThemeResource KoHeaderSurfaceBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,1,0,0">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Height="36" Padding="12,0" Click="BackToDossier_Click" Content="Cancel" />
+                            <Button x:Name="SaveChangesButton" Grid.Column="1" HorizontalAlignment="Stretch" Height="36" Click="SaveChangesButton_Click" Style="{StaticResource KoPrimaryButtonStyle}">
+                                <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center">
+                                    <FontIcon FontSize="12" Glyph="&#xE74E;" />
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Save Changes" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Page>

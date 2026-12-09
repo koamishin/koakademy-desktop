@@ -5,6 +5,7 @@ using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
 using KoAkademyDesktop.Views.Enrollments.Controls;
+using KoAkademyDesktop.Views.Students;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -80,12 +81,22 @@ public sealed partial class EnrollmentDetailPage : Page
     private async void EnrollmentDetailPage_Loaded(object sender, RoutedEventArgs e)
     {
         SelectTab(_activeTab);
+        if (EnrollmentPageFeedback.PendingResult is { } pending)
+        {
+            EnrollmentPageFeedback.PendingResult = null;
+            ShowFeedback(pending);
+        }
+
         var optRes = await _service.GetOptionsAsync();
         if (optRes.IsSuccess) _options = optRes.Data;
 
         PopulateStaticPickers();
         await LoadEnrollmentAsync();
     }
+
+#if DEBUG
+    public void SwitchToBillingTabForPreview() => SelectTab("billing");
+#endif
 
     private void PopulateStaticPickers()
     {
@@ -205,6 +216,10 @@ public sealed partial class EnrollmentDetailPage : Page
 
         // Actions & Documents menu visibility
         var canOperate = !d.IsCancelled && !d.IsTrashed;
+        EditEnrollmentButton.IsEnabled = canOperate && d.CanEditEnrollment;
+        EditEnrollmentButton.Visibility = d.IsTrashed ? Visibility.Collapsed : Visibility.Visible;
+        MenuReenrollNextTermItem.Visibility = !d.IsTrashed ? Visibility.Visible : Visibility.Collapsed;
+        MenuQuickEnrollItem.Visibility = canOperate && !d.IsCompleted ? Visibility.Visible : Visibility.Collapsed;
         MenuResendAssessmentItem.Visibility = canOperate ? Visibility.Visible : Visibility.Collapsed;
         DocPreviewCorItem.IsEnabled = d.Documents?.CanDownloadCor ?? (d.IsCompleted && canOperate);
         DocPreviewRegFormItem.IsEnabled = d.Documents?.CanDownloadRegistrationForm ?? !d.IsTrashed;
@@ -304,12 +319,16 @@ public sealed partial class EnrollmentDetailPage : Page
 
         var monoFont = new FontFamily("Cascadia Mono, Consolas");
         var transparentBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+        var courseOpt = _options?.Courses?.FirstOrDefault(c => string.Equals(c.Id, d.CourseId, StringComparison.OrdinalIgnoreCase));
+        var fallbackLecRate = courseOpt?.LecPerUnit ?? 0;
+        var fallbackLabRate = courseOpt?.LabPerUnit ?? 0;
 
         for (var i = 0; i < subjects.Count; i++)
         {
             var sub = subjects[i];
             var hasConflict = conflictKeys.Contains(sub.Id);
             var (_, _, palAccent, _) = WeeklyTimetableControl.GetSubjectPalette(this, i);
+            var draftView = EnrollmentSubjectDraft.FromDetailSubject(sub, fallbackLecRate, fallbackLabRate);
 
             // Clean hairline-divided flat row (matching Create Studio!)
             var border = new Border
@@ -323,7 +342,7 @@ public sealed partial class EnrollmentDetailPage : Page
 
             var outer = new StackPanel { Spacing = 4 };
 
-            var top = new Grid { ColumnSpacing = 8 };
+            var top = new Grid { ColumnSpacing = 6 };
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -341,22 +360,54 @@ public sealed partial class EnrollmentDetailPage : Page
             titleStack.Children.Add(new TextBlock { Text = sub.SubjectCode, FontSize = 12.5, FontFamily = monoFont, FontWeight = FontWeights.SemiBold });
             titleStack.Children.Add(new TextBlock { Text = sub.SubjectTitle, FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
 
-            var seatTag = new Border
-            {
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(6, 1, 6, 2),
-                VerticalAlignment = VerticalAlignment.Center,
-                Background = BrushOf(hasConflict ? "KoDangerSoftBrush" : (sub.HasClassSeat ? "KoSuccessSoftBrush" : "KoWarningSoftBrush")),
-                Child = new TextBlock
-                {
-                    Text = hasConflict ? "Clash" : (sub.HasClassSeat ? sub.Section : "Unassigned"),
-                    FontSize = 10.5,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = BrushOf(hasConflict ? "KoDangerBrush" : (sub.HasClassSeat ? "KoSuccessBrush" : "KoWarningBrush")),
-                },
-            };
+            var seatLabel = hasConflict ? "Clash" : (sub.HasClassSeat ? sub.Section : "Unassigned");
+            var seatBgKey = hasConflict ? "KoDangerSoftBrush" : (sub.HasClassSeat ? "KoSuccessSoftBrush" : "KoWarningSoftBrush");
+            var seatFgKey = hasConflict ? "KoDangerBrush" : (sub.HasClassSeat ? "KoSuccessBrush" : "KoWarningBrush");
 
-            var unitsTxt = new TextBlock
+            FrameworkElement seatElement;
+            if (canOperate)
+            {
+                var capturedSub = sub;
+                var secBtn = new Button
+                {
+                    Height = 22,
+                    Padding = new Thickness(7, 0, 7, 0),
+                    CornerRadius = new CornerRadius(4),
+                    BorderThickness = new Thickness(0),
+                    Background = BrushOf(seatBgKey),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Content = new TextBlock
+                    {
+                        Text = $"{seatLabel} ▾",
+                        FontSize = 10.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = BrushOf(seatFgKey),
+                    },
+                };
+                ToolTipService.SetToolTip(secBtn, "Click to swap class section");
+                secBtn.Click += async (_, _) => await OpenSectionSwapFlyoutAsync(secBtn, d, capturedSub);
+                seatElement = secBtn;
+            }
+            else
+            {
+                seatElement = new Border
+                {
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(6, 1, 6, 2),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Background = BrushOf(seatBgKey),
+                    Child = new TextBlock
+                    {
+                        Text = seatLabel,
+                        FontSize = 10.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = BrushOf(seatFgKey),
+                    },
+                };
+            }
+
+            var rightControls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            rightControls.Children.Add(new TextBlock
             {
                 Text = $"{sub.Units:0.#}u",
                 FontFamily = monoFont,
@@ -364,16 +415,35 @@ public sealed partial class EnrollmentDetailPage : Page
                 FontWeight = FontWeights.SemiBold,
                 Foreground = BrushOf("TextFillColorSecondaryBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
-            };
+            });
+
+            if (canOperate)
+            {
+                var capturedSub = sub;
+                var capturedDraft = draftView;
+                var editUnitsBtn = new Button
+                {
+                    Width = 24,
+                    Height = 24,
+                    Padding = new Thickness(0),
+                    Background = transparentBrush,
+                    BorderThickness = new Thickness(0),
+                    Content = new FontIcon { Glyph = "\uE70F", FontSize = 10.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+                };
+                ToolTipService.SetToolTip(editUnitsBtn, "Edit Units (Lab-Only / Lec-Only / Custom), Modular & Exclusion");
+                AutomationProperties.SetName(editUnitsBtn, $"Edit units for {sub.SubjectCode}");
+                editUnitsBtn.Click += async (_, _) => await OpenQuickUnitEditorAsync(d, capturedSub, capturedDraft);
+                rightControls.Children.Add(editUnitsBtn);
+            }
 
             Grid.SetColumn(dot, 0);
             Grid.SetColumn(titleStack, 1);
-            Grid.SetColumn(seatTag, 2);
-            Grid.SetColumn(unitsTxt, 3);
+            Grid.SetColumn(seatElement, 2);
+            Grid.SetColumn(rightControls, 3);
             top.Children.Add(dot);
             top.Children.Add(titleStack);
-            top.Children.Add(seatTag);
-            top.Children.Add(unitsTxt);
+            top.Children.Add(seatElement);
+            top.Children.Add(rightControls);
             outer.Children.Add(top);
 
             var schedText = !string.IsNullOrWhiteSpace(sub.Schedule) && !string.Equals(sub.Schedule, "TBA", StringComparison.OrdinalIgnoreCase)
@@ -383,10 +453,62 @@ public sealed partial class EnrollmentDetailPage : Page
             {
                 Text = schedText,
                 FontSize = 11,
-                Margin = new Thickness(16, 0, 0, 0),
+                Margin = new Thickness(14, 0, 0, 0),
                 Foreground = BrushOf("TextFillColorSecondaryBrush"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
+
+            // Badges & Subject Fee Strip (Unit Mode, Modular, Excluded, Graded, Fee)
+            var badgesRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Margin = new Thickness(14, 2, 0, 0),
+            };
+
+            if (draftView.HasCustomUnits || draftView.DefaultLaboratoryUnits > 0)
+            {
+                var isSpecialMode = draftView.HasCustomUnits;
+                badgesRow.Children.Add(CreateInlineBadge(
+                    draftView.UnitModeBadgeText,
+                    isSpecialMode ? "KoBrandAccentSoftBrush" : "KoSurfaceSubtleBrush",
+                    isSpecialMode ? "KoBrandAccentBrush" : "TextFillColorSecondaryBrush"));
+            }
+            if (sub.IsModular)
+            {
+                badgesRow.Children.Add(CreateInlineBadge("Modular", "KoInfoSoftBrush", "KoInfoBrush"));
+            }
+            if (sub.ExcludeFromTuition)
+            {
+                badgesRow.Children.Add(CreateInlineBadge("Excluded", "KoWarningSoftBrush", "KoWarningBrush"));
+            }
+            if (sub.HasGrades)
+            {
+                var gBadge = CreateInlineBadge("Graded", "KoSuccessSoftBrush", "KoSuccessBrush");
+                if (!string.IsNullOrWhiteSpace(sub.GradeSummary))
+                {
+                    ToolTipService.SetToolTip(gBadge, sub.GradeSummary);
+                }
+                badgesRow.Children.Add(gBadge);
+            }
+
+            var subTotalFee = sub.ExcludeFromTuition ? 0 : (sub.LectureFee + sub.LaboratoryFee + sub.ModularFee);
+            if (subTotalFee > 0 || sub.ExcludeFromTuition)
+            {
+                badgesRow.Children.Add(new TextBlock
+                {
+                    Text = sub.ExcludeFromTuition ? "₱0.00" : $"₱{subTotalFee:N0}",
+                    FontFamily = monoFont,
+                    FontSize = 10.5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = BrushOf("TextFillColorTertiaryBrush"),
+                });
+            }
+
+            if (badgesRow.Children.Count > 0)
+            {
+                outer.Children.Add(badgesRow);
+            }
 
             var capturedKey = sub.Id;
             var capturedHasConflict = hasConflict;
@@ -430,6 +552,243 @@ public sealed partial class EnrollmentDetailPage : Page
     private void OpenWaitlists_Click(object sender, RoutedEventArgs e) =>
         App.MainWindowInstance?.NavigateToTag("enrollments.waitlists");
 
+    private void EditEnrollmentButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_detail is null) return;
+        Frame?.Navigate(typeof(EnrollmentEditPage), new EnrollmentEditNavArgs(_detail.Id, _queueIds, _detail));
+    }
+
+    private void OpenStudentProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (_detail is null || string.IsNullOrWhiteSpace(_detail.StudentRecordId)) return;
+        Frame?.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs(_detail.StudentRecordId, [_detail.StudentRecordId]));
+    }
+
+    private void MenuReenrollNextTerm_Click(object sender, RoutedEventArgs e)
+    {
+        if (_detail is null) return;
+        Frame?.Navigate(typeof(EnrollmentCreatePage), new EnrollmentCreateNavArgs(FromEnrollmentId: _detail.Id, Options: _options));
+    }
+
+    private async void MenuQuickEnroll_Click(object sender, RoutedEventArgs e)
+    {
+        if (_detail is null) return;
+        var reason = await PromptReasonAsync(
+            $"Quick Enroll (No Receipt) · {_detail.StudentName}",
+            "Audit Reason *",
+            "e.g. Institutional scholar / approved deferred payment",
+            "Confirm Quick Enroll");
+        if (reason is null) return;
+
+        var res = await _service.QuickEnrollAsync(_detail.Id, reason);
+        ShowFeedback(res.IsSuccess
+            ? ApiResult<string>.Success("Student enrolled without receipt.")
+            : ApiResult<string>.Failure(res.ErrorMessage ?? "Quick enroll failed."));
+        if (res.IsSuccess) await LoadEnrollmentAsync();
+    }
+
+    private async void RetryAutoEnrollButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_detail is null) return;
+        RetryAutoEnrollButton.IsEnabled = false;
+        var res = await _service.RetryClassEnrollmentAsync(_detail.Id, forceOverload: false);
+        RetryAutoEnrollButton.IsEnabled = true;
+        ShowFeedback(res.IsSuccess
+            ? ApiResult<string>.Success("Class seat auto-assignment retried.")
+            : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not assign remaining class seats."));
+        if (res.IsSuccess) await LoadEnrollmentAsync();
+    }
+
+    private async Task OpenSectionSwapFlyoutAsync(Button anchor, EnrollmentDetailDto detail, EnrollmentSubjectItemDto subject)
+    {
+        var flyout = new MenuFlyout();
+        var loadingItem = new MenuFlyoutItem { Text = "Loading sections...", IsEnabled = false };
+        flyout.Items.Add(loadingItem);
+        flyout.ShowAt(anchor);
+
+        var secRes = await _service.GetIntakeSubjectSectionsAsync(subject.SubjectId, detail.CourseId);
+        flyout.Items.Clear();
+
+        if (!secRes.IsSuccess || secRes.Data is null || secRes.Data.Count == 0)
+        {
+            flyout.Items.Add(new MenuFlyoutItem { Text = "No open sections available", IsEnabled = false });
+            return;
+        }
+
+        var otherInputs = (detail.Subjects ?? [])
+            .Where(s => !string.Equals(s.Id, subject.Id, StringComparison.OrdinalIgnoreCase))
+            .Select((s, idx) => new TimetableSubjectInput(s.Id, s.SubjectCode, s.SubjectTitle, s.Section, s.Instructor, s.Schedules ?? [], idx, s.HasClassSeat))
+            .ToList();
+
+        foreach (var sec in secRes.Data)
+        {
+            var clashes = ScheduleConflictEngine.FindCandidateSectionConflicts(subject.Id, sec, otherInputs);
+            var isCurrent = string.Equals(sec.Id, subject.ClassId, StringComparison.OrdinalIgnoreCase);
+            var clashSuffix = clashes.Count > 0 ? $" · ⚠ Clash" : string.Empty;
+            var fullSuffix = sec.IsFull ? " · FULL" : string.Empty;
+            var item = new MenuFlyoutItem
+            {
+                Text = $"{(isCurrent ? "✓ " : "")}{sec.Section} ({sec.EnrolledCount}/{sec.MaxSlots}) · {sec.Schedule}{fullSuffix}{clashSuffix}",
+            };
+            var capturedSec = sec;
+            item.Click += async (_, _) =>
+            {
+                if (!int.TryParse(capturedSec.Id, out var classId)) return;
+                var res = await _service.SwapSubjectSectionAsync(detail.Id, subject.Id, new SwapSubjectSectionRequest(
+                    ClassId: classId,
+                    ForceOverload: capturedSec.IsFull,
+                    OverrideScheduleConflicts: clashes.Count > 0));
+                ShowFeedback(res.IsSuccess
+                    ? ApiResult<string>.Success($"Swapped {subject.SubjectCode} to section {capturedSec.Section}.")
+                    : ApiResult<string>.Failure(res.ErrorMessage ?? "Section swap failed."));
+                if (res.IsSuccess) await LoadEnrollmentAsync();
+            };
+            flyout.Items.Add(item);
+        }
+
+        if (subject.HasClassSeat)
+        {
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            var unassign = new MenuFlyoutItem { Text = "Unassign Section (Leave Open)" };
+            unassign.Click += async (_, _) =>
+            {
+                var res = await _service.SwapSubjectSectionAsync(detail.Id, subject.Id, new SwapSubjectSectionRequest(ClassId: null));
+                ShowFeedback(res.IsSuccess
+                    ? ApiResult<string>.Success($"Unassigned class section for {subject.SubjectCode}.")
+                    : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not unassign section."));
+                if (res.IsSuccess) await LoadEnrollmentAsync();
+            };
+            flyout.Items.Add(unassign);
+        }
+    }
+
+    private async Task OpenQuickUnitEditorAsync(EnrollmentDetailDto detail, EnrollmentSubjectItemDto subject, EnrollmentSubjectDraft draft)
+    {
+        var dlg = new SubjectUnitEditorDialog(draft, _options?.BillingDefaults, detail.CanManageTuitionFees)
+        {
+            XamlRoot = XamlRoot,
+        };
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+
+        var res = await _service.UpdateSubjectLoadAsync(detail.Id, subject.Id, new UpdateSubjectLoadRequest(
+            EnrolledLectureUnits: dlg.ResultLectureUnits,
+            EnrolledLaboratoryUnits: dlg.ResultLaboratoryUnits,
+            IsModular: dlg.ResultIsModular,
+            ExcludeFromTuition: dlg.ResultExcludeFromTuition,
+            LectureFee: dlg.ResultLectureFeeOverride,
+            LaboratoryFee: dlg.ResultLaboratoryFeeOverride));
+        ShowFeedback(res.IsSuccess
+            ? ApiResult<string>.Success($"Updated {subject.SubjectCode} load & billing assessment.")
+            : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not update subject load."));
+        if (res.IsSuccess) await LoadEnrollmentAsync();
+    }
+
+    private async void RecalculateBalanceButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_detail is null) return;
+        RecalculateBalanceButton.IsEnabled = false;
+        var res = await _service.RecalculateBalanceAsync(_detail.Id, recomputeAssessment: false);
+        RecalculateBalanceButton.IsEnabled = true;
+        ShowFeedback(res.IsSuccess
+            ? ApiResult<string>.Success("Tuition balance re-synced from ledger transactions.")
+            : ApiResult<string>.Failure(res.ErrorMessage ?? "Balance recalculation failed."));
+        if (res.IsSuccess) await LoadEnrollmentAsync();
+    }
+
+    private async void RecordPaymentButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_detail is null) return;
+        await OpenTransactionEditorAsync(_detail, existing: null);
+    }
+
+    private async Task OpenTransactionEditorAsync(EnrollmentDetailDto detail, EnrollmentTransactionDto? existing)
+    {
+        var dlg = new TransactionEditorDialog(
+            _options?.PaymentMethods ?? [],
+            existing: existing,
+            suggestedAmount: existing is null ? Math.Max(0, detail.Balance) : existing.Amount)
+        {
+            XamlRoot = XamlRoot,
+        };
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+
+        ApiResult<EnrollmentDetailDto> res;
+        if (existing is null)
+        {
+            res = await _service.StoreTransactionAsync(detail.Id, new StoreEnrollmentTransactionRequest(
+                InvoiceNumber: dlg.ResultInvoiceNumber,
+                PaymentMethod: dlg.ResultPaymentMethod,
+                Description: string.IsNullOrWhiteSpace(dlg.ResultDescription) ? null : dlg.ResultDescription,
+                Settlements: dlg.ResultSettlements,
+                Amount: dlg.ResultTotalAmount));
+        }
+        else
+        {
+            res = await _service.UpdateTransactionAsync(detail.Id, existing.Id, new UpdateEnrollmentTransactionRequest(
+                InvoiceNumber: dlg.ResultInvoiceNumber,
+                PaymentMethod: dlg.ResultPaymentMethod,
+                Description: string.IsNullOrWhiteSpace(dlg.ResultDescription) ? null : dlg.ResultDescription,
+                Settlements: dlg.ResultSettlements,
+                Amount: dlg.ResultTotalAmount));
+        }
+
+        ShowFeedback(res.IsSuccess
+            ? ApiResult<string>.Success(existing is null ? "Payment transaction recorded." : $"Transaction {dlg.ResultInvoiceNumber} updated.")
+            : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not save transaction."));
+        if (res.IsSuccess) await LoadEnrollmentAsync();
+    }
+
+    private Border CreateInlineBadge(string text, string bgKey, string fgKey) => new()
+    {
+        Padding = new Thickness(6, 1, 6, 2),
+        CornerRadius = new CornerRadius(4),
+        VerticalAlignment = VerticalAlignment.Center,
+        Background = BrushOf(bgKey),
+        Child = new TextBlock
+        {
+            Text = text,
+            FontSize = 10,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = BrushOf(fgKey),
+        },
+    };
+
+    private void AddBreakdownLine(string label, string value, string? valueBrushKey = null, bool bold = false, string? tagText = null)
+    {
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var leftPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        leftPanel.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = bold ? 12.5 : 12,
+            FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = BrushOf(bold ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"),
+        });
+        if (!string.IsNullOrWhiteSpace(tagText))
+        {
+            leftPanel.Children.Add(CreateInlineBadge(tagText, "KoInfoSoftBrush", "KoInfoBrush"));
+        }
+
+        var valTxt = new TextBlock
+        {
+            Text = value,
+            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            FontSize = bold ? 12.5 : 12,
+            FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = BrushOf(valueBrushKey ?? "TextFillColorPrimaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        Grid.SetColumn(leftPanel, 0);
+        Grid.SetColumn(valTxt, 1);
+        row.Children.Add(leftPanel);
+        row.Children.Add(valTxt);
+        AssessmentBreakdownPanel.Children.Add(row);
+    }
+
     private async void ToggleLoadChangeButton_Click(object sender, RoutedEventArgs e)
     {
         _loadChangeExpanded = !_loadChangeExpanded;
@@ -443,13 +802,97 @@ public sealed partial class EnrollmentDetailPage : Page
 
     private void RenderBillingTab(EnrollmentDetailDto d, bool canOperate)
     {
-        BillingBalanceTag.Text = d.OverallTuition > 0 ? (d.Balance > 0 ? $"₱{d.Balance:N2} due" : "Fully Settled") : "No Assessment";
-        BillingBalanceTag.Foreground = BrushOf(d.OverallTuition > 0 && d.Balance <= 0 ? "KoSuccessBrush" : "TextFillColorPrimaryBrush");
+        var hasFinanceLock = !string.IsNullOrWhiteSpace(d.ActiveRevisionId) || d.NeedsFinanceReview;
+        FinanceRevisionInfoBar.IsOpen = hasFinanceLock;
+        if (hasFinanceLock)
+        {
+            FinanceRevisionInfoBar.Title = !string.IsNullOrWhiteSpace(d.ActiveRevisionId)
+                ? $"Finance Revision Lock Active (#{d.ActiveRevisionId})"
+                : "Needs Finance Review";
+            FinanceRevisionInfoBar.Message = !string.IsNullOrWhiteSpace(d.ActiveRevisionId)
+                ? "Academic edits are permitted, but assessed tuition totals remain frozen until Finance reviews and approves a tuition revision."
+                : "Recent academic load or billing updates require Finance review before finalizing adjustments.";
+        }
+
+        RecalculateBalanceButton.IsEnabled = canOperate;
+        RecordPaymentButton.IsEnabled = canOperate;
+
+        if (d.OverpaymentCredit > 0.009)
+        {
+            BillingBalanceTag.Text = $"Overpayment Credit: ₱{d.OverpaymentCredit:N2}";
+            BillingBalanceTag.Foreground = BrushOf("KoInfoBrush");
+        }
+        else
+        {
+            BillingBalanceTag.Text = d.OverallTuition > 0 ? (d.Balance > 0 ? $"₱{d.Balance:N2} due" : "Fully Settled") : "No Assessment";
+            BillingBalanceTag.Foreground = BrushOf(d.OverallTuition > 0 && d.Balance <= 0 ? "KoSuccessBrush" : "TextFillColorPrimaryBrush");
+        }
+
         BillingProgressBar.Value = d.PaymentPercent;
         BillingTotalText.Text = $"₱{d.OverallTuition:N2}";
-        BillingDiscountText.Text = $"₱{d.Discount:N2}";
+        BillingDiscountText.Text = d.Discount > 0
+            ? $"{d.Discount:0.#}% (-₱{d.DiscountAmount:N2})"
+            : "0%";
+        if (!string.IsNullOrWhiteSpace(d.DiscountName))
+        {
+            BillingDiscountSubText.Text = d.DiscountName;
+            BillingDiscountSubText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            BillingDiscountSubText.Visibility = Visibility.Collapsed;
+        }
         BillingPaidText.Text = $"₱{d.TotalPaid:N2}";
         BillingDownpaymentText.Text = $"₱{d.Downpayment:N2}";
+
+        // Itemized Assessment Breakdown
+        AssessmentBreakdownPanel.Children.Clear();
+        AddBreakdownLine("Gross Lecture Fee", $"₱{d.GrossLectureFee:N2}");
+        if (d.Discount > 0 || d.DiscountAmount > 0)
+        {
+            var label = string.IsNullOrWhiteSpace(d.DiscountName)
+                ? $"Discount ({d.Discount:0.#}%)"
+                : $"Discount ({d.DiscountName} · {d.Discount:0.#}%)";
+            AddBreakdownLine(label, $"-₱{d.DiscountAmount:N2}", "KoSuccessBrush");
+        }
+        AddBreakdownLine("Laboratory Fee", $"₱{d.TotalLaboratory:N2}");
+        if (d.TotalModularFee > 0)
+        {
+            AddBreakdownLine("Modular Surcharge (non-discounted)", $"₱{d.TotalModularFee:N2}", "KoInfoBrush");
+        }
+        AddBreakdownLine("Miscellaneous Fee", $"₱{d.MiscellaneousFee:N2}");
+
+        var addFees = d.AdditionalFees ?? [];
+        foreach (var af in addFees)
+        {
+            var tagText = af.IsSeparateTransaction
+                ? (string.IsNullOrWhiteSpace(af.TransactionNumber) ? "Separate Receipt" : $"Separate · OR #{af.TransactionNumber}")
+                : (string.IsNullOrWhiteSpace(af.TransactionNumber) ? null : $"OR #{af.TransactionNumber}");
+            AddBreakdownLine(af.FeeName, $"₱{af.Amount:N2}", tagText: tagText);
+        }
+
+        if (Math.Abs(d.AssessmentAdjustment) > 0.009)
+        {
+            var sign = d.AssessmentAdjustment >= 0 ? "+" : "-";
+            AddBreakdownLine("Assessment Adjustment", $"{sign}₱{Math.Abs(d.AssessmentAdjustment):N2}", "KoWarningBrush");
+        }
+
+        AssessmentBreakdownPanel.Children.Add(new Border
+        {
+            Height = 1,
+            Margin = new Thickness(0, 3, 0, 3),
+            Background = BrushOf("KoHairlineBorderBrush"),
+        });
+        AddBreakdownLine("Overall Assessed Tuition", $"₱{d.OverallTuition:N2}", bold: true);
+        AddBreakdownLine("Total Paid", $"-₱{d.TotalPaid:N2}", "KoSuccessBrush");
+        if (d.OverpaymentCredit > 0.009)
+        {
+            AddBreakdownLine("Overpayment Credit", $"₱{d.OverpaymentCredit:N2}", "KoInfoBrush", bold: true);
+        }
+        else
+        {
+            AddBreakdownLine("Remaining Balance", $"₱{d.Balance:N2}", d.Balance <= 0 ? "KoSuccessBrush" : "TextFillColorPrimaryBrush", bold: true);
+        }
 
         // Installment schedule strip
         InstallmentsGrid.Children.Clear();
@@ -497,7 +940,7 @@ public sealed partial class EnrollmentDetailPage : Page
                 };
                 var g = new Grid { ColumnSpacing = 10 };
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.85, GridUnitType.Star) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -509,9 +952,16 @@ public sealed partial class EnrollmentDetailPage : Page
                 var amt = new TextBlock { Text = $"₱{tx.Amount:N2}", FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = BrushOf("KoSuccessBrush") };
 
                 var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+                var capturedTx = tx;
+                if (canOperate && tx.CanEdit)
+                {
+                    var editBtn = new Button { Content = "Edit", FontSize = 11.5, Padding = new Thickness(8, 3, 8, 3) };
+                    AutomationProperties.SetName(editBtn, $"Edit Transaction {tx.InvoiceNumber}");
+                    editBtn.Click += async (_, _) => await OpenTransactionEditorAsync(d, capturedTx);
+                    actions.Children.Add(editBtn);
+                }
                 if (tx.HasReceipt)
                 {
-                    var capturedTx = tx;
                     var previewBtn = new Button { Content = "Receipt", FontSize = 11.5, Padding = new Thickness(8, 3, 8, 3) };
                     AutomationProperties.SetName(previewBtn, $"Preview Receipt {tx.InvoiceNumber}");
                     previewBtn.Click += async (_, _) => await PreviewDocumentAsync(
@@ -543,8 +993,8 @@ public sealed partial class EnrollmentDetailPage : Page
             }
         }
 
-        // Inline Cashier Verification setup
-        CashierVerificationCard.Visibility = canOperate ? Visibility.Visible : Visibility.Collapsed;
+        // Inline Cashier Verification setup (initial verification when not yet enrolled/completed)
+        CashierVerificationCard.Visibility = !d.IsCompleted && canOperate ? Visibility.Visible : Visibility.Collapsed;
         CashierNoReceiptToggle.Visibility = d.AllowsNoReceiptTransition ? Visibility.Visible : Visibility.Collapsed;
         CashierNoReceiptToggle.IsOn = false;
         CashierReceiptFieldsPanel.Visibility = Visibility.Visible;

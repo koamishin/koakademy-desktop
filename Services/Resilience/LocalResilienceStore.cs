@@ -7,7 +7,20 @@ using KoAkademyDesktop.Services.Security;
 
 namespace KoAkademyDesktop.Services.Resilience;
 
-public sealed record DraftSubjectEntry(int SubjectId, int? ClassId);
+public sealed record DraftSubjectEntry(
+    int SubjectId,
+    int? ClassId,
+    bool IsModular = false,
+    bool ExcludeFromTuition = false,
+    int? EnrolledLectureUnits = null,
+    int? EnrolledLaboratoryUnits = null,
+    double? LectureFeeOverride = null,
+    double? LaboratoryFeeOverride = null);
+
+public sealed record DraftAdditionalFeeEntry(
+    string FeeName,
+    double Amount,
+    bool IsSeparateTransaction = false);
 
 public sealed record EnrollmentDraftRecord(
     DateTimeOffset SavedAtUtc,
@@ -27,7 +40,13 @@ public sealed record EnrollmentDraftRecord(
     bool OverrideHolds,
     string? OverrideHoldsReason,
     bool ForceOverload,
-    bool OverrideConflicts);
+    bool OverrideConflicts,
+    int Semester = 1,
+    string? IntakeCategory = null,
+    double CustomDiscountPercent = 0,
+    List<DraftAdditionalFeeEntry>? AdditionalFees = null,
+    double? ManualOverallTuition = null,
+    int CurrentStep = 1);
 
 public sealed record CacheSummaryInfo(
     int EntryCount,
@@ -39,6 +58,7 @@ public sealed record CacheSummaryInfo(
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(DraftSubjectEntry))]
+[JsonSerializable(typeof(DraftAdditionalFeeEntry))]
 [JsonSerializable(typeof(EnrollmentDraftRecord))]
 public sealed partial class ResilienceJsonContext : JsonSerializerContext;
 

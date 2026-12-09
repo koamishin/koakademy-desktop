@@ -346,13 +346,42 @@ public sealed partial class MainWindow : Window
             _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
             await Task.Delay(300);
 
+            if (ActiveFrame?.Content is EnrollmentDetailPage enrDetailPage)
+            {
+                enrDetailPage.SwitchToBillingTabForPreview();
+                await Task.Delay(350);
+                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05b2_enrollment_detail_billing_dark.png"));
+            }
+
             NavigateToTag("enrollments.create");
             await Task.Delay(750);
             await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05d_enrollment_create_dark.png"));
 
+            if (ActiveFrame?.Content is EnrollmentCreatePage createPage)
+            {
+                await createPage.NavigateToStepForPreviewAsync(2);
+                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05d2_enrollment_create_step2_dark.png"));
+
+                await createPage.NavigateToStepForPreviewAsync(3);
+                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05d3_enrollment_create_step3_dark.png"));
+
+                await createPage.NavigateToStepForPreviewAsync(4);
+                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05d4_enrollment_create_step4_dark.png"));
+            }
+
             _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
             await Task.Delay(350);
             await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05j_enrollment_create_light.png"));
+            _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+            await Task.Delay(300);
+
+            ActiveFrame?.Navigate(typeof(EnrollmentEditPage), new EnrollmentEditNavArgs("1", ["1", "2", "3", "4", "5", "6"]));
+            await Task.Delay(750);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05k_enrollment_edit_dark.png"));
+
+            _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+            await Task.Delay(350);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05k2_enrollment_edit_light.png"));
             _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
             await Task.Delay(300);
 
@@ -996,6 +1025,7 @@ public sealed partial class MainWindow : Window
         var t when t == typeof(AdminOverviewPage) => ("overview", "Dashboard", "\uE80F"),
         var t when t == typeof(EnrollmentsPage) => ("enrollments", "Enrollments", "\uE7BE"),
         var t when t == typeof(EnrollmentDetailPage) => ("enrollments", "Enrollment Detail", "\uE7BE"),
+        var t when t == typeof(EnrollmentEditPage) => ("enrollments", "Edit Enrollment", "\uE70F"),
         var t when t == typeof(EnrollmentCreatePage) => ("enrollments.create", "New Enrollment", "\uE710"),
         var t when t == typeof(EnrollmentBatchPage) => ("enrollments.batch", "Bulk Enrollment", "\uE8FD"),
         var t when t == typeof(EnrollmentWaitlistsPage) => ("enrollments.waitlists", "Waitlists", "\uE916"),
@@ -2531,7 +2561,7 @@ public sealed partial class MainWindow : Window
     {
         var list = new List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)>
         {
-            ("Action", "\uE710", "New Term Enrollment", "Open 3-step student enrollment workbench", "Ctrl+Shift+N", () => NavigateToTag("enrollments.create")),
+            ("Action", "\uE710", "New Term Enrollment", "Open 4-step guided student enrollment wizard", "Ctrl+Shift+N", () => NavigateToTag("enrollments.create")),
             ("Action", "\uE8C7", "Open Cashier POS", "Collect walk-up payments & print thermal OR", "Ctrl+Shift+P", () => NavigateToCashierPos()),
             ("Action", "\uED14", "Walk-Up ID / QR Lookup", "Verify student clearance or simulate barcode scan", "Ctrl+Shift+S", () => _ = OpenWalkUpScanDialogAsync(null)),
             ("Action", "\uE8E5", "Document OCR & Receipt Scanner", "Drop or paste a receipt/ID/PDF to extract amount, ref # & student ID locally", "Ctrl+Shift+R", () => _ = OpenDocumentOcrDialogAsync(null)),
