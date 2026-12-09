@@ -4,6 +4,18 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-09
+
+### Changed
+- **Restructured Sidebar Navigation & Fluent 2 Layout (`MainWindow`, `SettingsPage`, `AdminOverviewPage`):**
+  - Reorganized the left navigation rail using industry-standard SIS/ERP grouping and plain-English labels: top-level **Dashboard**, **Student Services** (**Enrollments** → *New Enrollment*, *Bulk Enrollment*, *Waitlists*, *Enrollment Period*; **Students** → *Add Student*, *Import Students*, *Documents*, *Duplicate Records*), role-adaptive **Finance & Academics** (**Finance & Billing**, **Classes & Faculty**), and **Administration** (**Users & Access**).
+  - Enabled single-section accordion behavior so **Enrollments** and **Students** start collapsed and automatically collapse the sibling group when expanded, keeping the sidebar compact and ensuring **Settings** stays visible.
+  - Added Fluent 2 hairline separators (`NavigationViewItemSeparator`), live theme-aware Title-Case section headers, wider `248px` pane width, descriptive tooltips, distinct Segoe Fluent icons per workflow, and a clean rounded Account Card footer with Lock and Sign Out actions.
+  - Aligned tab titles, Command Palette (`Ctrl+K`, retaining legacy search keywords in subtitles), **Settings → Startup Landing Page** options, and Dashboard quick workflow buttons with the updated navigation labels.
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.9.1` to `0.10.0`.
+
+---
+
 ## [0.9.1] - 2026-12-09
 
 ### Added
