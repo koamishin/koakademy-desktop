@@ -4,6 +4,26 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-09
+
+### Added
+- **Accessible Account Sign-Out Controls:**
+  - Added a dedicated **Sign Out** button (`SidebarSignOutButton`) in the main sidebar profile footer with confirmation dialog.
+  - Added a **Sign Out** button in the **My Profile** hero header, the system tray right-click menu, and the `Ctrl+K` Command Palette.
+- **Realtime Native Windows Notifications (`RealtimeNotificationStreamClient`, `DesktopNotificationService`):**
+  - Added a trim-safe Pusher Protocol v7 / Laravel Reverb WebSocket client authenticating private channels (`private-App.Models.User.{id}`) via `/api/v1/broadcasting/auth` with automatic keepalive and exponential-backoff reconnect.
+  - Dispatches every incoming realtime server notification (and 20-second live polling fallback updates) immediately as a local native Windows 10/11 toast notification via `AppNotificationManager.Default.Register(displayName, iconUri)` with an automatic Win32 `Shell_NotifyIconW` Action Center fallback for unpackaged `.exe`/`.msi` installations.
+  - Clicking a native notification restores the window, navigates to the matching workspace section, and marks the notification read.
+
+### Changed
+- **Windows Default Appearance:** Updated default accent color and fallback ramp from `"Amber"` to `"System"` (Windows system accent color) alongside `AppThemePreference.System` (Follow Windows Light/Dark).
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.7.0` to `0.8.0`.
+
+### Fixed
+- Hardened `AuthSessionService.SignOutAsync` and `ForceLocalSignOut` to clear saved Windows Credential Manager tokens across active profiles, enforce a 3-second remote logout timeout so sign-out never hangs offline, close popped-out secondary windows, and reset password/MFA inputs on `SignInView`.
+
+---
+
 ## [0.7.0] - 2026-12-09
 
 Full Student Management suite achieving complete feature parity with the KoAkademy Admin workspace, redesigned into a native Windows 11 / Fluent Design 2 desktop experience across three milestones.
