@@ -4,6 +4,18 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-09
+
+### Changed
+- **Seamless Silent In-App Updates (`AppUpdateService`, `UpdateAvailableDialog`, Inno Setup & WiX Installers):**
+  - Switched the Inno Setup `.exe` installer default to per-user (`PrivilegesRequired=lowest` with `PrivilegesRequiredOverridesAllowed=dialog commandline`) so future in-app updates run with zero UAC prompts while still supporting All Users installs.
+  - Added silent auto-relaunch support to both the Inno Setup `.exe` installer (`/RELAUNCH=1` with `runasoriginaluser`) and the WiX `.msi` installer (`RELAUNCHAPP=1` post-finalize custom action).
+  - Updated `AppUpdateService` to detect the current installation channel (`InnoSetup`, `Msi`, `Msix`, or `Portable`), download the matching installer format, launch silent zero-wizard upgrades (`/VERYSILENT ...` for `.exe`, `msiexec /passive /norestart RELAUNCHAPP=1` for `.msi`), cleanly exit the running app (bypassing Minimize to Tray), handle cancelled UAC prompts gracefully, and prune stale update downloads.
+  - Displayed the active installation channel in **Settings → Software Updates**.
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.8.0` to `0.9.0`.
+
+---
+
 ## [0.8.0] - 2026-12-09
 
 ### Added
