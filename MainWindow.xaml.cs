@@ -357,16 +357,25 @@ public sealed partial class MainWindow : Window
             await Task.Delay(750);
             await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05d_enrollment_create_dark.png"));
 
+            _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+            await Task.Delay(350);
+            await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05j0_enrollment_create_step1_light.png"));
+            _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+            await Task.Delay(300);
+
             if (ActiveFrame?.Content is EnrollmentCreatePage createPage)
             {
                 await createPage.NavigateToStepForPreviewAsync(2);
                 await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05d2_enrollment_create_step2_dark.png"));
 
+                _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+                await Task.Delay(350);
+                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05j2_enrollment_create_step2_light.png"));
+                _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+                await Task.Delay(300);
+
                 await createPage.NavigateToStepForPreviewAsync(3);
                 await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05d3_enrollment_create_step3_dark.png"));
-
-                await createPage.NavigateToStepForPreviewAsync(4);
-                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05d4_enrollment_create_step4_dark.png"));
             }
 
             _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
@@ -2586,7 +2595,7 @@ public sealed partial class MainWindow : Window
     {
         var list = new List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)>
         {
-            ("Action", "\uE710", "New Term Enrollment", "Open 4-step guided student enrollment wizard", "Ctrl+Shift+N", () => NavigateToTag("enrollments.create")),
+            ("Action", "\uE710", "New Term Enrollment", "Open seamless 3-stage student enrollment studio", "Ctrl+Shift+N", () => NavigateToTag("enrollments.create")),
             ("Action", "\uE8C7", "Open Cashier POS", "Collect walk-up payments & print thermal OR", "Ctrl+Shift+P", () => NavigateToCashierPos()),
             ("Action", "\uED14", "Walk-Up ID / QR Lookup", "Verify student clearance or simulate barcode scan", "Ctrl+Shift+S", () => _ = OpenWalkUpScanDialogAsync(null)),
             ("Action", "\uE8E5", "Document OCR & Receipt Scanner", "Drop or paste a receipt/ID/PDF to extract amount, ref # & student ID locally", "Ctrl+Shift+R", () => _ = OpenDocumentOcrDialogAsync(null)),
