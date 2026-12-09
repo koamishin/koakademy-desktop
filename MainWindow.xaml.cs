@@ -836,60 +836,92 @@ public sealed partial class MainWindow : Window
         NavView.MenuItems.Clear();
 
         var pendingEnrollments = _session.SidebarCounts?.Enrollments;
-
-        // OVERVIEW
-        NavView.MenuItems.Add(CreateNavHeader("OVERVIEW"));
-        NavView.MenuItems.Add(CreateNavItem("Command Center", "overview", "\uE80F"));
-
-        // OPERATIONS
         var canAcademics = _session.CanAccessDomain("academics");
         var canFinance = _session.CanAccessDomain("finance");
-        if (canAcademics || canFinance)
-        {
-            NavView.MenuItems.Add(CreateNavHeader("OPERATIONS"));
+        var canCampus = _session.CanAccessDomain("campus");
+        var canSystem = _session.CanAccessDomain("system");
 
-            if (canAcademics)
+        // Primary Home (no redundant section header — industry standard Fluent 2 layout)
+        NavView.MenuItems.Add(CreateNavItem(
+            "Dashboard",
+            "overview",
+            "\uE80F",
+            tooltip: "Daily overview, pending approvals, and campus metrics"));
+
+        // Student Services (Enrollments + Students grouped together; collapsed by default for a clean sidebar)
+        if (canAcademics)
+        {
+            NavView.MenuItems.Add(new NavigationViewItemSeparator());
+            NavView.MenuItems.Add(CreateNavHeader("Student Services"));
+
+            var enrollmentsItem = CreateNavItem(
+                "Enrollments",
+                "enrollments",
+                "\uE7BE",
+                pendingEnrollments,
+                tooltip: "Review, verify, and manage student enrollments");
+            enrollmentsItem.IsExpanded = false;
+            enrollmentsItem.MenuItems.Add(CreateNavItem("New Enrollment", "enrollments.create", "\uE710", tooltip: "Enroll a student into subjects for the current term"));
+            enrollmentsItem.MenuItems.Add(CreateNavItem("Bulk Enrollment", "enrollments.batch", "\uE8FD", tooltip: "Enroll an entire block or student cohort at once"));
+            enrollmentsItem.MenuItems.Add(CreateNavItem("Waitlists", "enrollments.waitlists", "\uE916", tooltip: "Manage section capacity and student waitlists"));
+            enrollmentsItem.MenuItems.Add(CreateNavItem("Enrollment Period", "enrollments.period", "\uE787", tooltip: "Configure registration dates, deadlines, and rules"));
+            NavView.MenuItems.Add(enrollmentsItem);
+
+            var studentsItem = CreateNavItem(
+                "Students",
+                "students",
+                "\uE716",
+                tooltip: "Browse, search, and manage student records");
+            studentsItem.IsExpanded = false;
+            studentsItem.MenuItems.Add(CreateNavItem("Add Student", "students.create", "\uE8FA", tooltip: "Register a new student record"));
+            studentsItem.MenuItems.Add(CreateNavItem("Import Students", "students.batch", "\uE898", tooltip: "Bulk import student records from CSV or Excel"));
+            studentsItem.MenuItems.Add(CreateNavItem("Documents", "students.documents", "\uE8A5", tooltip: "Review and verify submitted student documents"));
+            studentsItem.MenuItems.Add(CreateNavItem("Duplicate Records", "students.duplicates", "\uEA3C", tooltip: "Detect and merge duplicate student profiles"));
+            NavView.MenuItems.Add(studentsItem);
+        }
+
+        // Finance & Academics
+        var showAcademics = canAcademics || canCampus;
+        if (canFinance || showAcademics)
+        {
+            NavView.MenuItems.Add(new NavigationViewItemSeparator());
+            var sectionTitle = (canFinance, showAcademics) switch
             {
-                var enrollmentsItem = CreateNavItem("Enrollments", "enrollments", "\uE7BE", pendingEnrollments);
-                enrollmentsItem.IsExpanded = true;
-                enrollmentsItem.MenuItems.Add(CreateNavItem("New Enrollment", "enrollments.create", "\uE710"));
-                enrollmentsItem.MenuItems.Add(CreateNavItem("Batch Cohort", "enrollments.batch", "\uE716"));
-                enrollmentsItem.MenuItems.Add(CreateNavItem("Seats & Waitlists", "enrollments.waitlists", "\uE81C"));
-                enrollmentsItem.MenuItems.Add(CreateNavItem("Term Window", "enrollments.period", "\uE787"));
-                NavView.MenuItems.Add(enrollmentsItem);
-            }
+                (true, true) => "Finance & Academics",
+                (true, false) => "Finance",
+                _ => "Academics",
+            };
+            NavView.MenuItems.Add(CreateNavHeader(sectionTitle));
 
             if (canFinance)
             {
-                NavView.MenuItems.Add(CreateNavItem("Finance", "finance", "\uE8C7"));
+                NavView.MenuItems.Add(CreateNavItem(
+                    "Finance & Billing",
+                    "finance",
+                    "\uE8C7",
+                    tooltip: "Cashier POS, tuition payments, and student fee ledgers"));
             }
-        }
 
-        // RECORDS
-        var canCampus = _session.CanAccessDomain("campus");
-        if (canAcademics || canCampus)
-        {
-            NavView.MenuItems.Add(CreateNavHeader("RECORDS"));
-
-            if (canAcademics)
+            if (showAcademics)
             {
-                var studentsItem = CreateNavItem("Students", "students", "\uE716");
-                studentsItem.IsExpanded = true;
-                studentsItem.MenuItems.Add(CreateNavItem("Full Intake", "students.create", "\uE710"));
-                studentsItem.MenuItems.Add(CreateNavItem("Batch Intake", "students.batch", "\uE898"));
-                studentsItem.MenuItems.Add(CreateNavItem("Documents Hub", "students.documents", "\uE8A5"));
-                studentsItem.MenuItems.Add(CreateNavItem("Duplicates", "students.duplicates", "\uEA3C"));
-                NavView.MenuItems.Add(studentsItem);
+                NavView.MenuItems.Add(CreateNavItem(
+                    "Classes & Faculty",
+                    "academics",
+                    "\uE82D",
+                    tooltip: "Manage classes, schedules, rooms, and teaching faculty"));
             }
-
-            NavView.MenuItems.Add(CreateNavItem("Academics", "academics", "\uE82D"));
         }
 
-        // SYSTEM
-        if (_session.CanAccessDomain("system"))
+        // Administration
+        if (canSystem)
         {
-            NavView.MenuItems.Add(CreateNavHeader("SYSTEM"));
-            NavView.MenuItems.Add(CreateNavItem("Administration", "administration", "\uE72E"));
+            NavView.MenuItems.Add(new NavigationViewItemSeparator());
+            NavView.MenuItems.Add(CreateNavHeader("Administration"));
+            NavView.MenuItems.Add(CreateNavItem(
+                "Users & Access",
+                "administration",
+                "\uEA18",
+                tooltip: "Manage staff accounts, roles, security, and active sessions"));
         }
 
         if (!string.IsNullOrWhiteSpace(previousTag))
@@ -905,12 +937,18 @@ public sealed partial class MainWindow : Window
         return new NavigationViewItemHeader
         {
             Content = text,
-            FontSize = 10.5,
-            CharacterSpacing = 60,
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Opacity = 0.78,
         };
     }
 
-    private static NavigationViewItem CreateNavItem(string label, string tag, string glyph, int? badgeCount = null)
+    private static NavigationViewItem CreateNavItem(
+        string label,
+        string tag,
+        string glyph,
+        int? badgeCount = null,
+        string? tooltip = null)
     {
         var item = new NavigationViewItem
         {
@@ -918,6 +956,11 @@ public sealed partial class MainWindow : Window
             Tag = tag,
             Icon = new FontIcon { Glyph = glyph },
         };
+
+        if (!string.IsNullOrWhiteSpace(tooltip))
+        {
+            ToolTipService.SetToolTip(item, tooltip);
+        }
 
         if (badgeCount is > 0)
         {
@@ -929,47 +972,47 @@ public sealed partial class MainWindow : Window
 
     private static (Type PageType, string Title, string Glyph) ResolveRoute(string tag) => tag.ToLowerInvariant() switch
     {
-        "overview" => (typeof(AdminOverviewPage), "Command Center", "\uE80F"),
+        "overview" => (typeof(AdminOverviewPage), "Dashboard", "\uE80F"),
         "enrollments" => (typeof(EnrollmentsPage), "Enrollments", "\uE7BE"),
         "enrollments.create" => (typeof(EnrollmentCreatePage), "New Enrollment", "\uE710"),
-        "enrollments.batch" => (typeof(EnrollmentBatchPage), "Batch Cohort", "\uE716"),
-        "enrollments.waitlists" => (typeof(EnrollmentWaitlistsPage), "Seats & Waitlists", "\uE81C"),
-        "enrollments.period" => (typeof(EnrollmentPeriodPage), "Term Window", "\uE787"),
+        "enrollments.batch" => (typeof(EnrollmentBatchPage), "Bulk Enrollment", "\uE8FD"),
+        "enrollments.waitlists" => (typeof(EnrollmentWaitlistsPage), "Waitlists", "\uE916"),
+        "enrollments.period" => (typeof(EnrollmentPeriodPage), "Enrollment Period", "\uE787"),
         "students" => (typeof(StudentsPage), "Students", "\uE716"),
-        "students.create" => (typeof(StudentFormPage), "New Student Intake", "\uE710"),
-        "students.batch" => (typeof(StudentBatchIntakePage), "Batch Student Intake", "\uE898"),
-        "students.documents" => (typeof(StudentDocumentsHubPage), "Documents Hub", "\uE8A5"),
-        "students.duplicates" => (typeof(StudentDuplicatesPage), "Duplicate Scanner", "\uEA3C"),
-        "finance" => (typeof(FinancePage), "Finance & Cashier", "\uE8C7"),
-        "academics" => (typeof(AcademicsPage), "Academics", "\uE82D"),
-        "administration" => (typeof(AdministrationPage), "Administration", "\uE72E"),
+        "students.create" => (typeof(StudentFormPage), "Add Student", "\uE8FA"),
+        "students.batch" => (typeof(StudentBatchIntakePage), "Import Students", "\uE898"),
+        "students.documents" => (typeof(StudentDocumentsHubPage), "Documents", "\uE8A5"),
+        "students.duplicates" => (typeof(StudentDuplicatesPage), "Duplicate Records", "\uEA3C"),
+        "finance" => (typeof(FinancePage), "Finance & Billing", "\uE8C7"),
+        "academics" => (typeof(AcademicsPage), "Classes & Faculty", "\uE82D"),
+        "administration" => (typeof(AdministrationPage), "Users & Access", "\uEA18"),
         "profile" => (typeof(ProfilePage), "My Profile", "\uE77B"),
         "settings" => (typeof(SettingsPage), "Settings", "\uE713"),
-        _ => (typeof(AdminOverviewPage), "Command Center", "\uE80F"),
+        _ => (typeof(AdminOverviewPage), "Dashboard", "\uE80F"),
     };
 
     private static (string Tag, string Title, string Glyph) ResolvePageMetadata(Type pageType) => pageType switch
     {
-        var t when t == typeof(AdminOverviewPage) => ("overview", "Command Center", "\uE80F"),
+        var t when t == typeof(AdminOverviewPage) => ("overview", "Dashboard", "\uE80F"),
         var t when t == typeof(EnrollmentsPage) => ("enrollments", "Enrollments", "\uE7BE"),
         var t when t == typeof(EnrollmentDetailPage) => ("enrollments", "Enrollment Detail", "\uE7BE"),
         var t when t == typeof(EnrollmentCreatePage) => ("enrollments.create", "New Enrollment", "\uE710"),
-        var t when t == typeof(EnrollmentBatchPage) => ("enrollments.batch", "Batch Cohort", "\uE716"),
-        var t when t == typeof(EnrollmentWaitlistsPage) => ("enrollments.waitlists", "Seats & Waitlists", "\uE81C"),
-        var t when t == typeof(EnrollmentPeriodPage) => ("enrollments.period", "Term Window", "\uE787"),
+        var t when t == typeof(EnrollmentBatchPage) => ("enrollments.batch", "Bulk Enrollment", "\uE8FD"),
+        var t when t == typeof(EnrollmentWaitlistsPage) => ("enrollments.waitlists", "Waitlists", "\uE916"),
+        var t when t == typeof(EnrollmentPeriodPage) => ("enrollments.period", "Enrollment Period", "\uE787"),
         var t when t == typeof(StudentsPage) => ("students", "Students", "\uE716"),
         var t when t == typeof(StudentDetailPage) => ("students", "Student Profile", "\uE77B"),
-        var t when t == typeof(StudentFormPage) => ("students.create", "Student Intake Studio", "\uE710"),
-        var t when t == typeof(StudentBatchIntakePage) => ("students.batch", "Batch Student Intake", "\uE898"),
-        var t when t == typeof(StudentDocumentsHubPage) => ("students.documents", "Documents Hub", "\uE8A5"),
-        var t when t == typeof(StudentDocumentsPage) => ("students.documents", "Document Studio", "\uE8A5"),
-        var t when t == typeof(StudentDuplicatesPage) => ("students.duplicates", "Duplicate Scanner", "\uEA3C"),
-        var t when t == typeof(FinancePage) => ("finance", "Finance & Cashier", "\uE8C7"),
-        var t when t == typeof(AcademicsPage) => ("academics", "Academics", "\uE82D"),
-        var t when t == typeof(AdministrationPage) => ("administration", "Administration", "\uE72E"),
+        var t when t == typeof(StudentFormPage) => ("students.create", "Add Student", "\uE8FA"),
+        var t when t == typeof(StudentBatchIntakePage) => ("students.batch", "Import Students", "\uE898"),
+        var t when t == typeof(StudentDocumentsHubPage) => ("students.documents", "Documents", "\uE8A5"),
+        var t when t == typeof(StudentDocumentsPage) => ("students.documents", "Student Documents", "\uE8A5"),
+        var t when t == typeof(StudentDuplicatesPage) => ("students.duplicates", "Duplicate Records", "\uEA3C"),
+        var t when t == typeof(FinancePage) => ("finance", "Finance & Billing", "\uE8C7"),
+        var t when t == typeof(AcademicsPage) => ("academics", "Classes & Faculty", "\uE82D"),
+        var t when t == typeof(AdministrationPage) => ("administration", "Users & Access", "\uEA18"),
         var t when t == typeof(ProfilePage) => ("profile", "My Profile", "\uE77B"),
         var t when t == typeof(SettingsPage) => ("settings", "Settings", "\uE713"),
-        _ => ("overview", "Workspace", "\uE80F"),
+        _ => ("overview", "Dashboard", "\uE80F"),
     };
 
     private void ClearAllTabs()
@@ -2106,6 +2149,14 @@ public sealed partial class MainWindow : Window
 
     private void SelectNavItemByTag(string tag)
     {
+        if (string.Equals(tag, "settings", StringComparison.OrdinalIgnoreCase) && NavView.SettingsItem is NavigationViewItem settingsNav)
+        {
+            _suppressNavSelection = true;
+            NavView.SelectedItem = settingsNav;
+            _suppressNavSelection = false;
+            return;
+        }
+
         foreach (var obj in NavView.MenuItems)
         {
             if (obj is not NavigationViewItem item)
@@ -2127,6 +2178,7 @@ public sealed partial class MainWindow : Window
                     && string.Equals(child.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
                 {
                     _suppressNavSelection = true;
+                    CollapseOtherNavGroups(item);
                     item.IsExpanded = true;
                     NavView.SelectedItem = child;
                     _suppressNavSelection = false;
@@ -2136,16 +2188,39 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void NavView_Expanding(NavigationView sender, NavigationViewItemExpandingEventArgs args)
+    {
+        if (args.ExpandingItemContainer is NavigationViewItem expanding)
+        {
+            CollapseOtherNavGroups(expanding);
+        }
+    }
+
+    private void CollapseOtherNavGroups(NavigationViewItem activeParent)
+    {
+        foreach (var obj in NavView.MenuItems)
+        {
+            if (obj is NavigationViewItem other && other != activeParent && other.MenuItems.Count > 0)
+            {
+                other.IsExpanded = false;
+            }
+        }
+    }
+
     private void NavView_PaneOpening(NavigationView sender, object args)
     {
         SidebarUserTextStack.Visibility = Visibility.Visible;
         SidebarFooterActions.Visibility = Visibility.Visible;
+        SidebarProfileFooter.Margin = new Thickness(10, 6, 10, 4);
+        SidebarProfileFooter.Padding = new Thickness(6, 6, 6, 6);
     }
 
     private void NavView_PaneClosing(NavigationView sender, NavigationViewPaneClosingEventArgs args)
     {
         SidebarUserTextStack.Visibility = Visibility.Collapsed;
         SidebarFooterActions.Visibility = Visibility.Collapsed;
+        SidebarProfileFooter.Margin = new Thickness(4, 4, 4, 4);
+        SidebarProfileFooter.Padding = new Thickness(2, 4, 2, 4);
     }
 
     private void UpdateThemeToggleIcon()
@@ -2477,19 +2552,19 @@ public sealed partial class MainWindow : Window
             ("Action", "\uE749", "Printers & Counter Hardware", "Configure thermal receipt printer, PDF printer & cash drawer", null, () => NavigateToTag("settings")),
             ("Action", "\uE8EF", "Shift X-Reading & Cashier Totals", "Open Cashier POS shift summary & drawer tools", null, () => NavigateToCashierPos()),
             ("Action", "\uE896", "Check for App Updates", "Check GitHub Releases for newer KoAkademy Desktop builds", null, () => _ = TriggerManualUpdateCheckAsync()),
-            ("Page", "\uE80F", "Command Center", "Executive overview & priority queue", null, () => NavigateToTag("overview")),
-            ("Page", "\uE7BE", "Enrollments Pipeline", "Review, verify, and advance enrollments", null, () => NavigateToTag("enrollments")),
-            ("Page", "\uE716", "Batch Cohort Enrollment", "Enroll eligible cohorts into block sections", null, () => NavigateToTag("enrollments.batch")),
-            ("Page", "\uE81C", "Seats & Waitlists", "Assign open sections and manage waitlists", null, () => NavigateToTag("enrollments.waitlists")),
-            ("Page", "\uE787", "Term Window & Policy", "Registration dates, late fees, and add/drop rules", null, () => NavigateToTag("enrollments.period")),
-            ("Page", "\uE716", "Students Directory", "Triage queues, saved views, bulk actions & inspector drawer", null, () => NavigateToTag("students")),
-            ("Action", "\uE710", "New Student Intake Studio", "Full 5-step student admission form with draft recovery", null, () => NavigateToTag("students.create")),
-            ("Page", "\uE898", "Batch Student Intake", "Import & validate CSV / Excel student cohorts", null, () => NavigateToTag("students.batch")),
-            ("Page", "\uE8A5", "Student Documents Hub", "Compliance matrix, split reviewer & reminder queue", null, () => NavigateToTag("students.documents")),
-            ("Page", "\uEA3C", "Duplicate Student Scanner", "Detect email/DOB duplicates and merge student records", null, () => NavigateToTag("students.duplicates")),
-            ("Page", "\uE8C7", "Finance & Cashier", "POS counter, tuition requests, and collection ledger", null, () => NavigateToTag("finance")),
-            ("Page", "\uE82D", "Academics", "Classes, capacity, and teaching faculty", null, () => NavigateToTag("academics")),
-            ("Page", "\uE72E", "Administration", "Staff accounts, 2FA, and active sessions", null, () => NavigateToTag("administration")),
+            ("Page", "\uE80F", "Dashboard", "Daily overview, priority queue & command center", null, () => NavigateToTag("overview")),
+            ("Page", "\uE7BE", "Enrollments", "Review, verify, and advance student enrollments", null, () => NavigateToTag("enrollments")),
+            ("Page", "\uE8FD", "Bulk Enrollment", "Enroll eligible student cohorts into block sections", null, () => NavigateToTag("enrollments.batch")),
+            ("Page", "\uE916", "Waitlists", "Manage section capacity, open seats, and waitlists", null, () => NavigateToTag("enrollments.waitlists")),
+            ("Page", "\uE787", "Enrollment Period", "Registration dates, term window, late fees, and add/drop rules", null, () => NavigateToTag("enrollments.period")),
+            ("Page", "\uE716", "Students", "Student directory, triage queues, saved views & inspector drawer", null, () => NavigateToTag("students")),
+            ("Action", "\uE8FA", "Add Student", "Full 5-step student admission & intake form with draft recovery", null, () => NavigateToTag("students.create")),
+            ("Page", "\uE898", "Import Students", "Batch import & validate CSV / Excel student cohorts", null, () => NavigateToTag("students.batch")),
+            ("Page", "\uE8A5", "Documents", "Student documents compliance hub, split reviewer & reminder queue", null, () => NavigateToTag("students.documents")),
+            ("Page", "\uEA3C", "Duplicate Records", "Detect email/DOB duplicates and merge student records", null, () => NavigateToTag("students.duplicates")),
+            ("Page", "\uE8C7", "Finance & Billing", "Cashier POS counter, tuition requests, and collection ledger", null, () => NavigateToTag("finance")),
+            ("Page", "\uE82D", "Classes & Faculty", "Academics, classes, capacity, schedules, and teaching faculty", null, () => NavigateToTag("academics")),
+            ("Page", "\uEA18", "Users & Access", "Administration, staff accounts, roles, 2FA, and active sessions", null, () => NavigateToTag("administration")),
             ("Page", "\uE77B", "My Profile, 2FA & Active Devices", "Edit profile, upload avatar, change password, setup TOTP 2FA & revoke devices", null, () => NavigateToTag("profile")),
             ("Page", "\uE713", "Settings", "Appearance, hardware, security, notifications, and server session", null, () => NavigateToTag("settings")),
         };

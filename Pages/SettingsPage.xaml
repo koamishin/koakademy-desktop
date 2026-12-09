@@ -1009,11 +1009,11 @@
                                     Width="200"
                                     VerticalAlignment="Center"
                                     SelectionChanged="StartupLandingComboBox_SelectionChanged">
-                                    <ComboBoxItem Content="Executive Overview" Tag="overview" />
-                                    <ComboBoxItem Content="Enrollments Hub" Tag="enrollments" />
-                                    <ComboBoxItem Content="Students Directory" Tag="students" />
-                                    <ComboBoxItem Content="Finance &amp; Cashier POS" Tag="finance" />
-                                    <ComboBoxItem Content="Academics" Tag="academics" />
+                                    <ComboBoxItem Content="Dashboard" Tag="overview" />
+                                    <ComboBoxItem Content="Enrollments" Tag="enrollments" />
+                                    <ComboBoxItem Content="Students" Tag="students" />
+                                    <ComboBoxItem Content="Finance &amp; Billing" Tag="finance" />
+                                    <ComboBoxItem Content="Classes &amp; Faculty" Tag="academics" />
                                 </ComboBox>
                             </Grid>
                         </Border>

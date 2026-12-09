@@ -414,10 +414,11 @@
             x:Name="NavView"
             Grid.Row="2"
             CompactPaneLength="48"
+            Expanding="NavView_Expanding"
             IsBackButtonVisible="Collapsed"
             IsPaneToggleButtonVisible="False"
             IsSettingsVisible="True"
-            OpenPaneLength="232"
+            OpenPaneLength="248"
             PaneClosing="NavView_PaneClosing"
             PaneDisplayMode="Auto"
             PaneOpening="NavView_PaneOpening"
@@ -426,10 +427,12 @@
             <NavigationView.PaneFooter>
                 <Border
                     x:Name="SidebarProfileFooter"
-                    Margin="10,4,10,4"
-                    Padding="8,8"
-                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
-                    BorderThickness="0,1,0,0">
+                    Margin="10,6,10,4"
+                    Padding="6,6"
+                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
                     <Grid ColumnSpacing="4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -438,7 +441,7 @@
                         <Button
                             x:Name="SidebarProfileButton"
                             Grid.Column="0"
-                            Padding="4,4"
+                            Padding="4,3"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Stretch"
                             AutomationProperties.Name="Open My Profile, 2FA and Active Devices"
@@ -446,8 +449,8 @@
                             BorderThickness="0"
                             Click="SidebarProfileButton_Click"
                             CornerRadius="6"
-                            ToolTipService.ToolTip="My Profile, Avatar, 2FA &amp; Active Devices">
-                            <Grid ColumnSpacing="10">
+                            ToolTipService.ToolTip="My Profile, Security &amp; Active Devices">
+                            <Grid ColumnSpacing="9">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
@@ -496,7 +499,7 @@
                                 BorderThickness="0"
                                 Click="SidebarLockButton_Click"
                                 CornerRadius="5"
-                                ToolTipService.ToolTip="Fast Shift-Lock (Ctrl+L) — Keeps open tabs &amp; shift totals intact">
+                                ToolTipService.ToolTip="Lock Workstation (Ctrl+L)">
                                 <FontIcon FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE72E;" />
                             </Button>
                             <Button
@@ -510,7 +513,7 @@
                                 BorderThickness="0"
                                 Click="SidebarSignOutButton_Click"
                                 CornerRadius="5"
-                                ToolTipService.ToolTip="Sign Out — Log out of this account">
+                                ToolTipService.ToolTip="Sign Out">
                                 <FontIcon FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xF3B1;" />
                             </Button>
                         </StackPanel>
