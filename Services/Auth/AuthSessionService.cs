@@ -267,14 +267,51 @@ public sealed class AuthSessionService
     {
         var server = _session.ActiveServer;
         var token = _session.AccessToken;
+        var activeProfileId = _profiles.GetActiveProfile().Id;
 
-        if (server is not null)
+        try
         {
-            _vault.ClearToken(server.Id);
-            if (!string.IsNullOrWhiteSpace(token))
+            if (server is not null)
             {
-                await _apiClient.LogoutAsync(server.BaseUrl, token, ct);
+                _vault.ClearToken(server.Id);
             }
+
+            if (!string.IsNullOrWhiteSpace(activeProfileId)
+                && !string.Equals(activeProfileId, server?.Id, StringComparison.Ordinal))
+            {
+                _vault.ClearToken(activeProfileId);
+            }
+
+            if (server is not null && !string.IsNullOrWhiteSpace(token))
+            {
+                using var logoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                logoutCts.CancelAfter(TimeSpan.FromSeconds(3));
+                await _apiClient.LogoutAsync(server.BaseUrl, token, logoutCts.Token);
+            }
+        }
+        catch
+        {
+            // Local session and saved credentials still clear cleanly even if server logout fails or times out.
+        }
+        finally
+        {
+            _session.SignOut();
+        }
+    }
+
+    public void ForceLocalSignOut()
+    {
+        var serverId = _session.ActiveServer?.Id;
+        if (!string.IsNullOrWhiteSpace(serverId))
+        {
+            _vault.ClearToken(serverId);
+        }
+
+        var activeProfileId = _profiles.GetActiveProfile().Id;
+        if (!string.IsNullOrWhiteSpace(activeProfileId)
+            && !string.Equals(activeProfileId, serverId, StringComparison.Ordinal))
+        {
+            _vault.ClearToken(activeProfileId);
         }
 
         _session.SignOut();

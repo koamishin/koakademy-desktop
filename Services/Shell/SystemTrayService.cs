@@ -19,6 +19,15 @@ public sealed class SystemTrayService : IDisposable
     private const uint NIF_MESSAGE = 0x00000001;
     private const uint NIF_ICON = 0x00000002;
     private const uint NIF_TIP = 0x00000004;
+    private const uint NIF_INFO = 0x00000010;
+
+    private const uint NIIF_INFO = 0x00000001;
+    private const uint NIIF_WARNING = 0x00000002;
+    private const uint NIIF_ERROR = 0x00000003;
+    private const uint NIIF_USER = 0x00000004;
+    private const uint NIIF_LARGE_ICON = 0x00000020;
+
+    private const uint NIN_BALLOONUSERCLICK = 0x0405;
 
     private const uint NIM_ADD = 0x00000000;
     private const uint NIM_MODIFY = 0x00000001;
@@ -40,21 +49,28 @@ public sealed class SystemTrayService : IDisposable
     private const nuint CMD_UPDATES = 1004;
     private const nuint CMD_EXIT = 1005;
     private const nuint CMD_LOCK = 1006;
+    private const nuint CMD_SIGNOUT = 1007;
 
     private const string WindowClassName = "KoAkademyDesktopTrayHostWindow";
 
     private static SystemTrayService? _activeInstance;
 
+    private readonly object _traySync = new();
     private nint _msgHwnd;
     private nint _hIcon;
+    private nint _hLargeIcon;
     private bool _iconAdded;
     private bool _classRegistered;
     private bool _disposed;
     private string _appName = "KoAkademy";
+    private string? _lastBalloonRouteTag;
+    private string? _lastBalloonNotificationId;
 
     public event Action? RestoreRequested;
 
     public event Action<string>? ActionRequested;
+
+    public event Action<string, string?>? NotificationClicked;
 
     public unsafe void Initialize(string appName, string? icoPath)
     {
@@ -137,17 +153,110 @@ public sealed class SystemTrayService : IDisposable
         }
 
         var loaded = LoadImageW(0, resolved, IMAGE_ICON, 16, 16, LR_LOADFROMFILE);
-        if (loaded == 0)
+        if (loaded != 0)
         {
-            return;
+            if (_hIcon != 0 && _hIcon != loaded)
+            {
+                DestroyIcon(_hIcon);
+            }
+
+            _hIcon = loaded;
         }
 
-        if (_hIcon != 0 && _hIcon != loaded)
+        var loadedLarge = LoadImageW(0, resolved, IMAGE_ICON, 32, 32, LR_LOADFROMFILE);
+        if (loadedLarge != 0)
         {
-            DestroyIcon(_hIcon);
-        }
+            if (_hLargeIcon != 0 && _hLargeIcon != loadedLarge)
+            {
+                DestroyIcon(_hLargeIcon);
+            }
 
-        _hIcon = loaded;
+            _hLargeIcon = loadedLarge;
+        }
+    }
+
+    /// <summary>
+    /// Displays a native Windows 10/11 Action Center notification banner through Shell_NotifyIconW (NIF_INFO).
+    /// Works reliably in unpackaged desktop builds without MSIX package identity or COM activator registration.
+    /// </summary>
+    public unsafe bool ShowNativeNotification(
+        string title,
+        string message,
+        string? routeTag = null,
+        string? notificationId = null,
+        string? severity = null)
+    {
+        lock (_traySync)
+        {
+            if (_disposed || _msgHwnd == 0)
+            {
+                return false;
+            }
+
+            if (!_iconAdded)
+            {
+                AddOrUpdateNotifyIcon(isModify: false);
+                if (!_iconAdded)
+                {
+                    return false;
+                }
+            }
+
+            _lastBalloonRouteTag = string.IsNullOrWhiteSpace(routeTag) ? "overview" : routeTag;
+            _lastBalloonNotificationId = notificationId;
+
+            var infoIcon = _hLargeIcon != 0 ? _hLargeIcon : _hIcon;
+            var infoFlags = infoIcon != 0
+                ? NIIF_USER | NIIF_LARGE_ICON
+                : severity?.ToLowerInvariant() switch
+                {
+                    "warning" => NIIF_WARNING,
+                    "danger" or "error" => NIIF_ERROR,
+                    _ => NIIF_INFO,
+                };
+
+            var nid = new NotifyIconDataW
+            {
+                CbSize = (uint)Marshal.SizeOf<NotifyIconDataW>(),
+                HWnd = _msgHwnd,
+                UId = 1,
+                UFlags = NIF_INFO | NIF_TIP | (_hIcon != 0 ? NIF_ICON : 0),
+                HIcon = _hIcon,
+                DwInfoFlags = infoFlags,
+                HBalloonIcon = infoIcon,
+            };
+
+            var tip = _appName.Length <= 120 ? _appName : _appName[..120];
+            for (var i = 0; i < tip.Length; i++)
+            {
+                nid.SzTip[i] = tip[i];
+            }
+            nid.SzTip[tip.Length] = '\0';
+
+            var cleanTitle = string.IsNullOrWhiteSpace(title) ? _appName : title.Trim();
+            if (cleanTitle.Length > 63)
+            {
+                cleanTitle = cleanTitle[..60] + "...";
+            }
+            for (var i = 0; i < cleanTitle.Length; i++)
+            {
+                nid.SzInfoTitle[i] = cleanTitle[i];
+            }
+            nid.SzInfoTitle[cleanTitle.Length] = '\0';
+
+            var cleanMessage = string.IsNullOrWhiteSpace(message) ? cleanTitle : message.Trim();
+            if (cleanMessage.Length > 255)
+            {
+                cleanMessage = cleanMessage[..252] + "...";
+            }
+            for (var i = 0; i < cleanMessage.Length; i++)
+            {
+                nid.SzInfo[i] = cleanMessage[i];
+            }
+            nid.SzInfo[cleanMessage.Length] = '\0';
+
+            return Shell_NotifyIconW(NIM_MODIFY, ref nid);
+        }
     }
 
     private unsafe void AddOrUpdateNotifyIcon(bool isModify)
@@ -202,6 +311,7 @@ public sealed class SystemTrayService : IDisposable
             AppendMenuW(hMenu, MF_STRING, CMD_LOCK, "Lock Workstation (Ctrl+L)");
             AppendMenuW(hMenu, MF_STRING, CMD_UPDATES, "Check for Updates");
             AppendMenuW(hMenu, MF_SEPARATOR, 0, null);
+            AppendMenuW(hMenu, MF_STRING, CMD_SIGNOUT, "Sign Out");
             AppendMenuW(hMenu, MF_STRING, CMD_EXIT, $"Exit {shortName}");
 
             GetCursorPos(out var pt);
@@ -232,6 +342,9 @@ public sealed class SystemTrayService : IDisposable
                 case CMD_UPDATES:
                     ActionRequested?.Invoke("updates");
                     break;
+                case CMD_SIGNOUT:
+                    ActionRequested?.Invoke("signout");
+                    break;
                 case CMD_EXIT:
                     ActionRequested?.Invoke("exit");
                     break;
@@ -255,6 +368,12 @@ public sealed class SystemTrayService : IDisposable
                 if (mouseMsg is WM_LBUTTONUP or WM_LBUTTONDBLCLK)
                 {
                     instance.RestoreRequested?.Invoke();
+                }
+                else if (mouseMsg == NIN_BALLOONUSERCLICK)
+                {
+                    var route = instance._lastBalloonRouteTag ?? "overview";
+                    var notifId = instance._lastBalloonNotificationId;
+                    instance.NotificationClicked?.Invoke(route, notifId);
                 }
                 else if (mouseMsg is WM_RBUTTONUP or WM_CONTEXTMENU)
                 {
@@ -298,6 +417,12 @@ public sealed class SystemTrayService : IDisposable
         {
             DestroyIcon(_hIcon);
             _hIcon = 0;
+        }
+
+        if (_hLargeIcon != 0)
+        {
+            DestroyIcon(_hLargeIcon);
+            _hLargeIcon = 0;
         }
 
         if (_classRegistered)

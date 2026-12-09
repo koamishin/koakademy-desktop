@@ -220,9 +220,28 @@ public sealed record NotificationMetaDto(
     [property: JsonPropertyName("total")] int Total,
     [property: JsonPropertyName("unread_count")] int UnreadCount);
 
+public sealed record NotificationRealtimeConfigDto(
+    [property: JsonPropertyName("enabled")] bool Enabled,
+    [property: JsonPropertyName("driver")] string? Driver,
+    [property: JsonPropertyName("key")] string? Key,
+    [property: JsonPropertyName("cluster")] string? Cluster,
+    [property: JsonPropertyName("ws_host")] string? WsHost,
+    [property: JsonPropertyName("ws_port")] int? WsPort,
+    [property: JsonPropertyName("use_tls")] bool? UseTls,
+    [property: JsonPropertyName("channel")] string? Channel,
+    [property: JsonPropertyName("auth_endpoint")] string? AuthEndpoint)
+{
+    public bool IsUsable =>
+        Enabled
+        && !string.IsNullOrWhiteSpace(Key)
+        && !string.IsNullOrWhiteSpace(WsHost)
+        && !string.IsNullOrWhiteSpace(Channel);
+}
+
 public sealed record NotificationListEnvelope(
     [property: JsonPropertyName("data")] List<NotificationItemDto>? Data,
-    [property: JsonPropertyName("meta")] NotificationMetaDto? Meta);
+    [property: JsonPropertyName("meta")] NotificationMetaDto? Meta,
+    [property: JsonPropertyName("realtime")] NotificationRealtimeConfigDto? Realtime = null);
 
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
@@ -248,5 +267,6 @@ public sealed record NotificationListEnvelope(
 [JsonSerializable(typeof(RecordedPaymentDto))]
 [JsonSerializable(typeof(NotificationItemDto))]
 [JsonSerializable(typeof(NotificationMetaDto))]
+[JsonSerializable(typeof(NotificationRealtimeConfigDto))]
 [JsonSerializable(typeof(NotificationListEnvelope))]
 public sealed partial class AdminWorkspaceJsonContext : JsonSerializerContext;

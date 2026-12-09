@@ -165,6 +165,9 @@ public sealed partial class SettingsPage : Page
         RefreshCacheSummaryUi();
         RefreshConnectionSecurityUi();
         RefreshPersonalizationVisualState();
+        PresenceStatusText.Text = _profileService.Preferences.EnableDesktopNotifications
+            ? $"Native Windows notifications enabled · {_notificationService.DeliveryModeSummary}."
+            : "Native Windows notification banners are muted (in-app bell remains active).";
         SelectCategory(_activeCategory);
 
         if (_session.User is not null)
@@ -1332,8 +1335,8 @@ public sealed partial class SettingsPage : Page
     {
         var sent = _notificationService.SendTestNotification();
         PresenceStatusText.Text = sent
-            ? "Test Windows 11 notification dispatched. Click the toast to jump to Command Center."
-            : "Toast notifications require a packaged Windows App SDK session (MSIX) with notifications allowed in Windows Settings.";
+            ? $"Test native Windows notification dispatched ({_notificationService.DeliveryModeSummary}). Click it to open Command Center."
+            : "Could not display notification. Verify Windows Settings → System → Notifications is enabled for KoAkademy Desktop.";
     }
 
     private void RefreshCacheSummaryUi()

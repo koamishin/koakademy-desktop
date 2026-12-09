@@ -64,13 +64,16 @@ public partial class App : Application
         services.AddSingleton<DocumentOcrService>();
         services.AddHttpClient("GitHubUpdates");
         services.AddHttpClient("ServerBranding");
+        services.AddHttpClient("RealtimeAuth")
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler());
         services.AddSingleton<AppBrandingService>();
         services.AddSingleton<DirectPrintService>();
         services.AddSingleton<BarcodeScannerService>();
         services.AddSingleton<CounterSoundService>();
         services.AddSingleton<CashierShiftService>();
-        services.AddSingleton<DesktopNotificationService>();
         services.AddSingleton<SystemTrayService>();
+        services.AddSingleton<RealtimeNotificationStreamClient>();
+        services.AddSingleton<DesktopNotificationService>();
         services.AddSingleton<IdleLockMonitorService>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<AuthSessionService>();

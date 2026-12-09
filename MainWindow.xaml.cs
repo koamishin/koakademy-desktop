@@ -140,13 +140,13 @@ public sealed partial class MainWindow : Window
         _scannerService.AttachToRoot(RootLayout);
         _scannerService.ScanDetected += ScannerService_ScanDetected;
 
-        _notificationService.Initialize();
-        _notificationService.NotificationsChanged += NotificationService_NotificationsChanged;
-        _notificationService.NavigationRequested += NotificationService_NavigationRequested;
-
         _trayService.RestoreRequested += TrayService_RestoreRequested;
         _trayService.ActionRequested += TrayService_ActionRequested;
         _trayService.Initialize(_brandingService.CurrentAppName, _brandingService.CurrentIconIcoPath);
+
+        _notificationService.Initialize();
+        _notificationService.NotificationsChanged += NotificationService_NotificationsChanged;
+        _notificationService.NavigationRequested += NotificationService_NavigationRequested;
 
         _idleLockService.IdleLockTriggered += IdleLockService_IdleLockTriggered;
         _securityService.UnauthorizedSessionDetected += SecurityService_UnauthorizedSessionDetected;
@@ -705,6 +705,11 @@ public sealed partial class MainWindow : Window
             ApplyBrandingChrome();
             ShellInfoBar.IsOpen = false;
             ClearAllTabs();
+            foreach (var secondary in _secondaryWindows.ToList())
+            {
+                try { secondary.Close(); } catch { }
+            }
+            _secondaryWindows.Clear();
             SignInControl.RefreshServerState();
         }
     }
@@ -1342,6 +1347,13 @@ public sealed partial class MainWindow : Window
                     RestoreFromTray();
                     await TriggerManualUpdateCheckAsync();
                     break;
+                case "signout":
+                    RestoreFromTray();
+                    if (_session.IsAuthenticated)
+                    {
+                        await _authService.SignOutAsync();
+                    }
+                    break;
                 case "exit":
                     ExitApplicationExplicitly();
                     break;
@@ -1369,16 +1381,23 @@ public sealed partial class MainWindow : Window
     private void RefreshNotificationsBadgeAndList()
     {
         var unreadCount = _notificationService.UnreadCount;
+        var streamLabel = _notificationService.RealtimeState switch
+        {
+            RealtimeConnectionState.Connected => "Live realtime",
+            RealtimeConnectionState.Connecting => "Connecting realtime...",
+            RealtimeConnectionState.Reconnecting => "Reconnecting...",
+            _ => "Live alerts",
+        };
         if (unreadCount > 0)
         {
             NotificationsBadge.Visibility = Visibility.Visible;
             NotificationsBadgeText.Text = unreadCount > 9 ? "9+" : unreadCount.ToString();
-            NotificationsHeaderSubtext.Text = $"{unreadCount} unread {(unreadCount == 1 ? "alert" : "alerts")}";
+            NotificationsHeaderSubtext.Text = $"{unreadCount} unread {(unreadCount == 1 ? "alert" : "alerts")} · {streamLabel}";
         }
         else
         {
             NotificationsBadge.Visibility = Visibility.Collapsed;
-            NotificationsHeaderSubtext.Text = "Live campus & counter alerts";
+            NotificationsHeaderSubtext.Text = _notificationService.DeliveryModeSummary;
         }
 
         NotificationsListPanel.Children.Clear();
@@ -1748,6 +1767,43 @@ public sealed partial class MainWindow : Window
         LockWorkstation();
     }
 
+    private async void SidebarSignOutButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        if (RootLayout.XamlRoot is not null)
+        {
+            var accountName = _session.User?.Name ?? _session.User?.Email ?? "this account";
+            var confirm = new ContentDialog
+            {
+                Title = "Sign Out?",
+                Content = $"Sign out of {accountName} on this workstation and return to the sign-in screen?",
+                PrimaryButtonText = "Sign Out",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = RootLayout.XamlRoot,
+            };
+
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+        }
+
+        SidebarSignOutButton.IsEnabled = false;
+        try
+        {
+            await _authService.SignOutAsync();
+        }
+        finally
+        {
+            SidebarSignOutButton.IsEnabled = true;
+        }
+    }
+
     private void SidebarProfileButton_Click(object sender, RoutedEventArgs e)
     {
         if (_session.IsAuthenticated && !_isWorkstationLocked)
@@ -1920,7 +1976,7 @@ public sealed partial class MainWindow : Window
                     return;
                 }
 
-                _session.SignOut();
+                _authService.ForceLocalSignOut();
                 ShellInfoBar.Severity = InfoBarSeverity.Warning;
                 ShellInfoBar.Message = reason;
                 ShellInfoBar.IsOpen = true;
@@ -2075,13 +2131,13 @@ public sealed partial class MainWindow : Window
     private void NavView_PaneOpening(NavigationView sender, object args)
     {
         SidebarUserTextStack.Visibility = Visibility.Visible;
-        SidebarLockButton.Visibility = Visibility.Visible;
+        SidebarFooterActions.Visibility = Visibility.Visible;
     }
 
     private void NavView_PaneClosing(NavigationView sender, NavigationViewPaneClosingEventArgs args)
     {
         SidebarUserTextStack.Visibility = Visibility.Collapsed;
-        SidebarLockButton.Visibility = Visibility.Collapsed;
+        SidebarFooterActions.Visibility = Visibility.Collapsed;
     }
 
     private void UpdateThemeToggleIcon()
@@ -2397,6 +2453,7 @@ public sealed partial class MainWindow : Window
             ("Action", "\uED14", "Walk-Up ID / QR Lookup", "Verify student clearance or simulate barcode scan", "Ctrl+Shift+S", () => _ = OpenWalkUpScanDialogAsync(null)),
             ("Action", "\uE8E5", "Document OCR & Receipt Scanner", "Drop or paste a receipt/ID/PDF to extract amount, ref # & student ID locally", "Ctrl+Shift+R", () => _ = OpenDocumentOcrDialogAsync(null)),
             ("Action", "\uE72E", "Lock Workstation (Shift-Lock)", "Blur & lock screen immediately while keeping tabs and shift totals open", "Ctrl+L", LockWorkstation),
+            ("Action", "\uF3B1", "Sign Out / Log Out", "End your current session and return to the sign-in screen", null, () => _ = _authService.SignOutAsync()),
             ("Action", "\uE81C", "Today on This PC (Activity Log)", "View today's prints, payments, files & 1-click thermal OR reprint", "Ctrl+Shift+H", () => ActivityLogFlyout.ShowAt(ActivityLogButton)),
             ("Action", "\uE710", "New Workspace Tab", "Open a new multi-tab workspace view", "Ctrl+T", () => CreateWorkspaceTab("overview", typeof(AdminOverviewPage), select: true)),
             ("Action", "\uE8A7", "Pop Out Active Tab (2nd Monitor)", "Move the current tab to a separate window", "Ctrl+Shift+O", TearOutActiveTab),

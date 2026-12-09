@@ -69,6 +69,18 @@
                                     ToolTipService.ToolTip="Refresh Profile &amp; Security Status">
                                     <FontIcon FontSize="12.5" Glyph="&#xE72C;" />
                                 </Button>
+                                <Button
+                                    x:Name="ProfileSignOutButton"
+                                    Height="30"
+                                    Padding="10,0"
+                                    AutomationProperties.Name="Sign Out"
+                                    Click="ProfileSignOutButton_Click"
+                                    ToolTipService.ToolTip="Sign out of your KoAkademy account on this PC">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon FontSize="12" Glyph="&#xF3B1;" />
+                                        <TextBlock FontSize="12" Text="Sign Out" />
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
                         </Grid>
                     </Border>

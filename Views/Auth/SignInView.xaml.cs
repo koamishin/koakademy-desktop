@@ -74,6 +74,16 @@ public sealed partial class SignInView : UserControl
 
     public void RefreshServerState()
     {
+        _activeChallenge = null;
+        _socialCts?.Cancel();
+        MfaPanel.Visibility = Visibility.Collapsed;
+        SocialWaitingPanel.Visibility = Visibility.Collapsed;
+        CredentialsPanel.Visibility = Visibility.Visible;
+        PasswordInput.Password = string.Empty;
+        MfaCodeTextBox.Text = string.Empty;
+        HideBanner();
+        SetBusy(false);
+
         ApplyBrandingToSignIn();
         LoadServerMenu();
         _ = ProbeSelectedServerAsync();

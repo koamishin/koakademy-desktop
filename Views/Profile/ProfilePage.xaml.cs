@@ -20,6 +20,7 @@ namespace KoAkademyDesktop.Views.Profile;
 public sealed partial class ProfilePage : Page
 {
     private readonly ProfileAccountService _profileApi;
+    private readonly AuthSessionService _authService;
     private readonly ServerProfileService _serverProfiles;
     private readonly AppBrandingService _brandingService;
     private readonly AppSessionContext _session;
@@ -33,6 +34,7 @@ public sealed partial class ProfilePage : Page
         InitializeComponent();
 
         _profileApi = App.Services.GetRequiredService<ProfileAccountService>();
+        _authService = App.Services.GetRequiredService<AuthSessionService>();
         _serverProfiles = App.Services.GetRequiredService<ServerProfileService>();
         _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
@@ -416,6 +418,19 @@ public sealed partial class ProfilePage : Page
         await LoadProfileAndDevicesAsync();
         RefreshProfileButton.IsEnabled = true;
         ShowFeedback(InfoBarSeverity.Informational, "Profile and security status refreshed.");
+    }
+
+    private async void ProfileSignOutButton_Click(object sender, RoutedEventArgs e)
+    {
+        ProfileSignOutButton.IsEnabled = false;
+        try
+        {
+            await _authService.SignOutAsync();
+        }
+        finally
+        {
+            ProfileSignOutButton.IsEnabled = true;
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -889,7 +904,7 @@ public sealed partial class ProfilePage : Page
             ShowFeedback(InfoBarSeverity.Success, res.Data ?? "All devices signed out.");
             if (!_session.IsDemoPreview)
             {
-                _session.SignOut();
+                _authService.ForceLocalSignOut();
             }
             else
             {

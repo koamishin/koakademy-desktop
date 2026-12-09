@@ -479,21 +479,41 @@
                                 </StackPanel>
                             </Grid>
                         </Button>
-                        <Button
-                            x:Name="SidebarLockButton"
+                        <StackPanel
+                            x:Name="SidebarFooterActions"
                             Grid.Column="1"
-                            Width="28"
-                            Height="28"
-                            Padding="0"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Lock Workstation"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Click="SidebarLockButton_Click"
-                            CornerRadius="5"
-                            ToolTipService.ToolTip="Fast Shift-Lock (Ctrl+L) — Keeps open tabs &amp; shift totals intact">
-                            <FontIcon FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE72E;" />
-                        </Button>
+                            Orientation="Horizontal"
+                            Spacing="2"
+                            VerticalAlignment="Center">
+                            <Button
+                                x:Name="SidebarLockButton"
+                                Width="28"
+                                Height="28"
+                                Padding="0"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="Lock Workstation"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Click="SidebarLockButton_Click"
+                                CornerRadius="5"
+                                ToolTipService.ToolTip="Fast Shift-Lock (Ctrl+L) — Keeps open tabs &amp; shift totals intact">
+                                <FontIcon FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE72E;" />
+                            </Button>
+                            <Button
+                                x:Name="SidebarSignOutButton"
+                                Width="28"
+                                Height="28"
+                                Padding="0"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="Sign Out"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Click="SidebarSignOutButton_Click"
+                                CornerRadius="5"
+                                ToolTipService.ToolTip="Sign Out — Log out of this account">
+                                <FontIcon FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xF3B1;" />
+                            </Button>
+                        </StackPanel>
                     </Grid>
                 </Border>
             </NavigationView.PaneFooter>

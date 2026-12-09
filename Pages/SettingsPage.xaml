@@ -1650,8 +1650,8 @@
                                     <FontIcon FontSize="15" Glyph="&#xEA8F;" />
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Windows 11 Toast Notifications" />
-                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Show native Windows alerts for new pending enrollments, payments, and updates." />
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Native Windows Notifications" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Deliver every realtime KoAkademy server notification natively as a Windows notification banner." />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                     <Button Click="SendTestNotificationButton_Click" Content="Send Test" />
