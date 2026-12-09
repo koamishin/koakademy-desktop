@@ -81,21 +81,29 @@
                 CornerRadius="6">
                 <StackPanel Spacing="10">
                     <Grid ColumnSpacing="12">
-                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
                             <TextBlock FontSize="13" FontWeight="SemiBold" Text="Modular Learning Mode" />
                             <TextBlock x:Name="ModularHintText" Style="{StaticResource KoCaptionMutedStyle}" Text="Adds flat modular surcharge (₱2,400, not discounted)." TextWrapping="Wrap" />
                         </StackPanel>
-                        <ToggleSwitch x:Name="ModularToggle" HorizontalAlignment="Right" OffContent="Off" OnContent="Modular" Toggled="ModifierToggle_Toggled" />
+                        <ToggleSwitch x:Name="ModularToggle" Grid.Column="1" HorizontalAlignment="Right" MinWidth="0" OffContent="Off" OnContent="Modular" Toggled="ModifierToggle_Toggled" />
                     </Grid>
 
                     <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
 
                     <Grid ColumnSpacing="12">
-                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
                             <TextBlock FontSize="13" FontWeight="SemiBold" Text="Exclude from Tuition Billing" />
                             <TextBlock x:Name="ExcludeHintText" Style="{StaticResource KoCaptionMutedStyle}" Text="Keeps student enrolled in the subject with ₱0.00 assessed tuition &amp; lab fees." TextWrapping="Wrap" />
                         </StackPanel>
-                        <ToggleSwitch x:Name="ExcludeToggle" HorizontalAlignment="Right" OffContent="Billed" OnContent="Excluded" Toggled="ModifierToggle_Toggled" />
+                        <ToggleSwitch x:Name="ExcludeToggle" Grid.Column="1" HorizontalAlignment="Right" MinWidth="0" OffContent="Billed" OnContent="Excluded" Toggled="ModifierToggle_Toggled" />
                     </Grid>
                 </StackPanel>
             </Border>
@@ -138,11 +146,15 @@
                 BorderThickness="1"
                 CornerRadius="6">
                 <Grid ColumnSpacing="10">
-                    <StackPanel Spacing="1" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
                         <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="ESTIMATED SUBJECT ASSESSMENT" />
                         <TextBlock x:Name="FeeBreakdownPreviewText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Lecture ₱0.00 · Lab ₱0.00" TextWrapping="Wrap" />
                     </StackPanel>
-                    <TextBlock x:Name="FeeTotalPreviewText" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" FontSize="15" FontWeight="Bold" Text="₱0.00" />
+                    <TextBlock x:Name="FeeTotalPreviewText" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" FontSize="15" FontWeight="Bold" Text="₱0.00" />
                 </Grid>
             </Border>
         </StackPanel>

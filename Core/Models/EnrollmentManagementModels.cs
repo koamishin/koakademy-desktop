@@ -885,6 +885,8 @@ public sealed record BatchEnrollmentExecuteRequest(
     [property: JsonPropertyName("auto_assign_classes")] bool AutoAssignClasses = true,
     [property: JsonPropertyName("promote_student_year_level")] bool PromoteStudentYearLevel = false);
 
+public readonly record struct RateProbeCandidate(int SubjectId, string Code, int Lec, int Lab);
+
 public sealed record UpsertEnrollmentPeriodRequest(
     [property: JsonPropertyName("regular_starts_at")] string? RegularStartsAt,
     [property: JsonPropertyName("regular_ends_at")] string? RegularEndsAt,

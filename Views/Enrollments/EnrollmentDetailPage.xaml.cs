@@ -144,10 +144,47 @@ public sealed partial class EnrollmentDetailPage : Page
         _loadChanges = null;
         _transferOptions = null;
 
+        await EnsureCourseRatesAsync(_detail);
         RenderDetail(_detail);
 
         if (_activeTab == "load" && _loadChangeExpanded) await EnsureLoadChangesLoadedAsync();
         if (_activeTab == "transfer") await EnsureTransferOptionsLoadedAsync();
+    }
+
+    private async Task EnsureCourseRatesAsync(EnrollmentDetailDto d)
+    {
+        if (_options?.Courses is null
+            || string.IsNullOrWhiteSpace(d.CourseId)
+            || !int.TryParse(d.StudentRecordId, out var studentRecordId))
+        {
+            return;
+        }
+
+        var course = _options.Courses.FirstOrDefault(c => string.Equals(c.Id, d.CourseId, StringComparison.OrdinalIgnoreCase));
+        if (course is null || course.LecPerUnit > 0)
+        {
+            return;
+        }
+
+        var candidates = (d.Subjects ?? []).Select(s => new RateProbeCandidate(
+            int.TryParse(s.SubjectId, out var probeId) ? probeId : 0,
+            s.SubjectCode,
+            s.SubjectLectureUnits ?? s.EnrolledLectureUnits ?? (int)Math.Round(s.Units),
+            s.SubjectLaboratoryUnits ?? s.EnrolledLaboratoryUnits ?? 0)).ToList();
+
+        var (lec, lab) = await _service.ProbeCourseRatesAsync(
+            studentRecordId, d.CourseId, candidates, _options.BillingDefaults, _options.SchoolYear, _options.Semester);
+        if (lec <= 0 && lab <= 0)
+        {
+            return;
+        }
+
+        var updated = _options.Courses
+            .Select(c => string.Equals(c.Id, d.CourseId, StringComparison.OrdinalIgnoreCase)
+                ? c with { LecPerUnit = lec > 0 ? lec : c.LecPerUnit, LabPerUnit = lab > 0 ? lab : c.LabPerUnit }
+                : c)
+            .ToList();
+        _options = _options with { Courses = updated };
     }
 
     private void UpdateQueueChrome()
@@ -493,6 +530,13 @@ public sealed partial class EnrollmentDetailPage : Page
             }
 
             var subTotalFee = sub.ExcludeFromTuition ? 0 : (sub.LectureFee + sub.LaboratoryFee + sub.ModularFee);
+            if (subTotalFee <= 0 && !sub.ExcludeFromTuition && draftView.LecPerUnit > 0)
+            {
+                var (estLec, estLab, estMod) = EnrollmentSubjectDraft.ComputeSubjectFee(
+                    draftView.Code, draftView.EnrolledLectureUnits, draftView.EnrolledLaboratoryUnits,
+                    draftView.IsModular, false, null, null, draftView.LecPerUnit, draftView.LabPerUnit, _options?.BillingDefaults);
+                subTotalFee = estLec + estLab + estMod;
+            }
             if (subTotalFee > 0 || sub.ExcludeFromTuition)
             {
                 badgesRow.Children.Add(new TextBlock

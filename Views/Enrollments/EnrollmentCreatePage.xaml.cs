@@ -110,6 +110,7 @@ public sealed partial class EnrollmentCreatePage : Page
         UpdatePeriodBadge();
         UpdateStepperVisuals();
         RenderStudentSearchResults();
+        RenderSelectedStudentCard();
         RenderSelectedSubjects();
         RenderCatalogSubjects();
         RenderQuickBlocks();
@@ -314,12 +315,16 @@ public sealed partial class EnrollmentCreatePage : Page
             (4, Step4Btn, Step4Circle, Step4Num, Step4Sub, _calculatedFees is not null ? $"₱{_calculatedFees.OverallTuition:N2}" : "Fees, discounts & review", false),
         };
 
-        var accentBg = BrushOf("AccentFillColorDefaultBrush");
-        var onAccentFg = BrushOf("TextOnAccentFillColorPrimaryBrush");
+        var accentBg = BrushOf("KoBrandAccentBrush");
+        var accentSoftBg = BrushOf("KoBrandAccentSoftBrush");
+        var accentFg = BrushOf("KoPrimaryButtonFgBrush");
+        var accentText = BrushOf("KoBrandAccentTextBrush");
         var successBg = BrushOf("KoSuccessBrush");
+        var successSoftBg = BrushOf("KoSuccessSoftBrush");
+        var onAccentFg = BrushOf("TextOnAccentFillColorPrimaryBrush");
         var subtleBg = BrushOf("SubtleFillColorSecondaryBrush");
         var mutedFg = BrushOf("TextFillColorSecondaryBrush");
-        var cardBg = BrushOf("CardBackgroundFillColorDefaultBrush");
+        var primaryFg = BrushOf("TextFillColorPrimaryBrush");
         var transparentBg = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
 
         foreach (var (num, btn, circle, numTxt, subTxt, subLabel, completed) in steps)
@@ -328,28 +333,36 @@ public sealed partial class EnrollmentCreatePage : Page
             var isCurrent = _currentStep == num;
             var isDone = completed && num < _currentStep;
 
-            btn.Background = isCurrent ? cardBg : transparentBg;
-            btn.BorderBrush = isCurrent ? accentBg : BrushOf("CardStrokeColorDefaultBrush");
-            btn.BorderThickness = new Thickness(isCurrent ? 1.5 : 1);
+            btn.Background = isCurrent ? accentSoftBg : (isDone ? successSoftBg : transparentBg);
+            btn.BorderBrush = isCurrent ? accentBg : (isDone ? successBg : BrushOf("CardStrokeColorDefaultBrush"));
+            btn.BorderThickness = new Thickness(isCurrent ? 2 : 1);
 
             if (isCurrent)
             {
                 circle.Background = accentBg;
-                numTxt.Foreground = onAccentFg;
+                numTxt.Foreground = accentFg;
                 numTxt.Text = num.ToString();
+                subTxt.Foreground = accentText;
+                subTxt.FontWeight = FontWeights.SemiBold;
             }
             else if (isDone)
             {
                 circle.Background = successBg;
                 numTxt.Foreground = onAccentFg;
                 numTxt.Text = "✓";
+                subTxt.Foreground = successBg;
+                subTxt.FontWeight = FontWeights.SemiBold;
             }
             else
             {
                 circle.Background = subtleBg;
                 numTxt.Foreground = mutedFg;
                 numTxt.Text = num.ToString();
+                subTxt.Foreground = primaryFg;
+                subTxt.Opacity = 0.65;
+                subTxt.FontWeight = FontWeights.Normal;
             }
+            if (isCurrent || isDone) subTxt.Opacity = 1.0;
         }
 
         PrevStepButton.Visibility = _currentStep > 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -460,6 +473,7 @@ public sealed partial class EnrollmentCreatePage : Page
             return;
         }
 
+        var mono = new FontFamily("Cascadia Mono, Consolas");
         foreach (var student in matches)
         {
             var isSelected = _selectedStudent is not null && string.Equals(_selectedStudent.Id, student.Id, StringComparison.OrdinalIgnoreCase);
@@ -468,9 +482,9 @@ public sealed partial class EnrollmentCreatePage : Page
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Padding = new Thickness(12, 9, 12, 9),
-                CornerRadius = new CornerRadius(6),
-                Background = BrushOf(isSelected ? "KoBrandAccentSoftBrush" : "CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = BrushOf(isSelected ? "KoBrandAccentBrush" : "CardStrokeColorDefaultBrush"),
+                CornerRadius = new CornerRadius(7),
+                Background = BrushOf(isSelected ? "KoSuccessSoftBrush" : "CardBackgroundFillColorDefaultBrush"),
+                BorderBrush = BrushOf(isSelected ? "KoSuccessBrush" : "CardStrokeColorDefaultBrush"),
                 BorderThickness = new Thickness(isSelected ? 1.5 : 1),
             };
 
@@ -479,23 +493,38 @@ public sealed partial class EnrollmentCreatePage : Page
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var pic = new PersonPicture { Width = 30, Height = 30, DisplayName = student.FullName };
-            var info = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
-            info.Children.Add(new TextBlock { Text = student.FullName, FontSize = 13, FontWeight = FontWeights.SemiBold });
-            info.Children.Add(new TextBlock
-            {
-                Text = $"{student.StudentId} · {(string.IsNullOrWhiteSpace(student.CourseCode) ? "No program" : student.CourseCode)} · Year {student.AcademicYear}",
-                FontSize = 11.5,
-                Foreground = BrushOf("TextFillColorSecondaryBrush"),
-            });
+            var pic = new PersonPicture { Width = 34, Height = 34, DisplayName = student.FullName };
+            var info = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(this, student.FullName, q, fontSize: 13.5, baseWeight: FontWeights.SemiBold));
 
-            var badge = new TextBlock
+            var metaRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            metaRow.Children.Add(new Border
             {
-                Text = isSelected ? "Selected ✓" : "Select →",
-                FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
+                Padding = new Thickness(6, 1, 6, 2),
+                CornerRadius = new CornerRadius(4),
+                Background = BrushOf("KoSurfaceSubtleBrush"),
+                Child = EnterpriseVisualHelper.BuildHighlightedText(this, student.StudentId, q, fontSize: 11, baseWeight: FontWeights.SemiBold, defaultFgKey: "TextFillColorSecondaryBrush", fontFamily: mono),
+            });
+            if (!string.IsNullOrWhiteSpace(student.CourseCode))
+            {
+                metaRow.Children.Add(EnterpriseVisualHelper.CreateProgramBadge(this, student.CourseCode, q));
+            }
+            metaRow.Children.Add(BuildMiniBadge($"Year {student.AcademicYear}", "KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"));
+            info.Children.Add(metaRow);
+
+            var badge = new Border
+            {
+                Padding = new Thickness(10, 4, 10, 5),
+                CornerRadius = new CornerRadius(5),
                 VerticalAlignment = VerticalAlignment.Center,
-                Foreground = BrushOf(isSelected ? "KoBrandAccentTextBrush" : "TextFillColorSecondaryBrush"),
+                Background = BrushOf(isSelected ? "KoSuccessBrush" : "KoInfoSoftBrush"),
+                Child = new TextBlock
+                {
+                    Text = isSelected ? "✓ Selected" : "Select →",
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushOf(isSelected ? "TextOnAccentFillColorPrimaryBrush" : "KoInfoBrush"),
+                },
             };
 
             Grid.SetColumn(pic, 0);
@@ -641,9 +670,20 @@ public sealed partial class EnrollmentCreatePage : Page
 
         SelectedStudentAvatar.DisplayName = _selectedStudent.FullName;
         SelectedStudentNameText.Text = _selectedStudent.FullName;
+        SelectedStudentCard.BorderBrush = BrushOf(HasDuplicateEnrollment ? "KoDangerBrush" : "KoSuccessBrush");
+
+        SelectedStudentBadgesPanel.Children.Clear();
+        SelectedStudentBadgesPanel.Children.Add(BuildMiniBadge($"ID {_selectedStudent.StudentId}", "KoSurfaceSubtleBrush", "TextFillColorPrimaryBrush"));
+        var progCode = string.IsNullOrWhiteSpace(_studentContext?.CourseCode) ? _selectedStudent.CourseCode : _studentContext.CourseCode;
+        if (!string.IsNullOrWhiteSpace(progCode))
+        {
+            SelectedStudentBadgesPanel.Children.Add(EnterpriseVisualHelper.CreateProgramBadge(this, progCode));
+        }
+        SelectedStudentBadgesPanel.Children.Add(BuildMiniBadge($"Year {GetSelectedYearLevel()}", "KoBrandAccentSoftBrush", "KoBrandAccentTextBrush"));
+
         var emailPart = string.IsNullOrWhiteSpace(_studentContext?.Email) ? "" : $" · {_studentContext.Email}";
-        var programPart = string.IsNullOrWhiteSpace(_studentContext?.CourseName) ? _selectedStudent.CourseCode : $"{_studentContext.CourseCode} — {_studentContext.CourseName}";
-        SelectedStudentMetaText.Text = $"ID {_selectedStudent.StudentId} · {programPart} · Year {GetSelectedYearLevel()}{emailPart}";
+        var programName = string.IsNullOrWhiteSpace(_studentContext?.CourseName) ? progCode : _studentContext.CourseName;
+        SelectedStudentMetaText.Text = $"{programName}{emailPart}";
 
         if (!string.IsNullOrWhiteSpace(_studentContext?.ScholarshipLabel))
         {
@@ -659,6 +699,7 @@ public sealed partial class EnrollmentCreatePage : Page
         {
             ChecklistProgressPanel.Visibility = Visibility.Visible;
             ChecklistProgressBar.Value = Math.Clamp(chk.ProgressPercentage, 0, 100);
+            ChecklistProgressBar.Foreground = BrushOf(chk.ProgressPercentage >= 75 ? "KoSuccessBrush" : (chk.ProgressPercentage >= 40 ? "KoInfoBrush" : "KoWarningBrush"));
             ChecklistSummaryText.Text = $"{chk.ProgressPercentage:0.#}% · {chk.CompletedSubjectsCount} passed · {chk.FailedRetakesCount} retake(s)";
         }
         else
@@ -774,8 +815,48 @@ public sealed partial class EnrollmentCreatePage : Page
         CatalogLoadingRing.Visibility = Visibility.Collapsed;
 
         _catalogSubjects = res.IsSuccess ? (res.Data ?? []) : [];
+        await EnsureCourseRatesAsync(_catalogSubjects);
         RenderCatalogSubjects();
         RenderSelectedSubjects();
+    }
+
+    private async Task EnsureCourseRatesAsync(IEnumerable<IntakeSubjectDto> subjects)
+    {
+        var courseId = GetSelectedCourseId();
+        if (_options?.Courses is null || string.IsNullOrWhiteSpace(courseId) || !int.TryParse(_selectedStudent?.Id, out var studentRecordId))
+        {
+            return;
+        }
+
+        var course = _options.Courses.FirstOrDefault(c => c.Id == courseId);
+        if (course is null || course.LecPerUnit > 0)
+        {
+            return;
+        }
+
+        var candidates = subjects
+            .Select(s => new RateProbeCandidate(
+                int.TryParse(s.Id, out var probeId) ? probeId : 0, s.Code, (int)Math.Round(s.Lecture), (int)Math.Round(s.Laboratory)))
+            .ToList();
+        var (lec, lab) = await _service.ProbeCourseRatesAsync(
+            studentRecordId, courseId, candidates, ActiveBillingConfig, _options.SchoolYear, _options.Semester);
+        if (lec <= 0 && lab <= 0)
+        {
+            return;
+        }
+
+        var updated = _options.Courses
+            .Select(c => c.Id == courseId
+                ? c with { LecPerUnit = lec > 0 ? lec : c.LecPerUnit, LabPerUnit = lab > 0 ? lab : c.LabPerUnit }
+                : c)
+            .ToList();
+        _options = _options with { Courses = updated };
+
+        foreach (var draft in _selectedSubjects)
+        {
+            if (draft.LecPerUnit <= 0) draft.LecPerUnit = lec;
+            if (draft.LabPerUnit <= 0) draft.LabPerUnit = lab;
+        }
     }
 
     private async void CatalogFilterBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
@@ -815,6 +896,7 @@ public sealed partial class EnrollmentCreatePage : Page
             null,
             "recommended");
         var recommended = res.IsSuccess ? (res.Data ?? []) : _catalogSubjects.Where(s => s.Recommended).ToList();
+        await EnsureCourseRatesAsync(recommended);
         var added = 0;
         var course = _options?.Courses?.FirstOrDefault(c => c.Id == GetSelectedCourseId());
         foreach (var sub in recommended)
@@ -856,7 +938,8 @@ public sealed partial class EnrollmentCreatePage : Page
             ? "No subjects added yet. Click 'Load Recommended' above or add subjects from the catalog below."
             : $"{_selectedSubjects.Count} subject(s) · {_selectedSubjects.Sum(s => s.EnrolledLectureUnits)}L + {_selectedSubjects.Sum(s => s.EnrolledLaboratoryUnits)}Lab";
         SelectedLoadUnitsBadge.Text = $"{totalUnits} / {unitCap} units";
-        SelectedLoadUnitsBadge.Foreground = BrushOf(totalUnits > unitCap ? "KoWarningBrush" : "TextFillColorPrimaryBrush");
+        SelectedLoadUnitsPill.Background = BrushOf(totalUnits > unitCap ? "KoWarningSoftBrush" : (totalUnits > 0 ? "KoSuccessSoftBrush" : "KoSurfaceSubtleBrush"));
+        SelectedLoadUnitsBadge.Foreground = BrushOf(totalUnits > unitCap ? "KoWarningBrush" : (totalUnits > 0 ? "KoSuccessBrush" : "TextFillColorSecondaryBrush"));
 
         if (_selectedSubjects.Count == 0)
         {
@@ -864,13 +947,24 @@ public sealed partial class EnrollmentCreatePage : Page
             {
                 Padding = new Thickness(16, 18, 16, 18),
                 CornerRadius = new CornerRadius(6),
-                Background = BrushOf("KoSurfaceSubtleBrush"),
-                Child = new TextBlock
+                Background = BrushOf("KoInfoSoftBrush"),
+                BorderBrush = BrushOf("KoInfoBrush"),
+                BorderThickness = new Thickness(1),
+                Child = new StackPanel
                 {
-                    Text = "Start by clicking 'Load Recommended' for a regular term load, or pick individual subjects below for irregular/retake enrollment.",
-                    FontSize = 12,
-                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
-                    TextWrapping = TextWrapping.Wrap,
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 10,
+                    Children =
+                    {
+                        new FontIcon { Glyph = "\uE946", FontSize = 15, Foreground = BrushOf("KoInfoBrush"), VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock
+                        {
+                            Text = "Start by clicking 'Load Recommended' above for a regular term load, or pick individual subjects below for irregular/retake enrollment.",
+                            FontSize = 12.5,
+                            Foreground = BrushOf("TextFillColorPrimaryBrush"),
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                    },
                 },
             });
             return;
@@ -888,128 +982,96 @@ public sealed partial class EnrollmentCreatePage : Page
             item.ComputedLaboratoryFee = labF;
             item.ComputedModularFee = modF;
 
+            var accentBarKey = item.ExcludeFromTuition
+                ? "KoDangerBrush"
+                : (item.IsModular ? "KoInfoBrush" : (item.HasCustomUnits ? "KoWarningBrush" : "KoSuccessBrush"));
+            var cardBgKey = item.ExcludeFromTuition
+                ? "KoDangerSoftBrush"
+                : (item.IsModular ? "KoInfoSoftBrush" : (item.HasCustomUnits ? "KoWarningSoftBrush" : "CardBackgroundFillColorDefaultBrush"));
+
             var card = new Border
             {
-                Padding = new Thickness(12, 9, 12, 9),
-                CornerRadius = new CornerRadius(6),
-                Background = BrushOf("KoSurfaceSubtleBrush"),
-                BorderBrush = BrushOf(item.HasCustomUnits || item.IsModular || item.ExcludeFromTuition ? "KoBrandAccentBrush" : "CardStrokeColorDefaultBrush"),
+                Padding = new Thickness(10, 10, 12, 10),
+                CornerRadius = new CornerRadius(7),
+                Background = BrushOf(cardBgKey),
+                BorderBrush = BrushOf(item.HasCustomUnits || item.IsModular || item.ExcludeFromTuition ? accentBarKey : "CardStrokeColorDefaultBrush"),
                 BorderThickness = new Thickness(1),
             };
 
-            var row = new Grid { ColumnSpacing = 10 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var cardLayout = new Grid { ColumnSpacing = 10 };
+            cardLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            cardLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            // Left: code + title + badges
-            var left = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-            var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            head.Children.Add(new TextBlock { Text = item.Code, FontFamily = mono, FontSize = 12.5, FontWeight = FontWeights.SemiBold });
-            head.Children.Add(new TextBlock { Text = item.Title, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis });
-            left.Children.Add(head);
-
-            var badges = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-            if (item.Code.Contains("NSTP", StringComparison.OrdinalIgnoreCase))
-                badges.Children.Add(BuildMiniBadge("NSTP 0.5×", "KoInfoSoftBrush", "KoInfoBrush"));
-            if (item.IsFailedRetake)
-                badges.Children.Add(BuildMiniBadge("Retake", "KoWarningSoftBrush", "KoWarningBrush"));
-            if (!item.PrerequisiteSatisfied)
-                badges.Children.Add(BuildMiniBadge($"Prereq: {item.MissingPrerequisite}", "KoDangerSoftBrush", "KoDangerBrush"));
-            if (!item.HasClasses)
-                badges.Children.Add(BuildMiniBadge("No Classes", "KoWarningSoftBrush", "KoWarningBrush"));
-            if (item.HasFeeOverride)
-                badges.Children.Add(BuildMiniBadge("Fee Override", "KoInfoSoftBrush", "KoInfoBrush"));
-            if (badges.Children.Count > 0) left.Children.Add(badges);
-
-            // Units / Mode editor button (Lab-Only, Lec-Only, Custom)
-            var captured = item;
-            var unitsBtn = new Button
+            var leftBar = new Border
             {
-                Padding = new Thickness(9, 4, 9, 4),
+                Width = 4,
+                CornerRadius = new CornerRadius(2),
+                Background = BrushOf(accentBarKey),
+            };
+
+            var contentStack = new StackPanel { Spacing = 8 };
+
+            // Line 1: Full code pill + full readable title + bold price + remove button
+            var topRow = new Grid { ColumnSpacing = 10 };
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var titleGrid = new Grid { ColumnSpacing = 8 };
+            titleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            titleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var codePill = new Border
+            {
+                Padding = new Thickness(8, 2, 8, 3),
                 CornerRadius = new CornerRadius(4),
+                Background = BrushOf(item.IsModular ? "KoInfoBrush" : "KoInfoSoftBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
-                Background = BrushOf(item.HasCustomUnits ? "KoBrandAccentSoftBrush" : "CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = BrushOf(item.HasCustomUnits ? "KoBrandAccentBrush" : "CardStrokeColorDefaultBrush"),
-                Content = new StackPanel
+                Child = new TextBlock
                 {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 5,
-                    Children =
-                    {
-                        new TextBlock { Text = item.UnitModeBadgeText, FontSize = 11.5, FontWeight = FontWeights.SemiBold },
-                        new FontIcon { Glyph = "\uE70F", FontSize = 10 },
-                    },
+                    Text = item.Code,
+                    FontFamily = mono,
+                    FontSize = 12,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = BrushOf(item.IsModular ? "TextOnAccentFillColorPrimaryBrush" : "KoInfoBrush"),
                 },
             };
-            ToolTipService.SetToolTip(unitsBtn, "Configure Lecture/Lab units (Full, Lec Only, Lab Only, Custom) & fee overrides");
-            unitsBtn.Click += async (_, _) => await OpenUnitEditorAsync(captured);
-
-            // Quick Modular toggle pill
-            var modBtn = new ToggleButton
+            var titleTxt = new TextBlock
             {
-                Content = "Mod",
-                IsChecked = item.IsModular,
-                Padding = new Thickness(8, 4, 8, 4),
-                FontSize = 11.5,
+                Text = item.Title,
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            ToolTipService.SetToolTip(modBtn, $"Toggle Modular Learning Mode (+₱{ActiveBillingConfig.ModularFee:N0}, non-discounted)");
-            modBtn.Click += (_, _) =>
-            {
-                captured.IsModular = modBtn.IsChecked == true;
-                _isDirty = true;
-                RenderSelectedSubjects();
-                ScheduleFeeRecalc();
-                PersistDraftIfArmed();
-            };
-
-            // Quick Exclude-from-tuition toggle pill
-            var exclBtn = new ToggleButton
-            {
-                Content = "Excl",
-                IsChecked = item.ExcludeFromTuition,
-                IsEnabled = CanManageTuitionFees,
-                Padding = new Thickness(8, 4, 8, 4),
-                FontSize = 11.5,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            ToolTipService.SetToolTip(exclBtn, CanManageTuitionFees
-                ? "Exclude this subject from tuition billing (₱0.00)"
-                : "Requires tuition fee management permission");
-            exclBtn.Click += (_, _) =>
-            {
-                captured.ExcludeFromTuition = exclBtn.IsChecked == true;
-                _isDirty = true;
-                RenderSelectedSubjects();
-                ScheduleFeeRecalc();
-                PersistDraftIfArmed();
-            };
+            Grid.SetColumn(codePill, 0);
+            Grid.SetColumn(titleTxt, 1);
+            titleGrid.Children.Add(codePill);
+            titleGrid.Children.Add(titleTxt);
 
             // Computed row fee
-            var feeText = new TextBlock
-            {
-                Text = item.ExcludeFromTuition ? "Excluded" : $"₱{item.ComputedTotalFee:N2}",
-                FontFamily = mono,
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                MinWidth = 78,
-                TextAlignment = TextAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = BrushOf(item.ExcludeFromTuition ? "TextFillColorTertiaryBrush" : "TextFillColorPrimaryBrush"),
-            };
+            FrameworkElement feeElement = item.ExcludeFromTuition
+                ? BuildIconBadge("\uE8EC", "Excluded · ₱0.00", "KoDangerSoftBrush", "KoDangerBrush")
+                : new TextBlock
+                {
+                    Text = $"₱{item.ComputedTotalFee:N2}",
+                    FontFamily = mono,
+                    FontSize = 14,
+                    FontWeight = FontWeights.Bold,
+                    TextAlignment = TextAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = BrushOf(item.IsModular ? "KoInfoBrush" : "KoSuccessBrush"),
+                };
 
-            // Remove button
+            var captured = item;
             var removeBtn = new Button
             {
-                Padding = new Thickness(7, 4, 7, 4),
-                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
+                Padding = new Thickness(7, 5, 7, 5),
+                CornerRadius = new CornerRadius(5),
+                Background = BrushOf("KoDangerSoftBrush"),
                 BorderThickness = new Thickness(0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Content = new FontIcon { Glyph = "\uE711", FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+                Content = new FontIcon { Glyph = "\uE711", FontSize = 11, Foreground = BrushOf("KoDangerBrush") },
             };
             ToolTipService.SetToolTip(removeBtn, "Remove subject from load");
             removeBtn.Click += (_, _) =>
@@ -1023,20 +1085,140 @@ public sealed partial class EnrollmentCreatePage : Page
                 PersistDraftIfArmed();
             };
 
-            Grid.SetColumn(left, 0);
-            Grid.SetColumn(unitsBtn, 1);
-            Grid.SetColumn(modBtn, 2);
-            Grid.SetColumn(exclBtn, 3);
-            Grid.SetColumn(feeText, 4);
-            Grid.SetColumn(removeBtn, 5);
-            row.Children.Add(left);
-            row.Children.Add(unitsBtn);
-            row.Children.Add(modBtn);
-            row.Children.Add(exclBtn);
-            row.Children.Add(feeText);
-            row.Children.Add(removeBtn);
+            Grid.SetColumn(titleGrid, 0);
+            Grid.SetColumn(feeElement, 1);
+            Grid.SetColumn(removeBtn, 2);
+            topRow.Children.Add(titleGrid);
+            topRow.Children.Add(feeElement);
+            topRow.Children.Add(removeBtn);
+            contentStack.Children.Add(topRow);
 
-            card.Child = row;
+            // Line 2: Spacious action controls + status pills
+            var controlsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
+
+            // Units / Mode editor button (Lab-Only, Lec-Only, Custom) — guaranteed warm amber when modified!
+            var unitGlyph = item.UnitModeKey == "lab_only" ? "\uE945" : (item.UnitModeKey == "lecture_only" ? "\uE82D" : "\uE70F");
+            var unitsBtn = new Button
+            {
+                Padding = new Thickness(10, 4, 10, 5),
+                CornerRadius = new CornerRadius(5),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = BrushOf(item.HasCustomUnits ? "KoWarningSoftBrush" : "KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf(item.HasCustomUnits ? "KoWarningBrush" : "CardStrokeColorDefaultBrush"),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    Children =
+                    {
+                        new FontIcon { Glyph = unitGlyph, FontSize = 11, Foreground = BrushOf(item.HasCustomUnits ? "KoWarningBrush" : "TextFillColorSecondaryBrush") },
+                        new TextBlock
+                        {
+                            Text = item.UnitModeBadgeText,
+                            FontSize = 12,
+                            FontWeight = FontWeights.SemiBold,
+                            Foreground = BrushOf(item.HasCustomUnits ? "KoWarningBrush" : "TextFillColorPrimaryBrush"),
+                        },
+                    },
+                },
+            };
+            ToolTipService.SetToolTip(unitsBtn, "Click to configure Lecture / Lab units (Full, Lec Only, Lab Only, Custom) & fee overrides");
+            unitsBtn.Click += async (_, _) => await OpenUnitEditorAsync(captured);
+            controlsRow.Children.Add(unitsBtn);
+
+            // Clear Modular button (explicit blue glow when active)
+            var modBtn = new Button
+            {
+                Padding = new Thickness(10, 4, 10, 5),
+                CornerRadius = new CornerRadius(5),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = BrushOf(item.IsModular ? "KoInfoBrush" : "KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf(item.IsModular ? "KoInfoBrush" : "CardStrokeColorDefaultBrush"),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    Children =
+                    {
+                        new FontIcon { Glyph = "\uE736", FontSize = 11, Foreground = BrushOf(item.IsModular ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush") },
+                        new TextBlock
+                        {
+                            Text = item.IsModular ? "Modular (+₱2,400)" : "Modular",
+                            FontSize = 12,
+                            FontWeight = FontWeights.SemiBold,
+                            Foreground = BrushOf(item.IsModular ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"),
+                        },
+                    },
+                },
+            };
+            ToolTipService.SetToolTip(modBtn, $"Toggle Modular Learning Mode (+₱{ActiveBillingConfig.ModularFee:N0}, non-discounted)");
+            modBtn.Click += (_, _) =>
+            {
+                captured.IsModular = !captured.IsModular;
+                _isDirty = true;
+                RenderSelectedSubjects();
+                ScheduleFeeRecalc();
+                PersistDraftIfArmed();
+            };
+            controlsRow.Children.Add(modBtn);
+
+            // Clear Exclude button (explicit warning/danger glow when active)
+            var exclBtn = new Button
+            {
+                IsEnabled = CanManageTuitionFees,
+                Padding = new Thickness(10, 4, 10, 5),
+                CornerRadius = new CornerRadius(5),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = BrushOf(item.ExcludeFromTuition ? "KoDangerBrush" : "KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf(item.ExcludeFromTuition ? "KoDangerBrush" : "CardStrokeColorDefaultBrush"),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    Children =
+                    {
+                        new FontIcon { Glyph = item.ExcludeFromTuition ? "\uE73E" : "\uE8EC", FontSize = 11, Foreground = BrushOf(item.ExcludeFromTuition ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush") },
+                        new TextBlock
+                        {
+                            Text = item.ExcludeFromTuition ? "Excluded" : "Exclude",
+                            FontSize = 12,
+                            FontWeight = FontWeights.SemiBold,
+                            Foreground = BrushOf(item.ExcludeFromTuition ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"),
+                        },
+                    },
+                },
+            };
+            ToolTipService.SetToolTip(exclBtn, CanManageTuitionFees
+                ? "Exclude this subject from tuition billing (₱0.00)"
+                : "Requires tuition fee management permission");
+            exclBtn.Click += (_, _) =>
+            {
+                captured.ExcludeFromTuition = !captured.ExcludeFromTuition;
+                _isDirty = true;
+                RenderSelectedSubjects();
+                ScheduleFeeRecalc();
+                PersistDraftIfArmed();
+            };
+            controlsRow.Children.Add(exclBtn);
+
+            if (item.Code.Contains("NSTP", StringComparison.OrdinalIgnoreCase))
+                controlsRow.Children.Add(BuildIconBadge("\uE946", "NSTP 50%", "KoInfoSoftBrush", "KoInfoBrush"));
+            if (item.IsFailedRetake)
+                controlsRow.Children.Add(BuildIconBadge("\uE72C", "Retake", "KoWarningSoftBrush", "KoWarningBrush"));
+            if (!item.PrerequisiteSatisfied)
+                controlsRow.Children.Add(BuildIconBadge("\uE7BA", $"Prereq: {item.MissingPrerequisite}", "KoDangerSoftBrush", "KoDangerBrush"));
+            if (!item.HasClasses)
+                controlsRow.Children.Add(BuildIconBadge("\uE787", "No Classes", "KoWarningSoftBrush", "KoWarningBrush"));
+            if (item.HasFeeOverride)
+                controlsRow.Children.Add(BuildIconBadge("\uE8C7", "Custom Price", "KoInfoSoftBrush", "KoInfoBrush"));
+
+            contentStack.Children.Add(controlsRow);
+
+            Grid.SetColumn(leftBar, 0);
+            Grid.SetColumn(contentStack, 1);
+            cardLayout.Children.Add(leftBar);
+            cardLayout.Children.Add(contentStack);
+            card.Child = cardLayout;
             SelectedSubjectsListPanel.Children.Add(card);
         }
     }
@@ -1084,45 +1266,59 @@ public sealed partial class EnrollmentCreatePage : Page
 
             var border = new Border
             {
-                Padding = new Thickness(12, 8, 12, 8),
-                CornerRadius = new CornerRadius(5),
-                Background = BrushOf(isAdded ? "KoBrandAccentSoftBrush" : "CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = BrushOf(isAdded ? "KoBrandAccentBrush" : "CardStrokeColorDefaultBrush"),
+                Padding = new Thickness(12, 9, 12, 9),
+                CornerRadius = new CornerRadius(6),
+                Background = BrushOf(isAdded ? "KoSuccessSoftBrush" : "CardBackgroundFillColorDefaultBrush"),
+                BorderBrush = BrushOf(isAdded ? "KoSuccessBrush" : "CardStrokeColorDefaultBrush"),
                 BorderThickness = new Thickness(1),
             };
 
             var g = new Grid { ColumnSpacing = 10 };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var left = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            top.Children.Add(new TextBlock { Text = sub.Code, FontFamily = mono, FontSize = 12, FontWeight = FontWeights.SemiBold });
-            top.Children.Add(new TextBlock { Text = sub.Title, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis });
+            var left = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
+            top.Children.Add(new Border
+            {
+                Padding = new Thickness(6, 1, 6, 2),
+                CornerRadius = new CornerRadius(4),
+                Background = BrushOf(isAdded ? "KoSuccessBrush" : "KoInfoSoftBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = sub.Code,
+                    FontFamily = mono,
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = BrushOf(isAdded ? "TextOnAccentFillColorPrimaryBrush" : "KoInfoBrush"),
+                },
+            });
+            top.Children.Add(new TextBlock { Text = sub.Title, FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
             left.Children.Add(top);
 
             var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            meta.Children.Add(new TextBlock
-            {
-                Text = $"Yr {sub.AcademicYear} · Sem {sub.Semester} · {(int)sub.Lecture}L + {(int)sub.Laboratory}Lab ({sub.Units:0.#}u)",
-                FontSize = 11,
-                Foreground = BrushOf("TextFillColorSecondaryBrush"),
-            });
-            if (sub.Recommended) meta.Children.Add(BuildMiniBadge("Recommended", "KoSuccessSoftBrush", "KoSuccessBrush"));
-            if (sub.AlreadyPassed) meta.Children.Add(BuildMiniBadge("Passed", "KoInfoSoftBrush", "KoInfoBrush"));
-            if (sub.IsFailedRetake) meta.Children.Add(BuildMiniBadge("Retake", "KoWarningSoftBrush", "KoWarningBrush"));
-            if (!sub.PrerequisiteSatisfied) meta.Children.Add(BuildMiniBadge($"Prereq: {sub.MissingPrerequisite}", "KoDangerSoftBrush", "KoDangerBrush"));
-            if (!sub.HasClasses) meta.Children.Add(BuildMiniBadge("No Classes", "KoWarningSoftBrush", "KoWarningBrush"));
+            meta.Children.Add(BuildMiniBadge($"Yr {sub.AcademicYear} · Sem {sub.Semester}", "KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"));
+            meta.Children.Add(BuildMiniBadge($"{(int)sub.Lecture}L + {(int)sub.Laboratory}Lab ({sub.Units:0.#}u)", "KoSurfaceSubtleBrush", "TextFillColorPrimaryBrush"));
+            if (sub.Recommended) meta.Children.Add(BuildIconBadge("\uE734", "Recommended", "KoSuccessSoftBrush", "KoSuccessBrush"));
+            if (sub.AlreadyPassed) meta.Children.Add(BuildIconBadge("\uE73E", "Passed", "KoInfoSoftBrush", "KoInfoBrush"));
+            if (sub.IsFailedRetake) meta.Children.Add(BuildIconBadge("\uE72C", "Retake", "KoWarningSoftBrush", "KoWarningBrush"));
+            if (!sub.PrerequisiteSatisfied) meta.Children.Add(BuildIconBadge("\uE7BA", $"Prereq: {sub.MissingPrerequisite}", "KoDangerSoftBrush", "KoDangerBrush"));
+            if (!sub.HasClasses) meta.Children.Add(BuildIconBadge("\uE787", "No Classes", "KoWarningSoftBrush", "KoWarningBrush"));
             left.Children.Add(meta);
 
             var captured = sub;
             var toggleBtn = new Button
             {
-                Content = isAdded ? "Added ✓" : "+ Add",
-                Padding = new Thickness(10, 4, 10, 4),
+                Padding = new Thickness(11, 5, 11, 5),
+                CornerRadius = new CornerRadius(5),
                 FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
+                Background = BrushOf(isAdded ? "KoSuccessBrush" : "KoInfoSoftBrush"),
+                BorderBrush = BrushOf(isAdded ? "KoSuccessBrush" : "KoInfoBrush"),
+                Foreground = BrushOf(isAdded ? "TextOnAccentFillColorPrimaryBrush" : "KoInfoBrush"),
+                Content = isAdded ? "✓ Added" : "+ Add",
             };
             toggleBtn.Click += (_, _) =>
             {
@@ -1144,7 +1340,7 @@ public sealed partial class EnrollmentCreatePage : Page
             };
 
             Grid.SetColumn(left, 0);
-            Grid.SetColumn(toggleBtn, 2);
+            Grid.SetColumn(toggleBtn, 1);
             g.Children.Add(left);
             g.Children.Add(toggleBtn);
             border.Child = g;
@@ -1242,10 +1438,20 @@ public sealed partial class EnrollmentCreatePage : Page
         {
             var btn = new Button
             {
-                Content = $"{blockName} ({matchCount})",
                 Padding = new Thickness(10, 4, 10, 4),
-                FontSize = 11.5,
-                CornerRadius = new CornerRadius(4),
+                CornerRadius = new CornerRadius(5),
+                Background = BrushOf("KoInfoSoftBrush"),
+                BorderBrush = BrushOf("KoInfoBrush"),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    Children =
+                    {
+                        new FontIcon { Glyph = "\uE8FD", FontSize = 10.5, Foreground = BrushOf("KoInfoBrush") },
+                        new TextBlock { Text = $"{blockName} ({matchCount})", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf("KoInfoBrush") },
+                    },
+                },
             };
             var capturedBlock = blockName;
             btn.Click += (_, _) =>
@@ -1333,21 +1539,24 @@ public sealed partial class EnrollmentCreatePage : Page
             titleStack.Children.Add(new TextBlock { Text = sub.Title, FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
 
             var captured = sub;
+            var secBgKey = hasClash ? "KoDangerSoftBrush" : (sub.ClassId.HasValue ? "KoSuccessSoftBrush" : "KoWarningSoftBrush");
+            var secFgKey = hasClash ? "KoDangerBrush" : (sub.ClassId.HasValue ? "KoSuccessBrush" : "KoWarningBrush");
             var secBtn = new Button
             {
                 Padding = new Thickness(9, 4, 9, 4),
-                CornerRadius = new CornerRadius(4),
+                CornerRadius = new CornerRadius(5),
                 FontSize = 11.5,
-                Background = BrushOf(hasClash ? "KoDangerSoftBrush" : (sub.ClassId.HasValue ? "KoBrandAccentSoftBrush" : "CardBackgroundFillColorDefaultBrush")),
-                BorderBrush = BrushOf(hasClash ? "KoDangerBrush" : (sub.ClassId.HasValue ? "KoBrandAccentBrush" : "CardStrokeColorDefaultBrush")),
+                Background = BrushOf(secBgKey),
+                BorderBrush = BrushOf(secFgKey),
                 Content = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
-                    Spacing = 4,
+                    Spacing = 5,
                     Children =
                     {
-                        new TextBlock { Text = sub.ClassId.HasValue ? sub.SectionLabel : "Pick Section", FontWeight = FontWeights.SemiBold },
-                        new FontIcon { Glyph = "\uE70D", FontSize = 8.5 },
+                        new FontIcon { Glyph = hasClash ? "\uE7BA" : (sub.ClassId.HasValue ? "\uE787" : "\uE710"), FontSize = 10.5, Foreground = BrushOf(secFgKey) },
+                        new TextBlock { Text = sub.ClassId.HasValue ? sub.SectionLabel : "Pick Section", FontWeight = FontWeights.SemiBold, Foreground = BrushOf(secFgKey) },
+                        new FontIcon { Glyph = "\uE70D", FontSize = 8.5, Foreground = BrushOf(secFgKey) },
                     },
                 },
             };
@@ -1556,26 +1765,41 @@ public sealed partial class EnrollmentCreatePage : Page
         {
             var row = new Border
             {
-                Padding = new Thickness(11, 8, 11, 8),
-                CornerRadius = new CornerRadius(5),
-                Background = BrushOf("KoSurfaceSubtleBrush"),
+                Padding = new Thickness(10, 8, 11, 8),
+                CornerRadius = new CornerRadius(6),
+                Background = BrushOf("CardBackgroundFillColorDefaultBrush"),
+                BorderBrush = BrushOf("CardStrokeColorDefaultBrush"),
+                BorderThickness = new Thickness(1),
             };
             var g = new Grid { ColumnSpacing = 10 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            var iconTile = new Border
+            {
+                Width = 28,
+                Height = 28,
+                CornerRadius = new CornerRadius(6),
+                Background = BrushOf("KoInfoSoftBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new FontIcon { Glyph = "\uE825", FontSize = 12, Foreground = BrushOf("KoInfoBrush"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            };
             var nameTxt = new TextBlock { Text = fee.FeeName, FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-            var sepBadge = fee.IsSeparateTransaction ? BuildMiniBadge("Separate Receipt", "KoInfoSoftBrush", "KoInfoBrush") : new Border();
-            var amtTxt = new TextBlock { Text = $"₱{fee.Amount:N2}", FontFamily = mono, FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var sepBadge = fee.IsSeparateTransaction ? BuildIconBadge("\uE8A5", "Separate Receipt", "KoInfoSoftBrush", "KoInfoBrush") : new Border();
+            var amtTxt = new TextBlock { Text = $"₱{fee.Amount:N2}", FontFamily = mono, FontSize = 13, FontWeight = FontWeights.Bold, Foreground = BrushOf("KoBrandAccentTextBrush"), VerticalAlignment = VerticalAlignment.Center };
 
             var captured = fee;
             var delBtn = new Button
             {
                 Padding = new Thickness(7, 4, 7, 4),
+                CornerRadius = new CornerRadius(5),
+                Background = BrushOf("KoDangerSoftBrush"),
+                BorderThickness = new Thickness(0),
                 IsEnabled = CanManageTuitionFees,
-                Content = new FontIcon { Glyph = "\uE74D", FontSize = 11 },
+                Content = new FontIcon { Glyph = "\uE74D", FontSize = 11, Foreground = BrushOf("KoDangerBrush") },
             };
             delBtn.Click += (_, _) =>
             {
@@ -1586,10 +1810,12 @@ public sealed partial class EnrollmentCreatePage : Page
                 PersistDraftIfArmed();
             };
 
-            Grid.SetColumn(nameTxt, 0);
-            Grid.SetColumn(sepBadge, 1);
-            Grid.SetColumn(amtTxt, 2);
-            Grid.SetColumn(delBtn, 3);
+            Grid.SetColumn(iconTile, 0);
+            Grid.SetColumn(nameTxt, 1);
+            Grid.SetColumn(sepBadge, 2);
+            Grid.SetColumn(amtTxt, 3);
+            Grid.SetColumn(delBtn, 4);
+            g.Children.Add(iconTile);
             g.Children.Add(nameTxt);
             g.Children.Add(sepBadge);
             g.Children.Add(amtTxt);
@@ -1892,11 +2118,15 @@ public sealed partial class EnrollmentCreatePage : Page
     {
         if (_selectedStudent is not null)
         {
+            RailStudentAvatar.DisplayName = _selectedStudent.FullName;
+            RailStudentAccentBar.Background = BrushOf(HasDuplicateEnrollment ? "KoDangerBrush" : "KoSuccessBrush");
             RailStudentNameText.Text = _selectedStudent.FullName;
             RailStudentSubText.Text = $"{_selectedStudent.StudentId} · {GetSelectedCourseCode()} · Year {GetSelectedYearLevel()}";
         }
         else
         {
+            RailStudentAvatar.DisplayName = "Student";
+            RailStudentAccentBar.Background = BrushOf("KoInfoBrush");
             RailStudentNameText.Text = "No student selected yet";
             RailStudentSubText.Text = "Choose a student in Step 1";
         }
@@ -1904,18 +2134,21 @@ public sealed partial class EnrollmentCreatePage : Page
         var totalUnits = TotalSelectedUnits;
         var cap = _studentContext?.RecommendedUnitCap ?? 24;
         RailUnitsText.Text = $"{totalUnits} / {cap} units";
+        RailUnitsPill.Background = BrushOf(totalUnits > cap ? "KoWarningSoftBrush" : (totalUnits > 0 ? "KoInfoSoftBrush" : "KoSurfaceSubtleBrush"));
+        RailUnitsText.Foreground = BrushOf(totalUnits > cap ? "KoWarningBrush" : (totalUnits > 0 ? "KoInfoBrush" : "TextFillColorSecondaryBrush"));
         RailUnitsBar.Maximum = cap;
         RailUnitsBar.Value = Math.Min(totalUnits, cap);
-        RailUnitsBar.Foreground = BrushOf(totalUnits > cap ? "KoWarningBrush" : "AccentFillColorDefaultBrush");
+        RailUnitsBar.Foreground = BrushOf(totalUnits > cap ? "KoWarningBrush" : "KoInfoBrush");
 
         var lecU = _selectedSubjects.Sum(s => s.EnrolledLectureUnits);
         var labU = _selectedSubjects.Sum(s => s.EnrolledLaboratoryUnits);
         var modC = _selectedSubjects.Count(s => s.IsModular);
         var exclC = _selectedSubjects.Count(s => s.ExcludeFromTuition);
-        var unitParts = new List<string> { $"{_selectedSubjects.Count} subj", $"{lecU}L + {labU}Lab" };
-        if (modC > 0) unitParts.Add($"{modC} modular");
-        if (exclC > 0) unitParts.Add($"{exclC} excluded");
-        RailUnitsBreakdownText.Text = string.Join(" · ", unitParts);
+        RailUnitChipsPanel.Children.Clear();
+        RailUnitChipsPanel.Children.Add(BuildMiniBadge($"{lecU} Lec", "KoInfoSoftBrush", "KoInfoBrush"));
+        if (labU > 0) RailUnitChipsPanel.Children.Add(BuildMiniBadge($"{labU} Lab", "KoWarningSoftBrush", "KoWarningBrush"));
+        if (modC > 0) RailUnitChipsPanel.Children.Add(BuildMiniBadge($"{modC} Modular", "KoInfoSoftBrush", "KoInfoBrush"));
+        if (exclC > 0) RailUnitChipsPanel.Children.Add(BuildMiniBadge($"{exclC} Excl", "KoDangerSoftBrush", "KoDangerBrush"));
 
         // Compute display values (prefer server calculation; fall back to instant local math)
         double grossLec, discAmt, labFee, modFee, misc, addTotal, lateFee, overall;
@@ -1959,35 +2192,35 @@ public sealed partial class EnrollmentCreatePage : Page
         RailFeeBreakdownGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var rowIdx = 0;
-        AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Gross Lecture", $"₱{grossLec:N2}");
-        if (discAmt > 0) AddFeeRow(RailFeeBreakdownGrid, rowIdx++, $"Discount ({SafeNum(CustomDiscountPercentBox):0.#}%)", $"-₱{discAmt:N2}", "KoSuccessBrush");
-        AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Laboratory", $"₱{labFee:N2}");
-        if (modFee > 0) AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Modular Surcharge", $"₱{modFee:N2}", "KoInfoBrush");
-        AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Miscellaneous", $"₱{misc:N2}");
-        if (addTotal > 0) AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Additional Fees", $"₱{addTotal:N2}");
-        if (lateFee > 0) AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Late Registration", $"₱{lateFee:N2}", "KoWarningBrush");
+        AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Gross Lecture", $"₱{grossLec:N2}", glyph: "\uE82D", iconBrushKey: "KoInfoBrush");
+        if (discAmt > 0) AddFeeRow(RailFeeBreakdownGrid, rowIdx++, $"Discount ({SafeNum(CustomDiscountPercentBox):0.#}%)", $"-₱{discAmt:N2}", "KoSuccessBrush", "\uE8EC", "KoSuccessBrush");
+        AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Laboratory", $"₱{labFee:N2}", glyph: "\uE945", iconBrushKey: "KoWarningBrush");
+        if (modFee > 0) AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Modular Surcharge", $"₱{modFee:N2}", "KoInfoBrush", "\uE736", "KoInfoBrush");
+        AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Miscellaneous", $"₱{misc:N2}", glyph: "\uE71D", iconBrushKey: "TextFillColorSecondaryBrush");
+        if (addTotal > 0) AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Additional Fees", $"₱{addTotal:N2}", "KoBrandAccentTextBrush", "\uE825", "KoBrandAccentTextBrush");
+        if (lateFee > 0) AddFeeRow(RailFeeBreakdownGrid, rowIdx++, "Late Registration", $"₱{lateFee:N2}", "KoWarningBrush", "\uE7BA", "KoWarningBrush");
 
         RailTotalTuitionText.Text = $"₱{overall:N2}";
         RailDownpaymentText.Text = $"₱{SafeNum(DownpaymentBox):N2}";
 
-        // Readiness Pills
+        // Readiness Pills with clear semantic icons
         RailReadinessPanel.Children.Clear();
         if (_selectedStudent is null)
-            RailReadinessPanel.Children.Add(BuildMiniBadge("1. Select a student", "KoInfoSoftBrush", "KoInfoBrush"));
+            RailReadinessPanel.Children.Add(BuildIconBadge("\uE77B", "1. Select a student", "KoInfoSoftBrush", "KoInfoBrush", stretch: true));
         else if (HasDuplicateEnrollment)
-            RailReadinessPanel.Children.Add(BuildMiniBadge("Duplicate enrollment in term", "KoDangerSoftBrush", "KoDangerBrush"));
+            RailReadinessPanel.Children.Add(BuildIconBadge("\uEA39", "Duplicate enrollment in term", "KoDangerSoftBrush", "KoDangerBrush", stretch: true));
         else
-            RailReadinessPanel.Children.Add(BuildMiniBadge("Student verified", "KoSuccessSoftBrush", "KoSuccessBrush"));
+            RailReadinessPanel.Children.Add(BuildIconBadge("\uE73E", "Student verified", "KoSuccessSoftBrush", "KoSuccessBrush", stretch: true));
 
         if (_selectedSubjects.Count == 0)
-            RailReadinessPanel.Children.Add(BuildMiniBadge("2. Add subjects to load", "KoWarningSoftBrush", "KoWarningBrush"));
+            RailReadinessPanel.Children.Add(BuildIconBadge("\uE82D", "2. Add subjects to load", "KoWarningSoftBrush", "KoWarningBrush", stretch: true));
         else
-            RailReadinessPanel.Children.Add(BuildMiniBadge($"{_selectedSubjects.Count} subjects ({totalUnits}u)", "KoSuccessSoftBrush", "KoSuccessBrush"));
+            RailReadinessPanel.Children.Add(BuildIconBadge("\uE73E", $"{_selectedSubjects.Count} subjects ({totalUnits} units)", "KoSuccessSoftBrush", "KoSuccessBrush", stretch: true));
 
         if (_activeConflicts.Count > 0)
-            RailReadinessPanel.Children.Add(BuildMiniBadge($"{_activeConflicts.Count} Schedule Clash(es)", "KoDangerSoftBrush", "KoDangerBrush"));
+            RailReadinessPanel.Children.Add(BuildIconBadge("\uE7BA", $"{_activeConflicts.Count} Schedule Clash(es)", "KoDangerSoftBrush", "KoDangerBrush", stretch: true));
         if ((_studentContext?.BlockingHoldsCount ?? 0) > 0)
-            RailReadinessPanel.Children.Add(BuildMiniBadge($"{_studentContext!.BlockingHoldsCount} Blocking Hold(s)", "KoDangerSoftBrush", "KoDangerBrush"));
+            RailReadinessPanel.Children.Add(BuildIconBadge("\uEA39", $"{_studentContext!.BlockingHoldsCount} Blocking Hold(s)", "KoDangerSoftBrush", "KoDangerBrush", stretch: true));
     }
 
     // ======================== SUBMISSION ========================
@@ -2279,55 +2512,100 @@ public sealed partial class EnrollmentCreatePage : Page
         Child = new TextBlock { Text = text, FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf(fgKey) },
     };
 
-    private void AddFeeRow(Grid grid, int row, string label, string value, string? valueBrushKey = null)
+    private Border BuildIconBadge(string glyph, string text, string bgKey, string fgKey, bool stretch = false) => new()
+    {
+        Padding = new Thickness(8, 3, 9, 4),
+        CornerRadius = new CornerRadius(5),
+        HorizontalAlignment = stretch ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
+        Background = BrushOf(bgKey),
+        Child = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children =
+            {
+                new FontIcon { Glyph = glyph, FontSize = 11, Foreground = BrushOf(fgKey), VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = text, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = BrushOf(fgKey), VerticalAlignment = VerticalAlignment.Center },
+            },
+        },
+    };
+
+    private void AddFeeRow(Grid grid, int row, string label, string value, string? valueBrushKey = null, string? glyph = null, string? iconBrushKey = null)
     {
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var l = new TextBlock { Text = label, FontSize = 12, Foreground = BrushOf("TextFillColorSecondaryBrush") };
+        FrameworkElement leftElem;
+        if (!string.IsNullOrWhiteSpace(glyph))
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            sp.Children.Add(new FontIcon { Glyph = glyph, FontSize = 11, Foreground = BrushOf(iconBrushKey ?? "TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = BrushOf("TextFillColorPrimaryBrush"), VerticalAlignment = VerticalAlignment.Center });
+            leftElem = sp;
+        }
+        else
+        {
+            leftElem = new TextBlock { Text = label, FontSize = 12, Foreground = BrushOf("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
+        }
         var v = new TextBlock
         {
             Text = value,
             FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-            FontSize = 12,
+            FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
             Foreground = valueBrushKey is not null ? BrushOf(valueBrushKey) : BrushOf("TextFillColorPrimaryBrush"),
         };
-        Grid.SetRow(l, row); Grid.SetColumn(l, 0);
+        Grid.SetRow(leftElem, row); Grid.SetColumn(leftElem, 0);
         Grid.SetRow(v, row); Grid.SetColumn(v, 1);
-        grid.Children.Add(l);
+        grid.Children.Add(leftElem);
         grid.Children.Add(v);
     }
 
     private void AddChecklistRow(StackPanel panel, string status, string title, string detail)
     {
-        var (glyph, bgKey, fgKey) = status switch
+        var (glyph, bgKey, fgKey, statusPill) = status switch
         {
-            "ok" => ("\uE73E", "KoSuccessSoftBrush", "KoSuccessBrush"),
-            "warn" => ("\uE7BA", "KoWarningSoftBrush", "KoWarningBrush"),
-            _ => ("\uEA39", "KoDangerSoftBrush", "KoDangerBrush"),
+            "ok" => ("\uE73E", "KoSuccessSoftBrush", "KoSuccessBrush", "Ready"),
+            "warn" => ("\uE7BA", "KoWarningSoftBrush", "KoWarningBrush", "Review"),
+            _ => ("\uEA39", "KoDangerSoftBrush", "KoDangerBrush", "Action Needed"),
+        };
+        var card = new Border
+        {
+            Padding = new Thickness(11, 8, 11, 8),
+            CornerRadius = new CornerRadius(6),
+            Background = BrushOf(status == "ok" ? "KoSurfaceSubtleBrush" : bgKey),
+            BorderBrush = BrushOf(status == "ok" ? "CardStrokeColorDefaultBrush" : fgKey),
+            BorderThickness = new Thickness(1),
         };
         var row = new Grid { ColumnSpacing = 10 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var iconBox = new Border
         {
-            Width = 24,
-            Height = 24,
-            CornerRadius = new CornerRadius(12),
-            Background = BrushOf(bgKey),
+            Width = 26,
+            Height = 26,
+            CornerRadius = new CornerRadius(13),
+            Background = BrushOf(fgKey),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = new FontIcon { Glyph = glyph, FontSize = 11, Foreground = BrushOf(fgKey), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            Child = new FontIcon { Glyph = glyph, FontSize = 11.5, Foreground = BrushOf("TextOnAccentFillColorPrimaryBrush"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
         };
-        var textStack = new StackPanel { Spacing = 1 };
-        textStack.Children.Add(new TextBlock { Text = title, FontSize = 12.5, FontWeight = FontWeights.SemiBold });
+        var textStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        textStack.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold });
         textStack.Children.Add(new TextBlock { Text = detail, FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush"), TextWrapping = TextWrapping.Wrap });
+
+        var pill = BuildMiniBadge(statusPill, bgKey, fgKey);
+        pill.VerticalAlignment = VerticalAlignment.Center;
 
         Grid.SetColumn(iconBox, 0);
         Grid.SetColumn(textStack, 1);
+        Grid.SetColumn(pill, 2);
         row.Children.Add(iconBox);
         row.Children.Add(textStack);
-        panel.Children.Add(row);
+        row.Children.Add(pill);
+        card.Child = row;
+        panel.Children.Add(card);
     }
 
     private static Windows.UI.Color ParseHexColor(string hex)

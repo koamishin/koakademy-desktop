@@ -385,6 +385,31 @@ public sealed partial class MainWindow : Window
             _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
             await Task.Delay(300);
 
+            try
+            {
+                var sampleDraft = new Views.Enrollments.EnrollmentSubjectDraft
+                {
+                    SubjectId = 1,
+                    Code = "PATHFIT 2",
+                    Title = "Physical Activities Toward Health and Fitness: Exercise Based Fitness Activities",
+                    DefaultLectureUnits = 2,
+                    DefaultLaboratoryUnits = 0,
+                    EnrolledLectureUnits = 2,
+                    EnrolledLaboratoryUnits = 0,
+                    LecPerUnit = 550,
+                    LabPerUnit = 1200,
+                };
+                var unitDlg = new Views.Enrollments.Controls.SubjectUnitEditorDialog(sampleDraft, null, true) { XamlRoot = RootLayout.XamlRoot };
+                var unitTask = unitDlg.ShowAsync().AsTask();
+                await Task.Delay(900);
+                await SaveElementSnapshotAsync(unitDlg, Path.Combine(outputDir, "05n_unit_editor_dialog_dark.png"));
+                unitDlg.Hide();
+                try { await unitTask; } catch { }
+            }
+            catch
+            {
+            }
+
             NavigateToTag("enrollments.batch");
             await Task.Delay(650);
             await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05e_enrollment_batch_dark.png"));

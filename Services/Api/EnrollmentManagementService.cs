@@ -812,6 +812,109 @@ public sealed class EnrollmentManagementService
             : ApiResult<IntakeFeeCalculationDto>.Failure(res.ErrorMessage ?? "Could not calculate fees.", status: res.StatusCode);
     }
 
+    private static readonly ConcurrentDictionary<string, (double Lec, double Lab)> RateProbeCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Older KoAkademy servers do not expose per-unit course rates in /options. This derives them from the server's own
+    /// intake fee calculator (one subject at its curriculum units) so desktop subject prices match the server exactly.
+    /// </summary>
+    public async Task<(double LecPerUnit, double LabPerUnit)> ProbeCourseRatesAsync(
+        int studentRecordId,
+        string courseId,
+        IReadOnlyList<RateProbeCandidate> candidates,
+        EnrollmentBillingConfigDto? config,
+        string? schoolYear,
+        int? semester,
+        CancellationToken ct = default)
+    {
+        if (IsOfflinePreview || candidates.Count == 0 || string.IsNullOrWhiteSpace(courseId))
+        {
+            return (0, 0);
+        }
+
+        var cacheKey = $"{BaseUrl}|{courseId}";
+        if (RateProbeCache.TryGetValue(cacheKey, out var cached))
+        {
+            return cached;
+        }
+
+        var cfg = config ?? new EnrollmentBillingConfigDto();
+        var usable = candidates.Where(c => c.SubjectId > 0 && !c.Code.Contains("NSTP", StringComparison.OrdinalIgnoreCase)).ToList();
+        double lecRate = 0, labRate = 0;
+
+        async Task<IntakeFeeCalculationDto?> ProbeAsync(RateProbeCandidate c)
+        {
+            var req = new IntakeCalculateFeesRequest(
+                StudentId: studentRecordId,
+                Subjects: [new IntakeSubjectInput(c.SubjectId, null, false, false, c.Lec, c.Lab)],
+                DiscountId: null,
+                MiscellaneousFee: 0,
+                SchoolYear: schoolYear,
+                Semester: semester);
+            var res = await CalculateIntakeFeesAsync(req, ct);
+            return res.IsSuccess ? res.Data : null;
+        }
+
+        var lecCand = usable.Where(c => c.Lec > 0 && c.Lab > 0).Cast<RateProbeCandidate?>().FirstOrDefault()
+            ?? usable.Where(c => c.Lec > 0).Cast<RateProbeCandidate?>().FirstOrDefault();
+        if (lecCand is { } lc)
+        {
+            var d = await ProbeAsync(lc);
+            if (d is not null)
+            {
+                var lecFee = d.GrossLectureFee > 0 ? d.GrossLectureFee : d.LectureFee;
+                var lecBasis = string.Equals(cfg.LectureFeeBasis, "lecture_units", StringComparison.OrdinalIgnoreCase) ? lc.Lec : lc.Lec + lc.Lab;
+                if (lecFee > 0 && lecBasis > 0) lecRate = Math.Round(lecFee / lecBasis, 4);
+                if (lc.Lab > 0 && d.LaboratoryFee > 0)
+                {
+                    var labBasis = string.Equals(cfg.LaboratoryFeeBasis, "lab_units", StringComparison.OrdinalIgnoreCase) ? lc.Lab : 1.0;
+                    labRate = Math.Round(d.LaboratoryFee / labBasis, 4);
+                }
+            }
+        }
+
+        if (labRate <= 0)
+        {
+            var labCand = usable.Where(c => c.Lab > 0).Cast<RateProbeCandidate?>().FirstOrDefault();
+            if (labCand is { } bc)
+            {
+                var d = await ProbeAsync(bc);
+                if (d is not null && d.LaboratoryFee > 0)
+                {
+                    var labBasis = string.Equals(cfg.LaboratoryFeeBasis, "lab_units", StringComparison.OrdinalIgnoreCase) ? bc.Lab : 1.0;
+                    labRate = Math.Round(d.LaboratoryFee / labBasis, 4);
+                }
+            }
+        }
+
+        if (lecRate > 0)
+        {
+            RateProbeCache[cacheKey] = (lecRate, labRate);
+        }
+
+        return (lecRate, labRate);
+    }
+
+    private static string? ExplainUnsupportedEndpoint(HttpMethod method, string url, HttpStatusCode status, string? serverMessage)
+    {
+        if (status != HttpStatusCode.MethodNotAllowed && status != HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        var text = serverMessage ?? string.Empty;
+        var routeMissing = status == HttpStatusCode.MethodNotAllowed
+            || text.Contains("could not be found", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("not supported for route", StringComparison.OrdinalIgnoreCase);
+        if (!routeMissing)
+        {
+            return null;
+        }
+
+        var path = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.AbsolutePath : url;
+        return $"This server doesn't support that action yet ({method.Method} {path}). Deploy the latest KoAkademy backend with the enrollment edit API to this server, then try again.";
+    }
+
     public async Task<ApiResult<EnrollmentDetailDto>> CreateEnrollmentAsync(CreateEnrollmentRequest request, CancellationToken ct = default)
     {
         if (IsOfflinePreview)
@@ -1018,11 +1121,22 @@ public sealed class EnrollmentManagementService
                 return new EnrollmentUpdateApiResult(true, env?.Data, env?.Message ?? "Enrollment updated successfully.");
             }
 
-            var err = JsonSerializer.Deserialize(raw, EnrollmentManagementJsonContext.Default.EnrollmentUpdateErrorResponse);
+            EnrollmentUpdateErrorResponse? err = null;
+            try
+            {
+                err = JsonSerializer.Deserialize(raw, EnrollmentManagementJsonContext.Default.EnrollmentUpdateErrorResponse);
+            }
+            catch (JsonException)
+            {
+            }
+
+            var failMessage = ExplainUnsupportedEndpoint(HttpMethod.Put, url, resp.StatusCode, err?.Message)
+                ?? err?.Message
+                ?? $"Update failed ({(int)resp.StatusCode}).";
             return new EnrollmentUpdateApiResult(
                 false,
                 null,
-                err?.Message ?? $"Update failed ({(int)resp.StatusCode}).",
+                failMessage,
                 err?.RequiresGradeLossConfirmation ?? false,
                 err?.GradedSubjects);
         }
@@ -2097,6 +2211,7 @@ public sealed class EnrollmentManagementService
 
             var raw = await resp.Content.ReadAsStringAsync(ct);
             var message = TryExtractError(raw) ?? $"Request failed ({(int)resp.StatusCode}).";
+            message = ExplainUnsupportedEndpoint(method, url, resp.StatusCode, message) ?? message;
             return ApiResult<TResponse>.Failure(message, status: resp.StatusCode);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

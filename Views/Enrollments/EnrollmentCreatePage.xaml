@@ -168,15 +168,17 @@
                     <StackPanel MaxWidth="860" HorizontalAlignment="Left" Spacing="16">
                         <!-- Guided Banner -->
                         <Border Padding="14,12" CornerRadius="8" Background="{ThemeResource KoInfoSoftBrush}" BorderBrush="{ThemeResource KoInfoBrush}" BorderThickness="1">
-                            <Grid ColumnSpacing="10">
+                            <Grid ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <FontIcon Grid.Column="0" FontSize="16" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE946;" VerticalAlignment="Center" />
-                                <StackPanel Grid.Column="1" Spacing="1">
-                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Step 1 of 4 — Select Student &amp; Confirm Academic Term" TextWrapping="Wrap" />
-                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Search for an existing student below or quick-register a walk-in student, then confirm their program, year level, and semester." TextWrapping="Wrap" />
+                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="8" Background="{ThemeResource KoInfoBrush}" VerticalAlignment="Center">
+                                    <FontIcon FontSize="15" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" Glyph="&#xE77B;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{ThemeResource KoInfoBrush}" Text="Step 1 of 4 — Select Student &amp; Confirm Academic Term" TextWrapping="Wrap" />
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Search for an existing student below or quick-register a walk-in student, then confirm their program, year level, and semester." TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -185,14 +187,22 @@
                         <Border Style="{StaticResource KoCardBorderStyle}">
                             <StackPanel Spacing="12">
                                 <Grid ColumnSpacing="10">
-                                    <StackPanel Spacing="1" VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="7" Background="{ThemeResource KoInfoSoftBrush}" VerticalAlignment="Center">
+                                        <FontIcon FontSize="14" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE721;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                                         <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Find Student" />
-                                        <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Search by name, student ID, or program code." />
+                                        <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Search by full name, student ID, or program code." />
                                     </StackPanel>
-                                    <Button x:Name="QuickRegisterStudentButton" HorizontalAlignment="Right" VerticalAlignment="Center" Click="QuickRegisterStudentButton_Click">
+                                    <Button x:Name="QuickRegisterStudentButton" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Click="QuickRegisterStudentButton_Click" Style="{StaticResource AccentButtonStyle}">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <FontIcon FontSize="12" Glyph="&#xE8FA;" />
-                                            <TextBlock FontSize="12.5" Text="Quick Register Student" />
+                                            <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Quick Register Student" />
                                         </StackPanel>
                                     </Button>
                                 </Grid>
@@ -217,25 +227,31 @@
                         </Border>
 
                         <!-- Selected Student Academic Profile & Guards -->
-                        <Border x:Name="SelectedStudentCard" Style="{StaticResource KoCardBorderStyle}" Visibility="Collapsed">
+                        <Border x:Name="SelectedStudentCard" Style="{StaticResource KoCardBorderStyle}" BorderBrush="{ThemeResource KoSuccessBrush}" Visibility="Collapsed">
                             <StackPanel Spacing="12">
                                 <Grid ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <PersonPicture x:Name="SelectedStudentAvatar" Grid.Column="0" Width="44" Height="44" DisplayName="Student" />
-                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <Border Grid.Column="0" Width="4" CornerRadius="2" Background="{ThemeResource KoSuccessBrush}" />
+                                    <PersonPicture x:Name="SelectedStudentAvatar" Grid.Column="1" Width="44" Height="44" DisplayName="Student" />
+                                    <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <TextBlock x:Name="SelectedStudentNameText" FontSize="15.5" FontWeight="SemiBold" Text="" />
+                                            <TextBlock x:Name="SelectedStudentNameText" FontSize="16" FontWeight="Bold" Text="" />
+                                            <Border Style="{StaticResource KoPillBadgeStyle}" Background="{ThemeResource KoSuccessSoftBrush}">
+                                                <TextBlock FontSize="10.5" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Text="✓ Selected" />
+                                            </Border>
                                             <Border x:Name="SelectedScholarshipBadge" Style="{StaticResource KoPillBadgeStyle}" Background="{ThemeResource KoInfoSoftBrush}" Visibility="Collapsed">
                                                 <TextBlock x:Name="SelectedScholarshipText" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource KoInfoBrush}" Text="" />
                                             </Border>
                                         </StackPanel>
+                                        <StackPanel x:Name="SelectedStudentBadgesPanel" Orientation="Horizontal" Spacing="6" />
                                         <TextBlock x:Name="SelectedStudentMetaText" Style="{StaticResource KoCaptionMutedStyle}" Text="" TextWrapping="Wrap" />
                                     </StackPanel>
-                                    <Button Grid.Column="2" VerticalAlignment="Center" Click="ClearSelectedStudent_Click" Content="Change Student" FontSize="12" />
+                                    <Button Grid.Column="3" VerticalAlignment="Center" Click="ClearSelectedStudent_Click" Content="Change Student" FontSize="12" />
                                 </Grid>
 
                                 <!-- Curriculum Checklist Progress -->
@@ -262,10 +278,19 @@
                         <!-- Term & Program Configuration Card -->
                         <Border x:Name="TermConfigCard" Style="{StaticResource KoCardBorderStyle}" Visibility="Collapsed">
                             <StackPanel Spacing="12">
-                                <StackPanel Spacing="1">
-                                    <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Academic Program &amp; Term" />
-                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Confirm the program, year level, and semester for this enrollment." />
-                                </StackPanel>
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="7" Background="{ThemeResource KoBrandAccentSoftBrush}" VerticalAlignment="Center">
+                                        <FontIcon FontSize="14" Foreground="{ThemeResource KoBrandAccentTextBrush}" Glyph="&#xE7BE;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Academic Program &amp; Term" />
+                                        <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Confirm the degree program, year level, and semester for this enrollment." />
+                                    </StackPanel>
+                                </Grid>
 
                                 <Grid ColumnSpacing="12" RowSpacing="12">
                                     <Grid.ColumnDefinitions>
@@ -313,22 +338,24 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Grid Grid.Column="0" ColumnSpacing="10" VerticalAlignment="Center">
+                                <Grid Grid.Column="0" ColumnSpacing="12" VerticalAlignment="Center">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <FontIcon Grid.Column="0" FontSize="15" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE82D;" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Column="1" Spacing="1">
-                                        <TextBlock FontSize="13" FontWeight="SemiBold" Text="Step 2 of 4 — Build Study Load &amp; Configure Units / Modifiers" TextWrapping="Wrap" />
-                                        <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Add recommended or irregular subjects. Click any subject's Units pill to switch to Lab Only, Lecture Only, or Custom units, or toggle Modular / Exclude." TextWrapping="Wrap" />
+                                    <Border Grid.Column="0" Width="34" Height="34" CornerRadius="8" Background="{ThemeResource KoInfoBrush}" VerticalAlignment="Center">
+                                        <FontIcon FontSize="15" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" Glyph="&#xE82D;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="2">
+                                        <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{ThemeResource KoInfoBrush}" Text="Step 2 of 4 — Build Study Load &amp; Configure Units / Modifiers" TextWrapping="Wrap" />
+                                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Add recommended or irregular subjects. Click any subject's Units pill to switch to Lab Only, Lecture Only, or Custom units, or toggle Modular / Exclude." TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Grid>
                                 <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="8">
                                     <Button x:Name="LoadRecommendedButton" Click="LoadRecommendedButton_Click" Style="{StaticResource AccentButtonStyle}">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <FontIcon FontSize="11.5" Glyph="&#xE945;" />
-                                            <TextBlock FontSize="12" Text="Load Recommended" />
+                                            <TextBlock FontSize="12" FontWeight="SemiBold" Text="Load Recommended" />
                                         </StackPanel>
                                     </Button>
                                     <Button x:Name="ClearLoadButton" Click="ClearLoadButton_Click" Content="Clear All" FontSize="12" />
@@ -339,12 +366,22 @@
                         <!-- Selected Study Load Card -->
                         <Border Style="{StaticResource KoCardBorderStyle}">
                             <StackPanel Spacing="10">
-                                <Grid>
-                                    <StackPanel Spacing="1">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="7" Background="{ThemeResource KoSuccessSoftBrush}" VerticalAlignment="Center">
+                                        <FontIcon FontSize="14" Foreground="{ThemeResource KoSuccessBrush}" Glyph="&#xE82D;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                                         <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Selected Study Load" />
                                         <TextBlock x:Name="SelectedLoadSummaryText" Style="{StaticResource KoCaptionMutedStyle}" Text="0 subjects selected" />
                                     </StackPanel>
-                                    <TextBlock x:Name="SelectedLoadUnitsBadge" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" FontSize="13" FontWeight="SemiBold" Text="0 / 24 units" />
+                                    <Border x:Name="SelectedLoadUnitsPill" Grid.Column="2" Padding="10,4,10,5" CornerRadius="6" Background="{ThemeResource KoSuccessSoftBrush}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SelectedLoadUnitsBadge" Style="{StaticResource KoMonoTextStyle}" FontSize="13" FontWeight="Bold" Foreground="{ThemeResource KoSuccessBrush}" Text="0 / 24 units" />
+                                    </Border>
                                 </Grid>
 
                                 <StackPanel x:Name="SelectedSubjectsListPanel" Spacing="6" />
@@ -356,14 +393,18 @@
                             <StackPanel Spacing="10">
                                 <Grid ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Spacing="1">
+                                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="7" Background="{ThemeResource KoInfoSoftBrush}" VerticalAlignment="Center">
+                                        <FontIcon FontSize="14" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE721;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                                         <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Curriculum Subject Catalog" />
                                         <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Search across all year levels and semesters in this program." />
                                     </StackPanel>
-                                    <SelectorBar x:Name="CatalogFilterBar" Grid.Column="1" SelectionChanged="CatalogFilterBar_SelectionChanged">
+                                    <SelectorBar x:Name="CatalogFilterBar" Grid.Column="2" SelectionChanged="CatalogFilterBar_SelectionChanged">
                                         <SelectorBarItem IsSelected="True" Tag="recommended" Text="Recommended" />
                                         <SelectorBarItem Tag="all" Text="All" />
                                         <SelectorBarItem Tag="has_classes" Text="Has Classes" />
@@ -451,15 +492,17 @@
                 <ScrollViewer x:Name="Step4Panel" Padding="24,18,24,24" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                     <StackPanel MaxWidth="860" HorizontalAlignment="Left" Spacing="16">
                         <Border Padding="14,12" CornerRadius="8" Background="{ThemeResource KoSuccessSoftBrush}" BorderBrush="{ThemeResource KoSuccessBrush}" BorderThickness="1">
-                            <Grid ColumnSpacing="10">
+                            <Grid ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <FontIcon Grid.Column="0" FontSize="16" Foreground="{ThemeResource KoSuccessBrush}" Glyph="&#xE73E;" VerticalAlignment="Center" />
-                                <StackPanel Grid.Column="1" Spacing="1">
-                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Step 4 of 4 — Review Billing, Additional Fees &amp; Readiness" TextWrapping="Wrap" />
-                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Adjust discounts, miscellaneous or additional fees, confirm any policy overrides, and submit the enrollment." TextWrapping="Wrap" />
+                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="8" Background="{ThemeResource KoSuccessBrush}" VerticalAlignment="Center">
+                                    <FontIcon FontSize="15" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" Glyph="&#xE73E;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{ThemeResource KoSuccessBrush}" Text="Step 4 of 4 — Review Billing, Additional Fees &amp; Readiness" TextWrapping="Wrap" />
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Verify all green checks below, adjust discounts or additional fees if needed, and click 'Enroll Student' to finalize." TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -467,31 +510,55 @@
                         <!-- Pre-Submission Readiness Checklist -->
                         <Border Style="{StaticResource KoCardBorderStyle}">
                             <StackPanel Spacing="10">
-                                <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Pre-Submission Readiness Checklist" />
-                                <StackPanel x:Name="ReadinessChecklistPanel" Spacing="6" />
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="7" Background="{ThemeResource KoSuccessSoftBrush}" VerticalAlignment="Center">
+                                        <FontIcon FontSize="14" Foreground="{ThemeResource KoSuccessBrush}" Glyph="&#xE9D5;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Pre-Submission Readiness Checklist" />
+                                        <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Green items are ready. Red or amber items require attention or an audited override." />
+                                    </StackPanel>
+                                </Grid>
+                                <StackPanel x:Name="ReadinessChecklistPanel" Spacing="7" />
 
                                 <!-- Conditional Policy Overrides -->
-                                <StackPanel x:Name="Step4OverridesPanel" Spacing="8" Margin="0,6,0,0" Visibility="Collapsed">
-                                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="POLICY OVERRIDES (AUDITED)" />
-                                    <CheckBox x:Name="OverrideWindowCheck" Checked="OverrideCheck_Changed" Content="Override closed enrollment window" Unchecked="OverrideCheck_Changed" Visibility="Collapsed" />
-                                    <CheckBox x:Name="OverrideHoldsCheck" Checked="OverrideCheck_Changed" Content="Override blocking student holds" Unchecked="OverrideCheck_Changed" Visibility="Collapsed" />
-                                    <TextBox x:Name="OverrideHoldsReasonBox" MaxWidth="520" HorizontalAlignment="Left" PlaceholderText="Required audit reason for overriding student holds (min 5 chars)..." TextChanged="DraftTextField_Changed" Visibility="Collapsed" />
-                                    <CheckBox x:Name="ForceOverloadCheck" Checked="OverrideCheck_Changed" Content="Force class seat overload for full sections" Unchecked="OverrideCheck_Changed" Visibility="Collapsed" />
-                                    <CheckBox x:Name="OverrideConflictsCheck" Checked="OverrideCheck_Changed" Content="Override detected schedule time clashes" Unchecked="OverrideCheck_Changed" Visibility="Collapsed" />
-                                </StackPanel>
+                                <Border x:Name="Step4OverridesPanel" Padding="12,10" Margin="0,4,0,0" CornerRadius="6" Background="{ThemeResource KoWarningSoftBrush}" BorderBrush="{ThemeResource KoWarningBrush}" BorderThickness="1" Visibility="Collapsed">
+                                    <StackPanel Spacing="8">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="13" Foreground="{ThemeResource KoWarningBrush}" Glyph="&#xE7BA;" />
+                                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="{ThemeResource KoWarningBrush}" Text="POLICY OVERRIDES REQUIRED (AUDITED)" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="OverrideWindowCheck" Checked="OverrideCheck_Changed" Content="Override closed enrollment window" Unchecked="OverrideCheck_Changed" Visibility="Collapsed" />
+                                        <CheckBox x:Name="OverrideHoldsCheck" Checked="OverrideCheck_Changed" Content="Override blocking student holds" Unchecked="OverrideCheck_Changed" Visibility="Collapsed" />
+                                        <TextBox x:Name="OverrideHoldsReasonBox" MaxWidth="520" HorizontalAlignment="Left" PlaceholderText="Required audit reason for overriding student holds (min 5 chars)..." TextChanged="DraftTextField_Changed" Visibility="Collapsed" />
+                                        <CheckBox x:Name="ForceOverloadCheck" Checked="OverrideCheck_Changed" Content="Force class seat overload for full sections" Unchecked="OverrideCheck_Changed" Visibility="Collapsed" />
+                                        <CheckBox x:Name="OverrideConflictsCheck" Checked="OverrideCheck_Changed" Content="Override detected schedule time clashes" Unchecked="OverrideCheck_Changed" Visibility="Collapsed" />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Border>
 
                         <!-- Tuition Adjustments & Discounts Card -->
                         <Border Style="{StaticResource KoCardBorderStyle}">
                             <StackPanel Spacing="12">
-                                <Grid>
-                                    <StackPanel Spacing="1">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="7" Background="{ThemeResource KoBrandAccentSoftBrush}" VerticalAlignment="Center">
+                                        <FontIcon FontSize="14" Foreground="{ThemeResource KoBrandAccentTextBrush}" Glyph="&#xE8C7;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                                         <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Tuition Discounts &amp; Billing Adjustments" />
-                                        <TextBlock x:Name="TuitionPermissionHintText" Style="{StaticResource KoCaptionMutedStyle}" Text="Apply scholarship/discount presets, adjust miscellaneous or downpayment, or set a manual overall assessment." />
+                                        <TextBlock x:Name="TuitionPermissionHintText" Style="{StaticResource KoCaptionMutedStyle}" Text="Apply scholarship/discount presets, adjust miscellaneous or downpayment, or set a manual overall assessment." TextWrapping="Wrap" />
                                     </StackPanel>
-                                    <Button x:Name="NewDiscountPresetButton" HorizontalAlignment="Right" VerticalAlignment="Center" Click="NewDiscountPresetButton_Click" FontSize="12">
+                                    <Button x:Name="NewDiscountPresetButton" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Click="NewDiscountPresetButton_Click" FontSize="12">
                                         <StackPanel Orientation="Horizontal" Spacing="5">
                                             <FontIcon FontSize="11" Glyph="&#xE710;" />
                                             <TextBlock Text="New Discount Preset" />
@@ -528,10 +595,19 @@
                         <!-- Additional Fees Manager Card -->
                         <Border Style="{StaticResource KoCardBorderStyle}">
                             <StackPanel Spacing="10">
-                                <StackPanel Spacing="1">
-                                    <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Additional Fees" />
-                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Add laboratory kits, ID fees, or separate-receipt charges included in this enrollment." />
-                                </StackPanel>
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="7" Background="{ThemeResource KoInfoSoftBrush}" VerticalAlignment="Center">
+                                        <FontIcon FontSize="14" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE825;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Additional Fees" />
+                                        <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Add laboratory kits, ID fees, or separate-receipt charges included in this enrollment." />
+                                    </StackPanel>
+                                </Grid>
 
                                 <StackPanel x:Name="AdditionalFeesListPanel" Spacing="6" />
 
@@ -561,27 +637,50 @@
                 BorderThickness="1,0,0,0">
                 <ScrollViewer Padding="14,12,14,16" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="10">
-                        <Grid>
-                            <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="LIVE ASSESSMENT SUMMARY" />
-                            <ProgressRing x:Name="FeeCalcRing" Width="14" Height="14" HorizontalAlignment="Right" IsActive="False" Visibility="Collapsed" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="26" Height="26" CornerRadius="6" Background="{ThemeResource KoBrandAccentSoftBrush}" VerticalAlignment="Center">
+                                <FontIcon FontSize="12" Foreground="{ThemeResource KoBrandAccentTextBrush}" Glyph="&#xE8C7;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="11.5" FontWeight="Bold" Foreground="{ThemeResource KoBrandAccentTextBrush}" CharacterSpacing="60" Text="LIVE ASSESSMENT" />
+                            <ProgressRing x:Name="FeeCalcRing" Grid.Column="2" Width="14" Height="14" HorizontalAlignment="Right" IsActive="False" Visibility="Collapsed" />
                         </Grid>
 
                         <!-- Selected Student Mini Summary -->
-                        <Border Padding="11,9" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                            <StackPanel Spacing="2">
-                                <TextBlock x:Name="RailStudentNameText" FontSize="13" FontWeight="SemiBold" Text="No student selected yet" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="RailStudentSubText" Style="{StaticResource KoCaptionMutedStyle}" Text="Choose a student in Step 1" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
+                        <Border x:Name="RailStudentCard" Padding="10,8" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="RailStudentAccentBar" Grid.Column="0" Width="3" CornerRadius="2" Background="{ThemeResource KoInfoBrush}" />
+                                <PersonPicture x:Name="RailStudentAvatar" Grid.Column="1" Width="28" Height="28" DisplayName="Student" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock x:Name="RailStudentNameText" FontSize="13" FontWeight="Bold" Text="No student selected yet" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="RailStudentSubText" Style="{StaticResource KoCaptionMutedStyle}" Text="Choose a student in Step 1" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
                         </Border>
 
-                        <!-- Unit Load Gauge -->
-                        <StackPanel Spacing="5">
+                        <!-- Unit Load Gauge + Visual Chips -->
+                        <StackPanel Spacing="6">
                             <Grid>
-                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Study Load" />
-                                <TextBlock x:Name="RailUnitsText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontSize="12" FontWeight="SemiBold" Text="0 / 24 units" />
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                    <FontIcon FontSize="11.5" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE82D;" />
+                                    <TextBlock FontSize="12" FontWeight="SemiBold" Text="Study Load" />
+                                </StackPanel>
+                                <Border x:Name="RailUnitsPill" HorizontalAlignment="Right" Padding="7,1,7,2" CornerRadius="4" Background="{ThemeResource KoInfoSoftBrush}">
+                                    <TextBlock x:Name="RailUnitsText" Style="{StaticResource KoMonoTextStyle}" FontSize="11.5" FontWeight="Bold" Foreground="{ThemeResource KoInfoBrush}" Text="0 / 24 units" />
+                                </Border>
                             </Grid>
-                            <ProgressBar x:Name="RailUnitsBar" Height="6" CornerRadius="3" Maximum="24" Value="0" />
-                            <TextBlock x:Name="RailUnitsBreakdownText" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="0 subjects · 0L + 0Lab" TextWrapping="Wrap" />
+                            <ProgressBar x:Name="RailUnitsBar" Height="7" CornerRadius="3.5" Maximum="24" Value="0" />
+                            <StackPanel x:Name="RailUnitChipsPanel" Orientation="Horizontal" Spacing="4" />
+                            <TextBlock x:Name="RailUnitsBreakdownText" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="0 subjects · 0L + 0Lab" TextWrapping="Wrap" Visibility="Collapsed" />
                         </StackPanel>
 
                         <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
@@ -592,18 +691,27 @@
                         <!-- Itemized Tuition Breakdown -->
                         <Grid x:Name="RailFeeBreakdownGrid" ColumnSpacing="8" RowSpacing="6" />
 
-                        <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                        <!-- Total & Downpayment Box -->
-                        <Border Padding="12,10" CornerRadius="6" Background="{ThemeResource KoBrandAccentSoftBrush}" BorderBrush="{ThemeResource KoBrandAccentBrush}" BorderThickness="1">
-                            <StackPanel Spacing="4">
-                                <Grid>
-                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="ESTIMATED ASSESSMENT" />
-                                    <TextBlock x:Name="RailTotalTuitionText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontSize="17" FontWeight="Bold" Text="₱0.00" />
+                        <!-- Total & Downpayment Highlight Box -->
+                        <Border Padding="12,11" CornerRadius="8" Background="{ThemeResource KoBrandAccentSoftBrush}" BorderBrush="{ThemeResource KoBrandAccentBrush}" BorderThickness="1.5">
+                            <StackPanel Spacing="6">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="10.5" FontWeight="Bold" CharacterSpacing="50" Foreground="{ThemeResource KoBrandAccentTextBrush}" Text="ESTIMATED TOTAL" />
+                                        <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Assessed Term Tuition" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="RailTotalTuitionText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" FontSize="19" FontWeight="Bold" Foreground="{ThemeResource KoBrandAccentTextBrush}" Text="₱0.00" />
                                 </Grid>
+                                <Border Height="1" Background="{ThemeResource KoBrandAccentBrush}" Opacity="0.25" />
                                 <Grid>
-                                    <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Required Downpayment" />
-                                    <TextBlock x:Name="RailDownpaymentText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontSize="12" FontWeight="SemiBold" Text="₱0.00" />
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoSuccessBrush}" Glyph="&#xE8C7;" />
+                                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Required Downpayment" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="RailDownpaymentText" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" FontSize="13" FontWeight="Bold" Foreground="{ThemeResource KoSuccessBrush}" Text="₱0.00" />
                                 </Grid>
                             </StackPanel>
                         </Border>
@@ -611,7 +719,7 @@
                         <!-- Live Readiness Pills -->
                         <StackPanel Spacing="5">
                             <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="READINESS CHECK" />
-                            <StackPanel x:Name="RailReadinessPanel" Spacing="4" />
+                            <StackPanel x:Name="RailReadinessPanel" Spacing="5" />
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
