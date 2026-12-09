@@ -7,6 +7,13 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
+    <Page.KeyboardAccelerators>
+        <KeyboardAccelerator Key="F5" Invoked="AccelRefresh_Invoked" />
+        <KeyboardAccelerator Key="Number1" Modifiers="Control" Invoked="AccelTab1_Invoked" />
+        <KeyboardAccelerator Key="Number2" Modifiers="Control" Invoked="AccelTab2_Invoked" />
+        <KeyboardAccelerator Key="Number3" Modifiers="Control" Invoked="AccelTab3_Invoked" />
+    </Page.KeyboardAccelerators>
+
     <Grid Background="{ThemeResource KoWorkspaceSurfaceBrush}" RowSpacing="0">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -16,7 +23,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 1. Command Header (Exact parity with web documents/index.tsx) -->
+        <!-- 1. Native Desktop Command Header -->
         <Border Grid.Row="0" Padding="20,9" Style="{StaticResource KoCommandHeaderBarStyle}">
             <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
@@ -36,12 +43,15 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Button Width="28" Height="28" Padding="0" Click="Refresh_Click" ToolTipService.ToolTip="Refresh dossier">
+                    <Button Width="28" Height="28" Padding="0" AutomationProperties.Name="Refresh Document Studio" Click="Refresh_Click" ToolTipService.ToolTip="Refresh dossier (F5)">
                         <FontIcon FontSize="12" Glyph="&#xE72C;" />
                     </Button>
-                    <Button Height="28" Padding="10,0" Click="RemindMissing_Click" Content="Remind Student" />
-                    <Button Height="28" Padding="10,0" Click="OpenProfile_Click" Content="Student Profile" />
-                    <Button Height="28" Padding="11,0" Click="EditStudent_Click" Style="{StaticResource KoPrimaryButtonStyle}" Content="Edit Student" />
+                    <Button Height="28" Padding="10,0" AutomationProperties.Name="Remind Student Missing Docs" Click="RemindMissing_Click" Content="Remind Student" />
+                    <Button Width="28" Height="28" Padding="0" AutomationProperties.Name="Open Student Profile in New Tab" Click="OpenProfileNewTab_Click" ToolTipService.ToolTip="Open Student Profile in New Tab">
+                        <FontIcon FontSize="11.5" Glyph="&#xE8A7;" />
+                    </Button>
+                    <Button Height="28" Padding="10,0" AutomationProperties.Name="Open Student Profile" Click="OpenProfile_Click" Content="Student Profile" />
+                    <Button Height="28" Padding="11,0" AutomationProperties.Name="Edit Student" Click="EditStudent_Click" Style="{StaticResource KoPrimaryButtonStyle}" Content="Edit Student" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -78,41 +88,48 @@
                 <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
                     <Grid>
                         <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="DOCUMENT COMPLIANCE" />
-                        <TextBlock x:Name="HeroComplianceText" HorizontalAlignment="Right" FontSize="13" FontWeight="SemiBold" Text="0%" />
+                        <TextBlock x:Name="HeroComplianceText" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" FontSize="13" FontWeight="SemiBold" Text="0%" />
                     </Grid>
-                    <ProgressBar x:Name="HeroComplianceBar" Height="7" CornerRadius="4" Maximum="100" Value="0" />
+                    <ProgressBar x:Name="HeroComplianceBar" Height="7" CornerRadius="4" Foreground="{ThemeResource KoSuccessBrush}" Maximum="100" Value="0" />
                     <TextBlock x:Name="HeroBreakdownText" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="—" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Grid>
         </Border>
 
-        <!-- 4. Exact 3 Studio Tabs (Matching web document-studio-cards.tsx) -->
+        <!-- 4. Native 3 Studio Tabs + Drag-Drop Tip -->
         <Border
             Grid.Row="3"
             Padding="20,8"
             Background="{ThemeResource KoToolbarSurfaceBrush}"
             BorderBrush="{ThemeResource KoHairlineBorderBrush}"
             BorderThickness="0,0,0,1">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-                <Button x:Name="StudioTabChecklistBtn" Height="30" Padding="12,0" Click="StudioTab_Click" Tag="checklist" Style="{StaticResource KoPrimaryButtonStyle}">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="11.5" Glyph="&#xE73E;" />
-                        <TextBlock x:Name="StudioTabChecklistText" FontSize="12" Text="Required Checklist" />
-                    </StackPanel>
-                </Button>
-                <Button x:Name="StudioTabVaultBtn" Height="30" Padding="12,0" Click="StudioTab_Click" Tag="vault">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="11.5" Glyph="&#xE8B7;" />
-                        <TextBlock x:Name="StudioTabVaultText" FontSize="12" Text="Additional Vault" />
-                    </StackPanel>
-                </Button>
-                <Button x:Name="StudioTabOfficialBtn" Height="30" Padding="12,0" Click="StudioTab_Click" Tag="official">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="11.5" Glyph="&#xE8A5;" />
-                        <TextBlock x:Name="StudioTabOfficialText" FontSize="12" Text="Official Registrar PDFs" />
-                    </StackPanel>
-                </Button>
-            </StackPanel>
+            <Grid>
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button x:Name="StudioTabChecklistBtn" Height="30" Padding="12,0" AutomationProperties.Name="Required Checklist Tab" Click="StudioTab_Click" Tag="checklist" Style="{StaticResource KoPrimaryButtonStyle}" ToolTipService.ToolTip="Ctrl+1">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="11.5" Glyph="&#xE73E;" />
+                            <TextBlock x:Name="StudioTabChecklistText" FontSize="12" Text="Required Checklist" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="StudioTabVaultBtn" Height="30" Padding="12,0" AutomationProperties.Name="Additional Vault Tab" Click="StudioTab_Click" Tag="vault" ToolTipService.ToolTip="Ctrl+2">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="11.5" Glyph="&#xE8B7;" />
+                            <TextBlock x:Name="StudioTabVaultText" FontSize="12" Text="Additional Vault" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="StudioTabOfficialBtn" Height="30" Padding="12,0" AutomationProperties.Name="Official Registrar PDFs Tab" Click="StudioTab_Click" Tag="official" ToolTipService.ToolTip="Ctrl+3">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="11.5" Glyph="&#xE8A5;" />
+                            <TextBlock x:Name="StudioTabOfficialText" FontSize="12" Text="Official Registrar PDFs" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <FontIcon FontSize="11.5" Foreground="{ThemeResource KoBrandAccentTextBrush}" Glyph="&#xE898;" />
+                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Drag PDFs or images from Explorer onto any card to upload &amp; verify" />
+                </StackPanel>
+            </Grid>
         </Border>
 
         <!-- 5. Scrollable Studio Body -->
@@ -120,12 +137,12 @@
             <StackPanel Padding="20,16,20,32" Spacing="16">
                 <ProgressRing x:Name="LoadingRing" Width="36" Height="36" HorizontalAlignment="Center" IsActive="False" Visibility="Collapsed" />
 
-                <!-- TAB 1: Required Checklist -->
+                <!-- TAB 1: Required Checklist (Every card is an Explorer Drag-and-Drop target) -->
                 <StackPanel x:Name="StudioChecklistPanel" Spacing="10" Visibility="Visible">
                     <Grid x:Name="FixedSlotsGrid" ColumnSpacing="12" RowSpacing="12" />
                 </StackPanel>
 
-                <!-- TAB 2: Additional Vault -->
+                <!-- TAB 2: Additional Vault (Dedicated Multi-File Explorer Drop Zone) -->
                 <Border x:Name="StudioVaultPanel" Padding="16" Style="{StaticResource KoCardBorderStyle}" Visibility="Collapsed">
                     <StackPanel Spacing="12">
                         <Grid>
@@ -140,6 +157,30 @@
                                 </StackPanel>
                             </Button>
                         </Grid>
+
+                        <!-- Native Windows Explorer Multi-File Drop Zone -->
+                        <Border
+                            x:Name="VaultDropZone"
+                            Padding="18,16"
+                            AllowDrop="True"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="1.5"
+                            CornerRadius="8"
+                            DragLeave="VaultDropZone_DragLeave"
+                            DragOver="VaultDropZone_DragOver"
+                            Drop="VaultDropZone_Drop">
+                            <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Foreground="{ThemeResource KoBrandAccentTextBrush}" Glyph="&#xE898;" />
+                                </Border>
+                                <StackPanel Spacing="1" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Drop one or more files from Windows Explorer here" />
+                                    <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Accepts PDF, JPG, PNG, and WEBP · Categories are auto-detected from filenames." />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
                         <StackPanel x:Name="DynamicDocsPanel" Spacing="8" />
                     </StackPanel>
                 </Border>

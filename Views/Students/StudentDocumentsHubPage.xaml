@@ -7,6 +7,10 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
+    <Page.KeyboardAccelerators>
+        <KeyboardAccelerator Key="F5" Invoked="AccelRefresh_Invoked" />
+    </Page.KeyboardAccelerators>
+
     <Grid Background="{ThemeResource KoWorkspaceSurfaceBrush}" RowSpacing="0">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -16,7 +20,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 1. Command Header (Exact parity with web documents/list.tsx) -->
+        <!-- 1. Native Desktop Command Header -->
         <Border Grid.Row="0" Padding="20,9" Style="{StaticResource KoCommandHeaderBarStyle}">
             <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
@@ -25,7 +29,7 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Spacing="1" VerticalAlignment="Center">
-                    <TextBlock FontSize="10" Style="{StaticResource KoEyebrowStyle}" Text="STUDENT RECORDS · DOCUMENTS HUB" />
+                    <TextBlock FontSize="10" Style="{StaticResource KoEyebrowStyle}" Text="STUDENT RECORDS · DOCUMENTS DESK" />
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <Button
                             Height="24"
@@ -36,7 +40,7 @@
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <FontIcon FontSize="10.5" Glyph="&#xE72B;" />
-                                <TextBlock FontSize="12" Text="Directory" />
+                                <TextBlock FontSize="12" Text="Students" />
                             </StackPanel>
                         </Button>
                         <FontIcon VerticalAlignment="Center" FontSize="9" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE76C;" />
@@ -47,21 +51,51 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <Border Padding="2" Background="{ThemeResource KoSurfaceSubtleBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="6">
                         <StackPanel Orientation="Horizontal" Spacing="2">
-                            <Button x:Name="ModeMatrixButton" Height="26" Padding="10,0" BorderThickness="0" Click="ModeMatrix_Click" Style="{StaticResource KoPrimaryButtonStyle}">
+                            <Button
+                                x:Name="ModeMatrixButton"
+                                Height="27"
+                                Padding="10,0"
+                                BorderThickness="0"
+                                AutomationProperties.Name="Compliance Matrix View"
+                                Click="ModeMatrix_Click"
+                                Style="{StaticResource KoPrimaryButtonStyle}"
+                                ToolTipService.ToolTip="Compliance Matrix — Bulk reminders &amp; drag-drop directly onto student requirement pills">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
                                     <FontIcon FontSize="11" Glyph="&#xF0E2;" />
-                                    <TextBlock FontSize="11.5" Text="Compliance Matrix" />
+                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="Matrix" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="ModeSplitButton" Height="26" Padding="10,0" BorderThickness="0" Click="ModeSplit_Click">
+                            <Button
+                                x:Name="ModeSplitButton"
+                                Height="27"
+                                Padding="10,0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                AutomationProperties.Name="Keyboard Triage Split Reviewer"
+                                Click="ModeSplit_Click"
+                                ToolTipService.ToolTip="Split Triage Desk — Review documents rapidly with V / R / P / W and Alt+Left/Right">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
                                     <FontIcon FontSize="11" Glyph="&#xE8A0;" />
-                                    <TextBlock FontSize="11.5" Text="Split Reviewer" />
+                                    <TextBlock FontSize="11.5" Text="Triage Desk" />
+                                    <Border
+                                        x:Name="HeaderPendingChip"
+                                        Padding="5,0,5,1"
+                                        Background="{ThemeResource KoWarningSoftBrush}"
+                                        CornerRadius="8"
+                                        VerticalAlignment="Center"
+                                        Visibility="Collapsed">
+                                        <TextBlock
+                                            x:Name="HeaderPendingChipText"
+                                            FontSize="10"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource KoWarningBrush}"
+                                            Text="0" />
+                                    </Border>
                                 </StackPanel>
                             </Button>
                         </StackPanel>
                     </Border>
-                    <Button Width="30" Height="30" Padding="0" Click="Refresh_Click" ToolTipService.ToolTip="Refresh">
+                    <Button Width="30" Height="30" Padding="0" AutomationProperties.Name="Refresh Documents Hub" Click="Refresh_Click" ToolTipService.ToolTip="Refresh (F5)">
                         <FontIcon FontSize="12" Glyph="&#xE72C;" />
                     </Button>
                 </StackPanel>
@@ -71,8 +105,8 @@
         <!-- 2. InfoBar -->
         <InfoBar x:Name="PageInfoBar" Grid.Row="1" Margin="20,8,20,0" IsClosable="True" IsOpen="False" Severity="Success" />
 
-        <!-- 3. 4 Clickable Compliance KPI Cards -->
-        <Grid Grid.Row="2" Padding="20,12,20,8" ColumnSpacing="10">
+        <!-- 3. 4 Compact Clickable Compliance KPI Cards -->
+        <Grid Grid.Row="2" Padding="20,10,20,6" ColumnSpacing="10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
@@ -80,28 +114,28 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Button x:Name="KpiAllBtn" Grid.Column="0" Padding="14,10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="KpiFilter_Click" Tag="all">
-                <StackPanel Spacing="2">
-                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="SCOPED STUDENTS" />
-                    <TextBlock x:Name="KpiTotalText" FontSize="20" FontWeight="SemiBold" Text="0" />
+            <Button x:Name="KpiAllBtn" Grid.Column="0" Padding="12,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="KpiFilter_Click" Tag="all">
+                <StackPanel Spacing="1">
+                    <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="SCOPED STUDENTS" />
+                    <TextBlock x:Name="KpiTotalText" Style="{StaticResource KoMonoTextStyle}" FontSize="18" FontWeight="SemiBold" Text="0" />
                 </StackPanel>
             </Button>
-            <Button x:Name="KpiCompliantBtn" Grid.Column="1" Padding="14,10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="KpiFilter_Click" Tag="complete">
-                <StackPanel Spacing="2">
-                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="FULLY COMPLIANT" />
-                    <TextBlock x:Name="KpiCompliantText" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Text="0" />
+            <Button x:Name="KpiCompliantBtn" Grid.Column="1" Padding="12,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="KpiFilter_Click" Tag="complete">
+                <StackPanel Spacing="1">
+                    <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="FULLY COMPLIANT" />
+                    <TextBlock x:Name="KpiCompliantText" Style="{StaticResource KoMonoTextStyle}" FontSize="18" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Text="0" />
                 </StackPanel>
             </Button>
-            <Button x:Name="KpiPendingBtn" Grid.Column="2" Padding="14,10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="KpiFilter_Click" Tag="pending_review">
-                <StackPanel Spacing="2">
-                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="PENDING REVIEW" />
-                    <TextBlock x:Name="KpiPendingText" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource KoWarningBrush}" Text="0" />
+            <Button x:Name="KpiPendingBtn" Grid.Column="2" Padding="12,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="KpiFilter_Click" Tag="pending_review">
+                <StackPanel Spacing="1">
+                    <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="PENDING REVIEW" />
+                    <TextBlock x:Name="KpiPendingText" Style="{StaticResource KoMonoTextStyle}" FontSize="18" FontWeight="SemiBold" Foreground="{ThemeResource KoWarningBrush}" Text="0" />
                 </StackPanel>
             </Button>
-            <Button x:Name="KpiMissingBtn" Grid.Column="3" Padding="14,10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="KpiFilter_Click" Tag="missing">
-                <StackPanel Spacing="2">
-                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="MISSING / REJECTED" />
-                    <TextBlock x:Name="KpiMissingText" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource KoDangerBrush}" Text="0" />
+            <Button x:Name="KpiMissingBtn" Grid.Column="3" Padding="12,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="KpiFilter_Click" Tag="missing">
+                <StackPanel Spacing="1">
+                    <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="MISSING / REJECTED" />
+                    <TextBlock x:Name="KpiMissingText" Style="{StaticResource KoMonoTextStyle}" FontSize="18" FontWeight="SemiBold" Foreground="{ThemeResource KoDangerBrush}" Text="0" />
                 </StackPanel>
             </Button>
         </Grid>
@@ -109,11 +143,11 @@
         <!-- 4. Filter Bar & Bulk Remind Strip -->
         <Border
             Grid.Row="3"
-            Padding="20,8"
+            Padding="20,7"
             Background="{ThemeResource KoWorkspaceSurfaceBrush}"
             BorderBrush="{ThemeResource KoHairlineBorderBrush}"
             BorderThickness="0,0,0,1">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="7">
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="2*" />
@@ -123,7 +157,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <TextBox x:Name="SearchBox" Grid.Column="0" PlaceholderText="Search student name, ID, or email..." TextChanged="FilterControl_Changed" />
+                    <TextBox x:Name="SearchBox" Grid.Column="0" AutomationProperties.Name="Search Documents Queue" PlaceholderText="Search student name, ID, or email... (press /)" TextChanged="FilterControl_Changed" />
                     <ComboBox x:Name="ProgramFilterCombo" Grid.Column="1" HorizontalAlignment="Stretch" PlaceholderText="All Programs" SelectionChanged="FilterControl_Changed" />
                     <ComboBox x:Name="CategoryFilterCombo" Grid.Column="2" HorizontalAlignment="Stretch" PlaceholderText="All Categories" SelectionChanged="FilterControl_Changed" />
                     <ComboBox x:Name="MissingDocFilterCombo" Grid.Column="3" HorizontalAlignment="Stretch" PlaceholderText="Any Missing Doc" SelectionChanged="FilterControl_Changed" />
@@ -141,30 +175,39 @@
                         <TextBlock x:Name="SelectedCountText" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Text="0 selected" />
                         <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
                             <Button Height="28" Padding="10,0" Click="ClearSelection_Click" Content="Clear" />
-                            <Button Height="28" Padding="12,0" Click="RemindSelected_Click" Style="{StaticResource AccentButtonStyle}" Content="Send Missing-Doc Reminders" />
+                            <Button Height="28" Padding="12,0" Click="RemindSelected_Click" Style="{StaticResource KoPrimaryButtonStyle}" Content="Send Missing-Doc Reminders" />
                         </StackPanel>
                     </Grid>
                 </Border>
             </StackPanel>
         </Border>
 
-        <!-- 5. Body: Matrix View OR Split Reviewer View -->
+        <!-- 5. Body: Matrix View OR Keyboard-Driven Split Triage Desk -->
         <Grid Grid.Row="4">
             <ProgressRing x:Name="LoadingRing" Width="36" Height="36" HorizontalAlignment="Center" VerticalAlignment="Center" IsActive="False" Visibility="Collapsed" />
 
-            <!-- A. COMPLIANCE MATRIX VIEW -->
+            <!-- A. COMPLIANCE MATRIX VIEW (Drag-Drop Enabled Slot Pills) -->
             <Grid x:Name="MatrixViewContainer" Visibility="Visible">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
-                    <StackPanel Padding="20,14,20,24" Spacing="14">
+                <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Padding="20,12,20,24" Spacing="12">
                         <!-- Per-Slot Compliance Stats Bar -->
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
                             <StackPanel x:Name="ColumnStatsPanel" Orientation="Horizontal" Spacing="8" />
                         </ScrollViewer>
+
+                        <!-- Subtle Explorer Drag-Drop Hint Strip -->
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <FontIcon FontSize="11.5" Foreground="{ThemeResource KoBrandAccentTextBrush}" Glyph="&#xE898;" />
+                            <TextBlock
+                                FontSize="11.5"
+                                Style="{StaticResource KoCaptionMutedStyle}"
+                                Text="Tip: Drag a PDF or image from Windows Explorer directly onto any requirement pill below to upload &amp; auto-verify, or right-click a student for quick actions." />
+                        </StackPanel>
 
                         <!-- Matrix Rows -->
                         <StackPanel x:Name="MatrixRowsPanel" Spacing="6" />
@@ -175,11 +218,11 @@
                 <Border
                     Grid.Row="1"
                     Padding="20,8"
-                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                    Background="{ThemeResource KoToolbarSurfaceBrush}"
                     BorderBrush="{ThemeResource KoHairlineBorderBrush}"
                     BorderThickness="0,1,0,0">
                     <Grid>
-                        <TextBlock x:Name="PaginationInfoText" VerticalAlignment="Center" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Showing 0 students" />
+                        <TextBlock x:Name="PaginationInfoText" VerticalAlignment="Center" FontSize="11.5" Style="{StaticResource KoMonoTextStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Showing 0 students" />
                         <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6">
                             <Button x:Name="PrevPageBtn" Height="28" Padding="10,0" Click="PrevPage_Click" Content="← Previous" />
                             <Button x:Name="NextPageBtn" Height="28" Padding="10,0" Click="NextPage_Click" Content="Next →" />
@@ -188,34 +231,35 @@
                 </Border>
             </Grid>
 
-            <!-- B. 3-PANE SPLIT REVIEWER WORKBENCH (Exact parity with web documents/list.tsx) -->
+            <!-- B. 3-PANE KEYBOARD TRIAGE & DRAG-DROP SPLIT DESK -->
             <Grid x:Name="SplitViewContainer" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="236" />
+                    <ColumnDefinition Width="216" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="300" />
+                    <ColumnDefinition Width="270" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Pane 1 (Left): Student Queue -->
+                <!-- Pane 1 (Left): Student Review Queue -->
                 <Border
                     Grid.Column="0"
-                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                    Background="{ThemeResource KoToolbarSurfaceBrush}"
                     BorderBrush="{ThemeResource KoHairlineBorderBrush}"
                     BorderThickness="0,0,1,0">
                     <Grid RowSpacing="0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <Border Grid.Row="0" Padding="12,8" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,0,0,1">
                             <Grid>
                                 <TextBlock x:Name="SplitQueueHeaderText" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Text="Queue (0)" />
                                 <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="4">
-                                    <Button x:Name="SplitPrevBtn" Width="26" Height="26" Padding="0" Click="SplitPrev_Click" ToolTipService.ToolTip="Previous student">
+                                    <Button x:Name="SplitPrevBtn" Width="26" Height="26" Padding="0" AutomationProperties.Name="Previous Student in Queue" Click="SplitPrev_Click" ToolTipService.ToolTip="Previous student (Alt+Left)">
                                         <FontIcon FontSize="10" Glyph="&#xE70E;" />
                                     </Button>
-                                    <Button x:Name="SplitNextBtn" Width="26" Height="26" Padding="0" Click="SplitNext_Click" ToolTipService.ToolTip="Next student">
+                                    <Button x:Name="SplitNextBtn" Width="26" Height="26" Padding="0" AutomationProperties.Name="Next Student in Queue" Click="SplitNext_Click" ToolTipService.ToolTip="Next student (Alt+Right)">
                                         <FontIcon FontSize="10" Glyph="&#xE70D;" />
                                     </Button>
                                 </StackPanel>
@@ -223,18 +267,28 @@
                         </Border>
 
                         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                            <StackPanel x:Name="SplitQueueListPanel" Padding="8" Spacing="6" />
+                            <StackPanel x:Name="SplitQueueListPanel" Padding="8" Spacing="5" />
                         </ScrollViewer>
+
+                        <Border Grid.Row="2" Padding="10,6" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,1,0,0">
+                            <TextBlock
+                                FontSize="10.5"
+                                Style="{StaticResource KoMonoTextStyle}"
+                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Text="Alt+←/→ student · J/K slot" />
+                        </Border>
                     </Grid>
                 </Border>
 
-                <!-- Pane 2 (Center): Live Document Preview Stage -->
+                <!-- Pane 2 (Center): Explorer Drag-Drop Preview Stage + Sticky Keyboard Triage Bar -->
                 <Grid Grid.Column="1" Background="{ThemeResource KoWorkspaceSurfaceBrush}" RowSpacing="0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <Border Grid.Row="0" Padding="14,9" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,0,0,1">
+
+                    <Border Grid.Row="0" Padding="14,9" Background="{ThemeResource KoHeaderSurfaceBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,0,0,1">
                         <Grid ColumnSpacing="10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -245,20 +299,135 @@
                                 <TextBlock x:Name="SplitPreviewMetaText" FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="—" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Button x:Name="SplitOpenLightboxBtn" Height="28" Padding="10,0" Click="SplitOpenLightbox_Click" Content="Open Full Preview" />
+                                <Button x:Name="SplitUploadBtn" Height="28" Padding="9,0" AutomationProperties.Name="Upload or Replace Document File" Click="SplitUpload_Click" ToolTipService.ToolTip="Upload or replace file for this slot">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon FontSize="11" Glyph="&#xE898;" />
+                                        <TextBlock FontSize="11.5" Text="Upload" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="SplitOpenLightboxBtn" Height="28" Padding="10,0" AutomationProperties.Name="Open Full Document Lightbox" Click="SplitOpenLightbox_Click" ToolTipService.ToolTip="Inspect full PDF / image (Space)">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon FontSize="11" Glyph="&#xE740;" />
+                                        <TextBlock FontSize="11.5" Text="Lightbox" />
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
                         </Grid>
                     </Border>
 
-                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <!-- Live Preview & Drag-Drop Stage -->
+                    <ScrollViewer
+                        Grid.Row="1"
+                        AllowDrop="True"
+                        DragLeave="SplitPreviewStage_DragLeave"
+                        DragOver="SplitPreviewStage_DragOver"
+                        Drop="SplitPreviewStage_Drop"
+                        HorizontalScrollBarVisibility="Disabled"
+                        HorizontalScrollMode="Disabled"
+                        VerticalScrollBarVisibility="Auto">
                         <Grid x:Name="SplitPreviewStagePanel" Padding="18" />
                     </ScrollViewer>
+
+                    <!-- Sticky Keyboard Triage Command Bar (V / R / P / W + Auto-Advance) -->
+                    <Border
+                        x:Name="SplitTriageActionBar"
+                        Grid.Row="2"
+                        Padding="12,8"
+                        Background="{ThemeResource KoHeaderSurfaceBrush}"
+                        BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                        BorderThickness="0,1,0,0">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <Button
+                                    x:Name="TriageVerifyBtn"
+                                    Height="29"
+                                    Padding="8,0"
+                                    AutomationProperties.Name="Verify Document Shortcut V"
+                                    Click="TriageVerify_Click"
+                                    Style="{StaticResource KoPrimaryButtonStyle}"
+                                    ToolTipService.ToolTip="Mark compliant &amp; verified (Press V)">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon FontSize="10.5" Glyph="&#xE73E;" />
+                                        <TextBlock FontSize="11" FontWeight="SemiBold" Text="Verify" />
+                                        <Border Padding="4,0,4,1" Background="#33000000" CornerRadius="3">
+                                            <TextBlock FontSize="9.5" FontFamily="Cascadia Mono, Consolas" Text="V" />
+                                        </Border>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button
+                                    x:Name="TriageRejectBtn"
+                                    Height="29"
+                                    Padding="8,0"
+                                    AutomationProperties.Name="Reject Document Shortcut R"
+                                    Click="TriageReject_Click"
+                                    ToolTipService.ToolTip="Reject &amp; request replacement with feedback (Press R)">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon FontSize="10.5" Foreground="{ThemeResource KoDangerBrush}" Glyph="&#xE711;" />
+                                        <TextBlock FontSize="11" Text="Reject" />
+                                        <Border Padding="4,0,4,1" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="3">
+                                            <TextBlock FontSize="9.5" FontFamily="Cascadia Mono, Consolas" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="R" />
+                                        </Border>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button
+                                    x:Name="TriagePhysicalBtn"
+                                    Height="29"
+                                    Padding="8,0"
+                                    AutomationProperties.Name="Mark Physical Copy Shortcut P"
+                                    Click="TriagePhysical_Click"
+                                    ToolTipService.ToolTip="Mark hard copy verified on file at Registrar (Press P)">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon FontSize="10.5" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE8A5;" />
+                                        <TextBlock FontSize="11" Text="Physical" />
+                                        <Border Padding="4,0,4,1" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="3">
+                                            <TextBlock FontSize="9.5" FontFamily="Cascadia Mono, Consolas" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="P" />
+                                        </Border>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button
+                                    x:Name="TriageWaiveBtn"
+                                    Height="29"
+                                    Padding="8,0"
+                                    AutomationProperties.Name="Waive Document Requirement Shortcut W"
+                                    Click="TriageWaive_Click"
+                                    ToolTipService.ToolTip="Waive requirement with registrar justification (Press W)">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <TextBlock FontSize="11" Text="Waive" />
+                                        <Border Padding="4,0,4,1" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="3">
+                                            <TextBlock FontSize="9.5" FontFamily="Cascadia Mono, Consolas" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="W" />
+                                        </Border>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <TextBlock VerticalAlignment="Center" FontSize="10.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Auto" />
+                                <ToggleSwitch
+                                    x:Name="AutoAdvanceToggle"
+                                    MinWidth="0"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="Auto Advance After Document Decision"
+                                    IsOn="True"
+                                    OffContent=""
+                                    OnContent=""
+                                    ToolTipService.ToolTip="Automatically advance to the next pending document after Verify or Physical" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                 </Grid>
 
-                <!-- Pane 3 (Right): Checklist & Rapid Decision Rail -->
+                <!-- Pane 3 (Right): Checklist & Explorer Drop Rail -->
                 <Border
                     Grid.Column="2"
-                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                    Background="{ThemeResource KoToolbarSurfaceBrush}"
                     BorderBrush="{ThemeResource KoHairlineBorderBrush}"
                     BorderThickness="1,0,0,0">
                     <Grid RowSpacing="0">
@@ -272,21 +441,30 @@
                             <StackPanel Spacing="5">
                                 <TextBlock x:Name="SplitStudentNameText" FontSize="13.5" FontWeight="SemiBold" Text="—" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="SplitStudentProgressText" FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="0/0 Ready (0%)" />
-                                <ProgressBar x:Name="SplitStudentProgressBar" Height="5" CornerRadius="3" Maximum="100" Value="0" />
+                                <ProgressBar x:Name="SplitStudentProgressBar" Height="5" CornerRadius="3" Foreground="{ThemeResource KoSuccessBrush}" Maximum="100" Value="0" />
                             </StackPanel>
                         </Border>
 
                         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                            <StackPanel x:Name="SplitDetailPanel" Padding="10" Spacing="8" />
+                            <StackPanel x:Name="SplitDetailPanel" Padding="10" Spacing="7" />
                         </ScrollViewer>
 
                         <Border Grid.Row="2" Padding="10" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,1,0,0">
-                            <Button HorizontalAlignment="Stretch" Height="30" Click="SplitOpenFullStudio_Click">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" HorizontalAlignment="Stretch" Height="30" Click="SplitOpenFullStudio_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon FontSize="11.5" Glyph="&#xE8A5;" />
+                                        <TextBlock FontSize="11.5" Text="Document Studio" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Grid.Column="1" Width="30" Height="30" Padding="0" Click="SplitOpenInNewTab_Click" ToolTipService.ToolTip="Open Student Profile in New Tab">
                                     <FontIcon FontSize="11.5" Glyph="&#xE8A7;" />
-                                    <TextBlock FontSize="12" Text="Open Full Student Studio" />
-                                </StackPanel>
-                            </Button>
+                                </Button>
+                            </Grid>
                         </Border>
                     </Grid>
                 </Border>

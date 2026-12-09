@@ -1,15 +1,20 @@
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.System;
 using WinRT.Interop;
 
 namespace KoAkademyDesktop.Views.Students;
@@ -31,6 +36,9 @@ public sealed partial class StudentDocumentsHubPage : Page
     private bool _suppressFilterEvents;
     private bool _isLoading;
 
+    private static readonly string[] AllowedDocExtensions = [".pdf", ".jpg", ".jpeg", ".png", ".webp"];
+    private Border? _activeStageDropBorder;
+
     public StudentDocumentsHubPage()
     {
         InitializeComponent();
@@ -38,10 +46,89 @@ public sealed partial class StudentDocumentsHubPage : Page
         _documentService = App.Services.GetRequiredService<DesktopDocumentService>();
         ModeSplitButton.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 
+        PreviewKeyDown += StudentDocumentsHubPage_PreviewKeyDown;
         ActualThemeChanged += (_, _) =>
         {
             if (_hub is not null) RenderHub(_hub);
         };
+    }
+
+    private async void AccelRefresh_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        await LoadHubAsync();
+    }
+
+    private async void StudentDocumentsHubPage_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (KeyboardTriageHelper.ShouldIgnoreTriageKey(XamlRoot))
+        {
+            return;
+        }
+
+        // `/` focuses search box in both modes
+        if (e.Key == (VirtualKey)191)
+        {
+            SearchBox.Focus(FocusState.Programmatic);
+            e.Handled = true;
+            return;
+        }
+
+        if (!_isSplitMode || _hub is null || _hub.Students.Count == 0)
+        {
+            return;
+        }
+
+        var altDown = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+        if (altDown && (e.Key == VirtualKey.Left || e.Key == VirtualKey.Up))
+        {
+            SplitPrev_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (altDown && (e.Key == VirtualKey.Right || e.Key == VirtualKey.Down))
+        {
+            SplitNext_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case VirtualKey.V:
+                e.Handled = true;
+                await ExecuteActiveSplitDecisionAsync("verify");
+                break;
+            case VirtualKey.R:
+                e.Handled = true;
+                await OpenActiveSplitRejectOrWaiveAsync(isReject: true);
+                break;
+            case VirtualKey.P:
+                e.Handled = true;
+                await ExecuteActiveSplitDecisionAsync("physical");
+                break;
+            case VirtualKey.W:
+                e.Handled = true;
+                await OpenActiveSplitRejectOrWaiveAsync(isReject: false);
+                break;
+            case VirtualKey.Space:
+            case VirtualKey.Enter:
+                e.Handled = true;
+                SplitOpenLightbox_Click(this, new RoutedEventArgs());
+                break;
+            case VirtualKey.J:
+            case VirtualKey.Down:
+                StepSplitSlot(+1);
+                e.Handled = true;
+                break;
+            case VirtualKey.K:
+            case VirtualKey.Up:
+                StepSplitSlot(-1);
+                e.Handled = true;
+                break;
+        }
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -142,6 +229,9 @@ public sealed partial class StudentDocumentsHubPage : Page
         KpiPendingText.Text = hub.Kpis.PendingReview.ToString();
         KpiMissingText.Text = (hub.Kpis.MissingRequired + hub.Kpis.RejectedCount).ToString();
 
+        HeaderPendingChip.Visibility = hub.Kpis.PendingReview > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HeaderPendingChipText.Text = hub.Kpis.PendingReview.ToString();
+
         HighlightKpiCard(KpiAllBtn, _complianceScope == "all", "KoBrandAccentBrush", "KoBrandAccentSoftBrush");
         HighlightKpiCard(KpiCompliantBtn, _complianceScope == "complete", "KoSuccessBrush", "KoSuccessSoftBrush");
         HighlightKpiCard(KpiPendingBtn, _complianceScope == "pending_review", "KoWarningBrush", "KoWarningSoftBrush");
@@ -209,6 +299,7 @@ public sealed partial class StudentDocumentsHubPage : Page
             {
                 Padding = new Thickness(12, 10, 12, 10),
                 Style = (Style)Application.Current.Resources["KoCardBorderStyle"],
+                ContextFlyout = BuildStudentHubContextMenu(row),
             };
 
             var g = new Grid { ColumnSpacing = 12 };
@@ -294,11 +385,75 @@ public sealed partial class StudentDocumentsHubPage : Page
             BorderBrush = BrushOf("KoHairlineBorderBrush"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
+            AllowDrop = true,
             Content = new TextBlock { Text = $"{symbol} {slot.ShortLabel}", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = fg },
         };
-        ToolTipService.SetToolTip(btn, $"{slot.Label}: {StudentManagementService.FormatDocStatus(slot.Status)} — Click to review or upload");
+        ToolTipService.SetToolTip(btn, $"{slot.Label}: {StudentManagementService.FormatDocStatus(slot.Status)} — Click to review, or drop a file from Explorer to upload");
         btn.Click += async (_, _) => await OpenQuickSlotReviewDialogAsync(student, slot);
+        btn.DragOver += (_, args) =>
+        {
+            if (args.DataView.Contains(StandardDataFormats.StorageItems))
+            {
+                args.AcceptedOperation = DataPackageOperation.Copy;
+                args.DragUIOverride.Caption = $"Upload to {slot.ShortLabel} ({student.FullName})";
+                args.DragUIOverride.IsCaptionVisible = true;
+                btn.BorderBrush = BrushOf("KoBrandAccentBrush");
+                btn.BorderThickness = new Thickness(1.5);
+            }
+        };
+        btn.DragLeave += (_, _) =>
+        {
+            btn.BorderBrush = BrushOf("KoHairlineBorderBrush");
+            btn.BorderThickness = new Thickness(1);
+        };
+        btn.Drop += async (_, args) =>
+        {
+            btn.BorderBrush = BrushOf("KoHairlineBorderBrush");
+            btn.BorderThickness = new Thickness(1);
+            await HandleStorageDropForSlotAsync(args, student.Id, slot.Key, slot.Label);
+        };
         return btn;
+    }
+
+    private MenuFlyout BuildStudentHubContextMenu(StudentDocumentMatrixRowDto student)
+    {
+        var flyout = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
+
+        var studioItem = new MenuFlyoutItem { Text = "Open Full Document Studio", Icon = new FontIcon { Glyph = "\uE8A5" } };
+        studioItem.Click += (_, _) => Frame.Navigate(typeof(StudentDocumentsPage), new StudentDocumentsNavArgs(student.Id));
+
+        var profileItem = new MenuFlyoutItem { Text = "Open Full Student Profile", Icon = new FontIcon { Glyph = "\uE77B" } };
+        profileItem.Click += (_, _) => Frame.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs(student.Id));
+
+        var newTabItem = new MenuFlyoutItem { Text = "Open Student in New Tab", Icon = new FontIcon { Glyph = "\uE8A7" } };
+        newTabItem.Click += (_, _) => OpenStudentInNewTab(student.Id, student.FullName);
+
+        var remindItem = new MenuFlyoutItem { Text = "Send Missing-Doc Reminder", Icon = new FontIcon { Glyph = "\uE715" } };
+        remindItem.Click += async (_, _) =>
+        {
+            var ids = int.TryParse(student.Id, out var numId) ? new List<int> { numId } : null;
+            var res = await _studentService.SendBulkDocumentRemindersAsync(ids);
+            ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? (res.Data ?? $"Reminder sent to {student.FullName}.") : (res.ErrorMessage ?? "Failed."));
+        };
+
+        flyout.Items.Add(studioItem);
+        flyout.Items.Add(profileItem);
+        flyout.Items.Add(newTabItem);
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        flyout.Items.Add(remindItem);
+        return flyout;
+    }
+
+    private void OpenStudentInNewTab(string studentId, string fullName)
+    {
+        if (App.MainWindowInstance is not null)
+        {
+            App.MainWindowInstance.OpenPageInTab("students", typeof(StudentDetailPage), new StudentDetailNavArgs(studentId), fullName, "\uE77B");
+        }
+        else
+        {
+            Frame.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs(studentId));
+        }
     }
 
     // =========================================================================
@@ -346,6 +501,7 @@ public sealed partial class StudentDocumentsHubPage : Page
                 Background = isSelected ? BrushOf("KoBrandAccentSoftBrush") : BrushOf("KoSurfaceCardBrush"),
                 BorderBrush = isSelected ? BrushOf("KoBrandAccentBrush") : BrushOf("KoHairlineBorderBrush"),
                 BorderThickness = new Thickness(isSelected ? 1.5 : 1),
+                ContextFlyout = BuildStudentHubContextMenu(s),
             };
             var sp = new StackPanel { Spacing = 2 };
             var top = new Grid();
@@ -385,9 +541,18 @@ public sealed partial class StudentDocumentsHubPage : Page
         // Render Center Live Preview Stage
         RenderSplitPreviewStage(active, selectedSlot);
 
-        // Render Right Rapid Decision Checklist Rail
+        // Update Sticky Keyboard Triage Bar enabled states
+        var hasSlot = selectedSlot is not null;
+        TriageVerifyBtn.IsEnabled = hasSlot && selectedSlot!.Status != "verified";
+        TriageRejectBtn.IsEnabled = hasSlot;
+        TriagePhysicalBtn.IsEnabled = hasSlot && selectedSlot!.Status != "physical_on_file";
+        TriageWaiveBtn.IsEnabled = hasSlot && selectedSlot!.Status != "waived";
+        SplitUploadBtn.IsEnabled = hasSlot;
+
+        // Render Right Rapid Decision Checklist Rail (each card supports Explorer Drag-and-Drop)
         foreach (var slot in active.Slots)
         {
+            var capturedSlot = slot;
             var isSlotSelected = selectedSlot is not null && string.Equals(slot.Key, selectedSlot.Key, StringComparison.OrdinalIgnoreCase);
             var card = new Border
             {
@@ -396,6 +561,29 @@ public sealed partial class StudentDocumentsHubPage : Page
                 Background = isSlotSelected ? BrushOf("KoSurfaceCardBrush") : BrushOf("KoWorkspaceSurfaceBrush"),
                 BorderBrush = isSlotSelected ? BrushOf("KoBrandAccentBrush") : BrushOf("KoHairlineBorderBrush"),
                 BorderThickness = new Thickness(isSlotSelected ? 1.5 : 1),
+                AllowDrop = true,
+            };
+            card.DragOver += (_, args) =>
+            {
+                if (args.DataView.Contains(StandardDataFormats.StorageItems))
+                {
+                    args.AcceptedOperation = DataPackageOperation.Copy;
+                    args.DragUIOverride.Caption = $"Drop to upload {capturedSlot.Label}";
+                    args.DragUIOverride.IsCaptionVisible = true;
+                    card.BorderBrush = BrushOf("KoBrandAccentBrush");
+                    card.BorderThickness = new Thickness(2);
+                }
+            };
+            card.DragLeave += (_, _) =>
+            {
+                card.BorderBrush = isSlotSelected ? BrushOf("KoBrandAccentBrush") : BrushOf("KoHairlineBorderBrush");
+                card.BorderThickness = new Thickness(isSlotSelected ? 1.5 : 1);
+            };
+            card.Drop += async (_, args) =>
+            {
+                card.BorderBrush = isSlotSelected ? BrushOf("KoBrandAccentBrush") : BrushOf("KoHairlineBorderBrush");
+                card.BorderThickness = new Thickness(isSlotSelected ? 1.5 : 1);
+                await HandleStorageDropForSlotAsync(args, active.Id, capturedSlot.Key, capturedSlot.Label);
             };
 
             var sp = new StackPanel { Spacing = 5 };
@@ -479,11 +667,12 @@ public sealed partial class StudentDocumentsHubPage : Page
 
         var docSheet = new Border
         {
-            Padding = new Thickness(24),
+            Padding = new Thickness(22),
             Style = (Style)Application.Current.Resources["KoCardBorderStyle"],
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Top,
         };
+        _activeStageDropBorder = docSheet;
 
         var sp = new StackPanel { Spacing = 14 };
         var top = new Grid();
@@ -512,7 +701,7 @@ public sealed partial class StudentDocumentsHubPage : Page
         {
             var previewBox = new Border
             {
-                MinHeight = 240,
+                MinHeight = 210,
                 Padding = new Thickness(20),
                 CornerRadius = new CornerRadius(8),
                 Background = BrushOf("KoSurfaceSubtleBrush"),
@@ -523,9 +712,10 @@ public sealed partial class StudentDocumentsHubPage : Page
             pvStack.Children.Add(new FontIcon { Glyph = "\uE8A5", FontSize = 36, Foreground = BrushOf("KoBrandAccentTextBrush") });
             pvStack.Children.Add(new TextBlock { Text = slot.FileName ?? "Attached Document", FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
             pvStack.Children.Add(new TextBlock { Text = $"Uploaded {slot.UploadedAtLabel ?? "—"} · Verifier: {slot.VerifierName ?? "Pending verification"}", FontSize = 12, Foreground = BrushOf("TextFillColorSecondaryBrush"), HorizontalAlignment = HorizontalAlignment.Center });
-            var openBtn = new Button { Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"], Content = "Inspect Document in Lightbox Viewer" };
+            var openBtn = new Button { Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"], Content = "Inspect in Lightbox Viewer (Space)" };
             openBtn.Click += async (_, _) => await PreviewSlotAsync(student, slot);
             pvStack.Children.Add(openBtn);
+            pvStack.Children.Add(new TextBlock { Text = "Drop a PDF or image from Explorer anywhere here to replace & verify", FontSize = 11, Foreground = BrushOf("TextFillColorTertiaryBrush"), HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
             previewBox.Child = pvStack;
             sp.Children.Add(previewBox);
         }
@@ -538,13 +728,13 @@ public sealed partial class StudentDocumentsHubPage : Page
                 CornerRadius = new CornerRadius(8),
                 Background = BrushOf("KoSurfaceSubtleBrush"),
                 BorderBrush = BrushOf("KoHairlineBorderBrush"),
-                BorderThickness = new Thickness(1),
+                BorderThickness = new Thickness(1.5),
             };
             var emStack = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            emStack.Children.Add(new FontIcon { Glyph = "\uE8E5", FontSize = 32, Foreground = BrushOf("TextFillColorTertiaryBrush") });
-            emStack.Children.Add(new TextBlock { Text = "No digital file attached", FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-            emStack.Children.Add(new TextBlock { Text = slot.Description, FontSize = 12, Foreground = BrushOf("TextFillColorSecondaryBrush"), HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap });
-            var upBtn = new Button { Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"], Content = "Upload & Auto-Verify File..." };
+            emStack.Children.Add(new FontIcon { Glyph = "\uE898", FontSize = 32, Foreground = BrushOf("KoBrandAccentTextBrush") });
+            emStack.Children.Add(new TextBlock { Text = "Drop PDF or image from Explorer here", FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+            emStack.Children.Add(new TextBlock { Text = $"{slot.Description} · Accepted: {slot.Accepted}", FontSize = 12, Foreground = BrushOf("TextFillColorSecondaryBrush"), HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap });
+            var upBtn = new Button { Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"], Content = "Browse & Auto-Verify File..." };
             upBtn.Click += async (_, _) => await PickAndUploadSlotAsync(student.Id, slot.Key);
             emStack.Children.Add(upBtn);
             emptyBox.Child = emStack;
@@ -585,75 +775,312 @@ public sealed partial class StudentDocumentsHubPage : Page
         }
     }
 
+    private void SplitOpenInNewTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (_hub is null || string.IsNullOrWhiteSpace(_activeSplitStudentId)) return;
+        var active = _hub.Students.FirstOrDefault(s => s.Id == _activeSplitStudentId);
+        if (active is not null)
+        {
+            OpenStudentInNewTab(active.Id, active.FullName);
+        }
+    }
+
+    private async void SplitUpload_Click(object sender, RoutedEventArgs e)
+    {
+        var (active, slot) = GetActiveSplitPair();
+        if (active is not null && slot is not null)
+        {
+            await PickAndUploadSlotAsync(active.Id, slot.Key);
+        }
+    }
+
+    private async void TriageVerify_Click(object sender, RoutedEventArgs e) => await ExecuteActiveSplitDecisionAsync("verify");
+
+    private async void TriageReject_Click(object sender, RoutedEventArgs e) => await OpenActiveSplitRejectOrWaiveAsync(isReject: true);
+
+    private async void TriagePhysical_Click(object sender, RoutedEventArgs e) => await ExecuteActiveSplitDecisionAsync("physical");
+
+    private async void TriageWaive_Click(object sender, RoutedEventArgs e) => await OpenActiveSplitRejectOrWaiveAsync(isReject: false);
+
+    private (StudentDocumentMatrixRowDto? Student, StudentDocumentSlotDto? Slot) GetActiveSplitPair()
+    {
+        if (_hub is null) return (null, null);
+        var active = _hub.Students.FirstOrDefault(s => s.Id == _activeSplitStudentId);
+        var slot = active?.Slots.FirstOrDefault(sl => string.Equals(sl.Key, _activeSplitSlotKey, StringComparison.OrdinalIgnoreCase));
+        return (active, slot);
+    }
+
+    private void StepSplitSlot(int delta)
+    {
+        if (_hub is null) return;
+        var active = _hub.Students.FirstOrDefault(s => s.Id == _activeSplitStudentId);
+        if (active is null || active.Slots.Count == 0) return;
+        var idx = active.Slots.FindIndex(sl => string.Equals(sl.Key, _activeSplitSlotKey, StringComparison.OrdinalIgnoreCase));
+        var next = idx < 0 ? 0 : Math.Clamp(idx + delta, 0, active.Slots.Count - 1);
+        if (next != idx)
+        {
+            _activeSplitSlotKey = active.Slots[next].Key;
+            RenderSplitReviewer(_hub.Students);
+        }
+    }
+
+    private async Task ExecuteActiveSplitDecisionAsync(string action)
+    {
+        var (active, slot) = GetActiveSplitPair();
+        if (active is null || slot is null) return;
+
+        var notify = action == "verify";
+        await PerformSlotActionAsync(active.Id, slot.Key, action, null, notify, autoAdvance: AutoAdvanceToggle.IsOn);
+    }
+
+    private async Task OpenActiveSplitRejectOrWaiveAsync(bool isReject)
+    {
+        var (active, slot) = GetActiveSplitPair();
+        if (active is null || slot is null) return;
+        await OpenQuickSlotReviewDialogAsync(active, slot, initialAction: isReject ? "reject" : "waive");
+    }
+
+    private void SplitPreviewStage_DragOver(object sender, DragEventArgs e)
+    {
+        var (_, slot) = GetActiveSplitPair();
+        if (slot is not null && e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.Copy;
+            e.DragUIOverride.Caption = $"Upload & verify {slot.Label}";
+            e.DragUIOverride.IsCaptionVisible = true;
+            if (_activeStageDropBorder is not null)
+            {
+                _activeStageDropBorder.BorderBrush = BrushOf("KoBrandAccentBrush");
+                _activeStageDropBorder.BorderThickness = new Thickness(2);
+            }
+        }
+    }
+
+    private void SplitPreviewStage_DragLeave(object sender, DragEventArgs e)
+    {
+        if (_activeStageDropBorder is not null)
+        {
+            _activeStageDropBorder.BorderBrush = BrushOf("KoHairlineBorderBrush");
+            _activeStageDropBorder.BorderThickness = new Thickness(1);
+        }
+    }
+
+    private async void SplitPreviewStage_Drop(object sender, DragEventArgs e)
+    {
+        SplitPreviewStage_DragLeave(sender, e);
+        var (active, slot) = GetActiveSplitPair();
+        if (active is not null && slot is not null)
+        {
+            await HandleStorageDropForSlotAsync(e, active.Id, slot.Key, slot.Label);
+        }
+    }
+
+    private async Task HandleStorageDropForSlotAsync(DragEventArgs e, string studentId, string slotKey, string slotLabel)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var items = await e.DataView.GetStorageItemsAsync();
+        var file = items.OfType<StorageFile>().FirstOrDefault();
+        if (file is null) return;
+
+        var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+        if (!AllowedDocExtensions.Contains(ext))
+        {
+            ShowBanner(InfoBarSeverity.Warning, $"Unsupported file \"{file.Name}\". Drop a PDF, JPG, PNG, or WEBP file.");
+            return;
+        }
+
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(file.Path);
+            var ct = ext == ".pdf" ? "application/pdf" : (ext == ".png" ? "image/png" : "image/jpeg");
+            var res = await _studentService.UploadFixedDocumentAsync(studentId, slotKey, file.Name, bytes, ct);
+            ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error,
+                res.IsSuccess ? $"Dropped & verified {file.Name} into {slotLabel}." : (res.ErrorMessage ?? "Upload failed."));
+            if (res.IsSuccess) await LoadHubAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, $"Drop upload failed: {ex.Message}");
+        }
+    }
+
     public void SwitchToSplitModeForPreview()
     {
         ModeSplit_Click(this, new RoutedEventArgs());
     }
 
     // =========================================================================
-    // QUICK REVIEW DIALOG & ACTIONS
+    // GUIDED QUICK REVIEW DIALOG & ACTIONS (Segmented Pills + Preset Chips)
     // =========================================================================
 
-    private async Task OpenQuickSlotReviewDialogAsync(StudentDocumentMatrixRowDto student, StudentDocumentSlotDto slot)
+    private async Task OpenQuickSlotReviewDialogAsync(StudentDocumentMatrixRowDto student, StudentDocumentSlotDto slot, string initialAction = "verify")
     {
-        var sp = new StackPanel { Spacing = 10, MinWidth = 440 };
-        sp.Children.Add(new TextBlock { Text = $"{student.FullName} ({student.StudentId})", FontWeight = FontWeights.SemiBold });
-        sp.Children.Add(new TextBlock
+        var primaryStyle = (Style)Application.Current.Resources["KoPrimaryButtonStyle"];
+        var selectedAction = initialAction;
+
+        var sp = new StackPanel { Spacing = 12, Width = 460 };
+        sp.Children.Add(new StackPanel
         {
-            Text = slot.HasFile
-                ? $"Status: {StudentManagementService.FormatDocStatus(slot.Status)} · File: {slot.FileName} ({slot.UploadedAtLabel ?? "—"})"
-                : $"Status: {StudentManagementService.FormatDocStatus(slot.Status)} · No file uploaded.",
-            FontSize = 12,
-            Foreground = BrushOf("TextFillColorSecondaryBrush"),
-            TextWrapping = TextWrapping.Wrap,
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock { Text = $"{student.FullName} ({student.StudentId})", FontSize = 13.5, FontWeight = FontWeights.SemiBold },
+                new TextBlock
+                {
+                    Text = slot.HasFile
+                        ? $"Status: {StudentManagementService.FormatDocStatus(slot.Status)} · File: {slot.FileName} ({slot.UploadedAtLabel ?? "—"})"
+                        : $"Status: {StudentManagementService.FormatDocStatus(slot.Status)} · No file uploaded yet.",
+                    FontSize = 11.5,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                    TextWrapping = TextWrapping.Wrap,
+                },
+            },
         });
 
         var quickBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         if (slot.HasFile)
         {
-            var prevBtn = new Button { Content = "Preview Document" };
+            var prevBtn = new Button { Height = 29, Padding = new Thickness(10, 0, 10, 0), Content = "Preview Document" };
             prevBtn.Click += async (_, _) => await PreviewSlotAsync(student, slot);
             quickBtns.Children.Add(prevBtn);
         }
-        var uploadBtn = new Button { Content = slot.HasFile ? "Upload Replacement..." : "Upload File..." };
+        var uploadBtn = new Button { Height = 29, Padding = new Thickness(10, 0, 10, 0), Content = slot.HasFile ? "Replace File..." : "Upload File..." };
         sp.Children.Add(quickBtns);
 
-        var actionCombo = new ComboBox { Header = "Review Decision", HorizontalAlignment = HorizontalAlignment.Stretch };
-        actionCombo.Items.Add(new ComboBoxItem { Content = "Verify Document (Compliant)", Tag = "verify" });
-        actionCombo.Items.Add(new ComboBoxItem { Content = "Reject & Request Re-upload", Tag = "reject" });
-        actionCombo.Items.Add(new ComboBoxItem { Content = "Mark Physical Copy on File", Tag = "physical" });
-        actionCombo.Items.Add(new ComboBoxItem { Content = "Waive Requirement", Tag = "waive" });
-        actionCombo.Items.Add(new ComboBoxItem { Content = "Reset to Missing", Tag = "reset" });
-        actionCombo.SelectedIndex = 0;
-
-        var presetCombo = new ComboBox { Header = "Rejection Preset", HorizontalAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
-        foreach (var p in StudentManagementService.DocumentRejectionPresets) presetCombo.Items.Add(p);
-
-        var reasonBox = new TextBox { Header = "Reason / Notes", PlaceholderText = "Required for Reject or Waive", AcceptsReturn = true, Height = 68, Visibility = Visibility.Collapsed };
-        var notifyCheck = new CheckBox { Content = "Notify student by email & portal alert", IsChecked = true };
-
-        presetCombo.SelectionChanged += (_, _) =>
+        // Segmented Action Pills
+        var actionBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
+        var actionBtns = new List<Button>();
+        var presetPanel = new StackPanel { Spacing = 6, Visibility = Visibility.Collapsed };
+        var reasonBox = new TextBox
         {
-            if (presetCombo.SelectedItem is string p) reasonBox.Text = p;
-        };
-        actionCombo.SelectionChanged += (_, _) =>
-        {
-            var tag = (actionCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "verify";
-            presetCombo.Visibility = tag == "reject" ? Visibility.Visible : Visibility.Collapsed;
-            reasonBox.Visibility = tag is "reject" or "waive" ? Visibility.Visible : Visibility.Collapsed;
+            Header = "Reason / Registrar Note",
+            PlaceholderText = "Required when rejecting or waiving",
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            Height = 72,
+            Visibility = Visibility.Collapsed,
         };
 
-        sp.Children.Add(actionCombo);
-        sp.Children.Add(presetCombo);
+        void SyncActionPills()
+        {
+            foreach (var b in actionBtns)
+            {
+                var active = string.Equals(b.Tag?.ToString(), selectedAction, StringComparison.OrdinalIgnoreCase);
+                if (active)
+                {
+                    b.ClearValue(Button.BackgroundProperty);
+                    b.Style = primaryStyle;
+                }
+                else
+                {
+                    b.Style = null;
+                    b.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                }
+            }
+            presetPanel.Visibility = selectedAction == "reject" ? Visibility.Visible : Visibility.Collapsed;
+            reasonBox.Visibility = selectedAction is "reject" or "waive" ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        foreach (var (tag, lbl) in new (string, string)[]
+        {
+            ("verify", "Verify"),
+            ("reject", "Reject"),
+            ("physical", "Physical"),
+            ("waive", "Waive"),
+            ("reset", "Reset"),
+        })
+        {
+            var capTag = tag;
+            var b = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(10, 0, 10, 0),
+                BorderThickness = new Thickness(0),
+                Tag = capTag,
+                Content = new TextBlock { Text = lbl, FontSize = 11.5 },
+            };
+            b.Click += (_, _) => { selectedAction = capTag; SyncActionPills(); };
+            actionBtns.Add(b);
+            actionBar.Children.Add(b);
+        }
+
+        sp.Children.Add(new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock { Text = "Review Decision", FontSize = 12, FontWeight = FontWeights.SemiBold },
+                new Border
+                {
+                    Padding = new Thickness(3),
+                    CornerRadius = new CornerRadius(6),
+                    Background = BrushOf("KoSurfaceSubtleBrush"),
+                    BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                    BorderThickness = new Thickness(1),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Child = actionBar,
+                },
+            },
+        });
+
+        // Quick Rejection Preset Chips
+        presetPanel.Children.Add(new TextBlock { Text = "Quick Rejection Reasons", FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush") });
+        var chipsWrap = new StackPanel { Spacing = 5 };
+        foreach (var preset in StudentManagementService.DocumentRejectionPresets)
+        {
+            var capPreset = preset;
+            var chip = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(10, 5, 10, 5),
+                Background = BrushOf("KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                BorderThickness = new Thickness(1),
+                Content = new TextBlock { Text = capPreset, FontSize = 11.5, TextWrapping = TextWrapping.Wrap },
+            };
+            chip.Click += (_, _) => reasonBox.Text = capPreset;
+            chipsWrap.Children.Add(chip);
+        }
+        presetPanel.Children.Add(chipsWrap);
+
+        var notifyToggle = new ToggleSwitch
+        {
+            IsOn = true,
+            MinWidth = 0,
+            OnContent = "Notify",
+            OffContent = "Silent",
+        };
+        var notifyRow = new Grid
+        {
+            Padding = new Thickness(12, 8, 12, 8),
+            CornerRadius = new CornerRadius(6),
+            Background = BrushOf("KoSurfaceSubtleBrush"),
+        };
+        notifyRow.Children.Add(new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = "Notify student automatically", FontSize = 12, FontWeight = FontWeights.SemiBold },
+                new TextBlock { Text = "Sends an email & portal notification with your decision.", FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+            },
+        });
+        notifyToggle.HorizontalAlignment = HorizontalAlignment.Right;
+        notifyRow.Children.Add(notifyToggle);
+
+        SyncActionPills();
+
+        sp.Children.Add(presetPanel);
         sp.Children.Add(reasonBox);
-        sp.Children.Add(notifyCheck);
+        sp.Children.Add(notifyRow);
 
         var dlg = new ContentDialog
         {
-            Title = $"Review: {slot.Label}",
-            Content = sp,
+            Title = $"Review · {slot.Label}",
+            Content = new ScrollViewer { Content = sp, MaxHeight = 480, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
             PrimaryButtonText = "Apply Decision",
-            CloseButtonText = "Close",
+            CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot,
         };
@@ -667,22 +1094,67 @@ public sealed partial class StudentDocumentsHubPage : Page
 
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
 
-        var action = (actionCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "verify";
-        if (action is "reject" or "waive" && string.IsNullOrWhiteSpace(reasonBox.Text))
+        if (selectedAction is "reject" or "waive" && string.IsNullOrWhiteSpace(reasonBox.Text))
         {
             ShowBanner(InfoBarSeverity.Warning, "Provide a reason when rejecting or waiving a document.");
             return;
         }
 
-        await PerformSlotActionAsync(student.Id, slot.Key, action, string.IsNullOrWhiteSpace(reasonBox.Text) ? null : reasonBox.Text.Trim(), notifyCheck.IsChecked == true);
+        await PerformSlotActionAsync(
+            student.Id,
+            slot.Key,
+            selectedAction,
+            string.IsNullOrWhiteSpace(reasonBox.Text) ? null : reasonBox.Text.Trim(),
+            notifyToggle.IsOn,
+            autoAdvance: _isSplitMode && AutoAdvanceToggle.IsOn);
     }
 
-    private async Task PerformSlotActionAsync(string studentId, string slotKey, string action, string? reason, bool notify)
+    private async Task PerformSlotActionAsync(string studentId, string slotKey, string action, string? reason, bool notify, bool autoAdvance = false)
     {
         var res = await _studentService.ReviewDocumentSlotAsync(studentId, slotKey, action, reason, notify);
         ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error,
             res.IsSuccess ? $"Updated {slotKey} ({action})." : (res.ErrorMessage ?? "Update failed."));
         await LoadHubAsync();
+
+        if (res.IsSuccess && autoAdvance && _isSplitMode && _hub is not null && _hub.Students.Count > 0)
+        {
+            AdvanceToNextPendingSlotOrStudent(studentId, slotKey);
+        }
+    }
+
+    private void AdvanceToNextPendingSlotOrStudent(string currentStudentId, string justReviewedSlotKey)
+    {
+        if (_hub is null || _hub.Students.Count == 0) return;
+
+        var active = _hub.Students.FirstOrDefault(s => s.Id == currentStudentId);
+        if (active is not null)
+        {
+            var nextSlot = active.Slots.FirstOrDefault(sl =>
+                !string.Equals(sl.Key, justReviewedSlotKey, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(sl.Status, "pending_review", StringComparison.OrdinalIgnoreCase));
+            if (nextSlot is not null)
+            {
+                _activeSplitSlotKey = nextSlot.Key;
+                RenderSplitReviewer(_hub.Students);
+                return;
+            }
+        }
+
+        // Otherwise move to the next student in queue who has pending_review docs (or simply the next student)
+        var idx = _hub.Students.FindIndex(s => s.Id == currentStudentId);
+        if (idx >= 0)
+        {
+            var nextPendingStudent = _hub.Students.Skip(idx + 1)
+                .FirstOrDefault(s => s.Slots.Any(sl => string.Equals(sl.Status, "pending_review", StringComparison.OrdinalIgnoreCase)))
+                ?? (idx + 1 < _hub.Students.Count ? _hub.Students[idx + 1] : null);
+
+            if (nextPendingStudent is not null)
+            {
+                _activeSplitStudentId = nextPendingStudent.Id;
+                _activeSplitSlotKey = null;
+                RenderSplitReviewer(_hub.Students);
+            }
+        }
     }
 
     private async Task PickAndUploadSlotAsync(string studentId, string slotKey)
@@ -749,6 +1221,8 @@ public sealed partial class StudentDocumentsHubPage : Page
         ModeMatrixButton.Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"];
         ModeSplitButton.Style = null;
         ModeSplitButton.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        HeaderPendingChip.Background = BrushOf("KoWarningSoftBrush");
+        HeaderPendingChipText.Foreground = BrushOf("KoWarningBrush");
         UpdateSelectionBar();
     }
 
@@ -761,6 +1235,8 @@ public sealed partial class StudentDocumentsHubPage : Page
         ModeSplitButton.Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"];
         ModeMatrixButton.Style = null;
         ModeMatrixButton.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        HeaderPendingChip.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(52, 0, 0, 0));
+        HeaderPendingChipText.Foreground = BrushOf("KoPrimaryButtonFgBrush");
         UpdateSelectionBar();
     }
 

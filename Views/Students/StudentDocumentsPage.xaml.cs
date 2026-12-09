@@ -8,8 +8,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 
@@ -26,6 +29,8 @@ public sealed partial class StudentDocumentsPage : Page
     private string _activeStudioTab = "checklist";
     private bool _isLoading;
 
+    private static readonly string[] AllowedDocExtensions = [".pdf", ".jpg", ".jpeg", ".png", ".webp"];
+
     public StudentDocumentsPage()
     {
         InitializeComponent();
@@ -33,6 +38,33 @@ public sealed partial class StudentDocumentsPage : Page
         _documentService = App.Services.GetRequiredService<DesktopDocumentService>();
 
         ActualThemeChanged += (_, _) => RenderAll();
+    }
+
+    private async void AccelRefresh_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        await LoadDossierAsync();
+    }
+
+    private void AccelTab1_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        _activeStudioTab = "checklist";
+        ApplyStudioTabSelection();
+    }
+
+    private void AccelTab2_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        _activeStudioTab = "vault";
+        ApplyStudioTabSelection();
+    }
+
+    private void AccelTab3_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        _activeStudioTab = "official";
+        ApplyStudioTabSelection();
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -133,9 +165,22 @@ public sealed partial class StudentDocumentsPage : Page
         StudioOfficialPanel.Visibility = _activeStudioTab == "official" ? Visibility.Visible : Visibility.Collapsed;
 
         var primaryStyle = (Style)Application.Current.Resources["KoPrimaryButtonStyle"];
-        StudioTabChecklistBtn.Style = _activeStudioTab == "checklist" ? primaryStyle : null;
-        StudioTabVaultBtn.Style = _activeStudioTab == "vault" ? primaryStyle : null;
-        StudioTabOfficialBtn.Style = _activeStudioTab == "official" ? primaryStyle : null;
+        void ApplyTab(Button b, bool active)
+        {
+            if (active)
+            {
+                b.ClearValue(Button.BackgroundProperty);
+                b.Style = primaryStyle;
+            }
+            else
+            {
+                b.Style = null;
+                b.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            }
+        }
+        ApplyTab(StudioTabChecklistBtn, _activeStudioTab == "checklist");
+        ApplyTab(StudioTabVaultBtn, _activeStudioTab == "vault");
+        ApplyTab(StudioTabOfficialBtn, _activeStudioTab == "official");
     }
 
     private void RenderFixedSlots(List<StudentDocumentSlotDto> slots)
@@ -161,11 +206,39 @@ public sealed partial class StudentDocumentsPage : Page
 
     private Border BuildFixedSlotCard(StudentDocumentSlotDto slot)
     {
+        var capturedSlot = slot;
         var card = new Border
         {
             Padding = new Thickness(16),
             Style = (Style)Application.Current.Resources["KoCardBorderStyle"],
+            AllowDrop = true,
+            ContextFlyout = BuildFixedSlotContextMenu(capturedSlot),
         };
+        card.DragOver += (_, args) =>
+        {
+            if (args.DataView.Contains(StandardDataFormats.StorageItems))
+            {
+                args.AcceptedOperation = DataPackageOperation.Copy;
+                args.DragUIOverride.Caption = capturedSlot.HasFile
+                    ? $"Replace & verify {capturedSlot.Label}"
+                    : $"Upload & verify {capturedSlot.Label}";
+                args.DragUIOverride.IsCaptionVisible = true;
+                card.BorderBrush = BrushOf("KoBrandAccentBrush");
+                card.BorderThickness = new Thickness(2);
+            }
+        };
+        card.DragLeave += (_, _) =>
+        {
+            card.ClearValue(Border.BorderBrushProperty);
+            card.ClearValue(Border.BorderThicknessProperty);
+        };
+        card.Drop += async (_, args) =>
+        {
+            card.ClearValue(Border.BorderBrushProperty);
+            card.ClearValue(Border.BorderThicknessProperty);
+            await HandleFixedSlotDropAsync(args, capturedSlot);
+        };
+
         var sp = new StackPanel { Spacing = 8 };
 
         // Header
@@ -191,14 +264,16 @@ public sealed partial class StudentDocumentsPage : Page
         top.Children.Add(stPill);
         sp.Children.Add(top);
 
-        // File metadata or empty state
+        // File metadata or Native Explorer Drag-and-Drop callout
         var metaBox = new Border
         {
-            Padding = new Thickness(10, 8, 10, 8),
+            Padding = new Thickness(11, 9, 11, 9),
             CornerRadius = new CornerRadius(6),
             Background = BrushOf("KoSurfaceSubtleBrush"),
+            BorderBrush = BrushOf("KoHairlineBorderBrush"),
+            BorderThickness = new Thickness(slot.HasFile ? 0 : 1),
         };
-        var metaStack = new StackPanel { Spacing = 2 };
+        var metaStack = new StackPanel { Spacing = 3 };
         if (slot.HasFile)
         {
             metaStack.Children.Add(new TextBlock { Text = slot.FileName ?? "Uploaded file", FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -210,7 +285,22 @@ public sealed partial class StudentDocumentsPage : Page
         }
         else
         {
-            metaStack.Children.Add(new TextBlock { Text = $"No digital file uploaded · Accepted: {slot.Accepted}", FontSize = 11.5, Foreground = BrushOf("TextFillColorTertiaryBrush") });
+            var dropRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
+            dropRow.Children.Add(new FontIcon { Glyph = "\uE898", FontSize = 13, Foreground = BrushOf("KoBrandAccentTextBrush") });
+            dropRow.Children.Add(new TextBlock
+            {
+                Text = "Drop PDF or image from Explorer here, or click Upload File",
+                FontSize = 11.5,
+                FontWeight = FontWeights.Medium,
+                TextWrapping = TextWrapping.Wrap,
+            });
+            metaStack.Children.Add(dropRow);
+            metaStack.Children.Add(new TextBlock
+            {
+                Text = $"Accepted: {slot.Accepted}",
+                FontSize = 10.5,
+                Foreground = BrushOf("TextFillColorTertiaryBrush"),
+            });
         }
 
         if (!string.IsNullOrWhiteSpace(slot.RejectionReason))
@@ -229,44 +319,73 @@ public sealed partial class StudentDocumentsPage : Page
         if (slot.HasFile)
         {
             var prevBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Content = new TextBlock { Text = "Preview", FontSize = 11.5 } };
-            prevBtn.Click += async (_, _) => await PreviewFixedSlotAsync(slot);
+            prevBtn.Click += async (_, _) => await PreviewFixedSlotAsync(capturedSlot);
             row1.Children.Add(prevBtn);
         }
 
         var upBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Content = new TextBlock { Text = slot.HasFile ? "Replace File" : "Upload File", FontSize = 11.5 } };
-        upBtn.Click += async (_, _) => await UploadFixedSlotAsync(slot.Key);
+        upBtn.Click += async (_, _) => await UploadFixedSlotAsync(capturedSlot.Key);
         row1.Children.Add(upBtn);
 
         if (slot.Status != "verified")
         {
-            var verBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Style = (Style)Application.Current.Resources["AccentButtonStyle"], Content = new TextBlock { Text = "Verify", FontSize = 11.5 } };
-            verBtn.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "verify", null, true);
+            var verBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"], Content = new TextBlock { Text = "Verify", FontSize = 11.5 } };
+            verBtn.Click += async (_, _) => await ReviewSlotAsync(capturedSlot.Key, "verify", null, true);
             row1.Children.Add(verBtn);
         }
 
-        var moreBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Content = new TextBlock { Text = "More ▾", FontSize = 11.5 } };
+        var moreBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Content = new TextBlock { Text = "More ▾", FontSize = 11.5 }, Flyout = BuildFixedSlotContextMenu(capturedSlot) };
+        row1.Children.Add(moreBtn);
+        sp.Children.Add(row1);
+
+        card.Child = sp;
+        return card;
+    }
+
+    private MenuFlyout BuildFixedSlotContextMenu(StudentDocumentSlotDto slot)
+    {
         var flyout = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
 
-        var mReject = new MenuFlyoutItem { Text = "Reject & Request Re-upload..." };
+        if (slot.HasFile)
+        {
+            var mPreview = new MenuFlyoutItem { Text = "Preview Document", Icon = new FontIcon { Glyph = "\uE7B3" } };
+            mPreview.Click += async (_, _) => await PreviewFixedSlotAsync(slot);
+            flyout.Items.Add(mPreview);
+        }
+
+        var mUpload = new MenuFlyoutItem { Text = slot.HasFile ? "Replace File..." : "Upload File...", Icon = new FontIcon { Glyph = "\uE898" } };
+        mUpload.Click += async (_, _) => await UploadFixedSlotAsync(slot.Key);
+        flyout.Items.Add(mUpload);
+
+        if (slot.Status != "verified")
+        {
+            var mVerify = new MenuFlyoutItem { Text = "Verify Document", Icon = new FontIcon { Glyph = "\uE73E" } };
+            mVerify.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "verify", null, true);
+            flyout.Items.Add(mVerify);
+        }
+
+        flyout.Items.Add(new MenuFlyoutSeparator());
+
+        var mReject = new MenuFlyoutItem { Text = "Reject & Request Re-upload...", Icon = new FontIcon { Glyph = "\uE711" } };
         mReject.Click += async (_, _) => await OpenRejectDialogAsync(slot);
         flyout.Items.Add(mReject);
 
-        var mPhys = new MenuFlyoutItem { Text = "Mark Physical Copy on File" };
+        var mPhys = new MenuFlyoutItem { Text = "Mark Physical Copy on File", Icon = new FontIcon { Glyph = "\uE8A5" } };
         mPhys.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "physical", null, false);
         flyout.Items.Add(mPhys);
 
-        var mWaive = new MenuFlyoutItem { Text = "Waive Requirement..." };
+        var mWaive = new MenuFlyoutItem { Text = "Waive Requirement...", Icon = new FontIcon { Glyph = "\uE730" } };
         mWaive.Click += async (_, _) => await OpenWaiveDialogAsync(slot);
         flyout.Items.Add(mWaive);
 
-        var mReset = new MenuFlyoutItem { Text = "Reset Status to Missing" };
+        var mReset = new MenuFlyoutItem { Text = "Reset Status to Missing", Icon = new FontIcon { Glyph = "\uE777" } };
         mReset.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "reset", null, false);
         flyout.Items.Add(mReset);
 
         if (slot.HasFile)
         {
             flyout.Items.Add(new MenuFlyoutSeparator());
-            var mRemove = new MenuFlyoutItem { Text = "Remove Uploaded File" };
+            var mRemove = new MenuFlyoutItem { Text = "Remove Uploaded File", Icon = new FontIcon { Glyph = "\uE74D" } };
             mRemove.Click += async (_, _) => await RemoveFixedSlotFileAsync(slot.Key);
             flyout.Items.Add(mRemove);
         }
@@ -274,17 +393,124 @@ public sealed partial class StudentDocumentsPage : Page
         if (slot.History is { Count: > 0 })
         {
             flyout.Items.Add(new MenuFlyoutSeparator());
-            var mHist = new MenuFlyoutItem { Text = $"Audit History ({slot.History.Count})" };
+            var mHist = new MenuFlyoutItem { Text = $"Audit History ({slot.History.Count})", Icon = new FontIcon { Glyph = "\uE81C" } };
             mHist.Click += async (_, _) => await ShowSlotHistoryDialogAsync(slot);
             flyout.Items.Add(mHist);
         }
 
-        moreBtn.Flyout = flyout;
-        row1.Children.Add(moreBtn);
-        sp.Children.Add(row1);
+        return flyout;
+    }
 
-        card.Child = sp;
-        return card;
+    private async Task HandleFixedSlotDropAsync(DragEventArgs e, StudentDocumentSlotDto slot)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var items = await e.DataView.GetStorageItemsAsync();
+        var file = items.OfType<StorageFile>().FirstOrDefault();
+        if (file is null) return;
+
+        var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+        if (!AllowedDocExtensions.Contains(ext))
+        {
+            ShowBanner(InfoBarSeverity.Warning, $"Unsupported file \"{file.Name}\". Drop a PDF, JPG, PNG, or WEBP file.");
+            return;
+        }
+
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(file.Path);
+            var ct = ext == ".pdf" ? "application/pdf" : (ext == ".png" ? "image/png" : "image/jpeg");
+            var res = await _studentService.UploadFixedDocumentAsync(_studentId, slot.Key, file.Name, bytes, ct);
+            if (res.IsSuccess && res.Data is not null)
+            {
+                _dossier = res.Data;
+                RenderAll();
+                ShowBanner(InfoBarSeverity.Success, $"Dropped & verified {file.Name} into {slot.Label}.");
+            }
+            else
+            {
+                ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Upload failed.");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, $"Drop upload failed: {ex.Message}");
+        }
+    }
+
+    private void VaultDropZone_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.Copy;
+            e.DragUIOverride.Caption = "Add to Student Additional Vault";
+            e.DragUIOverride.IsCaptionVisible = true;
+            VaultDropZone.BorderBrush = BrushOf("KoBrandAccentBrush");
+            VaultDropZone.Background = BrushOf("KoBrandAccentSoftBrush");
+        }
+    }
+
+    private void VaultDropZone_DragLeave(object sender, DragEventArgs e)
+    {
+        VaultDropZone.BorderBrush = BrushOf("KoHairlineBorderBrush");
+        VaultDropZone.Background = BrushOf("KoSurfaceSubtleBrush");
+    }
+
+    private async void VaultDropZone_Drop(object sender, DragEventArgs e)
+    {
+        VaultDropZone_DragLeave(sender, e);
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+
+        var items = await e.DataView.GetStorageItemsAsync();
+        var files = items.OfType<StorageFile>()
+            .Where(f => AllowedDocExtensions.Contains(Path.GetExtension(f.Name).ToLowerInvariant()))
+            .ToList();
+
+        if (files.Count == 0)
+        {
+            ShowBanner(InfoBarSeverity.Warning, "Drop one or more PDF, JPG, PNG, or WEBP files.");
+            return;
+        }
+
+        var uploadedCount = 0;
+        foreach (var file in files)
+        {
+            try
+            {
+                var docType = InferVaultCategoryFromFileName(file.Name);
+                var bytes = await File.ReadAllBytesAsync(file.Path);
+                var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+                var ct = ext == ".pdf" ? "application/pdf" : (ext == ".png" ? "image/png" : "image/jpeg");
+                var res = await _studentService.UploadDynamicDocumentAsync(_studentId, docType, file.Name, bytes, ct);
+                if (res.IsSuccess && res.Data is not null)
+                {
+                    _dossier = res.Data;
+                    uploadedCount++;
+                }
+            }
+            catch
+            {
+                // Continue uploading remaining dropped files
+            }
+        }
+
+        RenderAll();
+        ShowBanner(
+            uploadedCount > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Error,
+            uploadedCount > 0
+                ? $"Uploaded {uploadedCount} file{(uploadedCount == 1 ? "" : "s")} from Explorer into Additional Vault."
+                : "Could not upload dropped file(s).");
+    }
+
+    private static string InferVaultCategoryFromFileName(string fileName)
+    {
+        var lower = fileName.ToLowerInvariant();
+        if (lower.Contains("med") || lower.Contains("health") || lower.Contains("xray") || lower.Contains("clinic")) return "Medical Certificate";
+        if (lower.Contains("scholar") || lower.Contains("grant") || lower.Contains("ched") || lower.Contains("tes")) return "Scholarship Award Letter";
+        if (lower.Contains("consent") || lower.Contains("parent") || lower.Contains("waiver")) return "Parental Consent Form";
+        if (lower.Contains("affidavit") || lower.Contains("notar")) return "Affidavit / Sworn Statement";
+        if (lower.Contains("transfer") || lower.Contains("dismissal") || lower.Contains("honorable")) return "Transfer Credential";
+        if (lower.Contains("marriage") || lower.Contains("psa") || lower.Contains("birth")) return "Civil Registry Document";
+        return Path.GetFileNameWithoutExtension(fileName).Replace('_', ' ').Replace('-', ' ').Trim();
     }
 
     private void RenderDynamicDocs(List<StudentDynamicDocumentDto> docs)
@@ -426,20 +652,56 @@ public sealed partial class StudentDocumentsPage : Page
 
     private async Task OpenRejectDialogAsync(StudentDocumentSlotDto slot)
     {
-        var sp = new StackPanel { Spacing = 10, MinWidth = 420 };
-        var presetCombo = new ComboBox { Header = "Rejection Preset", HorizontalAlignment = HorizontalAlignment.Stretch };
-        foreach (var p in StudentManagementService.DocumentRejectionPresets) presetCombo.Items.Add(p);
-        var reasonBox = new TextBox { Header = "Rejection Feedback", AcceptsReturn = true, Height = 76 };
-        presetCombo.SelectionChanged += (_, _) => { if (presetCombo.SelectedItem is string s) reasonBox.Text = s; };
-        var notify = new CheckBox { Content = "Notify student by email & portal alert", IsChecked = true };
-        sp.Children.Add(presetCombo);
+        var sp = new StackPanel { Spacing = 10, Width = 440 };
+        var reasonBox = new TextBox
+        {
+            Header = "Rejection Feedback *",
+            PlaceholderText = "Select a quick preset above or type a clear instruction for the student...",
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            Height = 76,
+        };
+
+        sp.Children.Add(new TextBlock { Text = "Quick Rejection Reasons", FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush") });
+        var chips = new StackPanel { Spacing = 5 };
+        foreach (var preset in StudentManagementService.DocumentRejectionPresets)
+        {
+            var capPreset = preset;
+            var chip = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(10, 5, 10, 5),
+                Background = BrushOf("KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                BorderThickness = new Thickness(1),
+                Content = new TextBlock { Text = capPreset, FontSize = 11.5, TextWrapping = TextWrapping.Wrap },
+            };
+            chip.Click += (_, _) => reasonBox.Text = capPreset;
+            chips.Children.Add(chip);
+        }
+        sp.Children.Add(chips);
         sp.Children.Add(reasonBox);
-        sp.Children.Add(notify);
+
+        var notifyToggle = new ToggleSwitch { IsOn = true, MinWidth = 0, OnContent = "Notify", OffContent = "Silent" };
+        var notifyRow = new Grid { Padding = new Thickness(12, 8, 12, 8), CornerRadius = new CornerRadius(6), Background = BrushOf("KoSurfaceSubtleBrush") };
+        notifyRow.Children.Add(new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = "Notify student automatically", FontSize = 12, FontWeight = FontWeights.SemiBold },
+                new TextBlock { Text = "Emails the feedback and requests a fresh upload.", FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+            },
+        });
+        notifyToggle.HorizontalAlignment = HorizontalAlignment.Right;
+        notifyRow.Children.Add(notifyToggle);
+        sp.Children.Add(notifyRow);
 
         var dlg = new ContentDialog
         {
-            Title = $"Reject {slot.Label}",
-            Content = sp,
+            Title = $"Reject · {slot.Label}",
+            Content = new ScrollViewer { Content = sp, MaxHeight = 460, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
             PrimaryButtonText = "Reject Document",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
@@ -451,7 +713,7 @@ public sealed partial class StudentDocumentsPage : Page
             ShowBanner(InfoBarSeverity.Warning, "Enter a rejection reason.");
             return;
         }
-        await ReviewSlotAsync(slot.Key, "reject", reasonBox.Text.Trim(), notify.IsChecked == true);
+        await ReviewSlotAsync(slot.Key, "reject", reasonBox.Text.Trim(), notifyToggle.IsOn);
     }
 
     private async Task OpenWaiveDialogAsync(StudentDocumentSlotDto slot)
@@ -629,6 +891,18 @@ public sealed partial class StudentDocumentsPage : Page
 
     private void OpenProfile_Click(object sender, RoutedEventArgs e) =>
         Frame.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs(_studentId));
+
+    private void OpenProfileNewTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.MainWindowInstance is not null)
+        {
+            App.MainWindowInstance.OpenPageInTab("students", typeof(StudentDetailPage), new StudentDetailNavArgs(_studentId), _detail?.FullName ?? "Student Profile", "\uE77B");
+        }
+        else
+        {
+            OpenProfile_Click(sender, e);
+        }
+    }
 
     private void EditStudent_Click(object sender, RoutedEventArgs e) =>
         Frame.Navigate(typeof(StudentFormPage), new StudentFormNavArgs(_studentId, IsEdit: true));
