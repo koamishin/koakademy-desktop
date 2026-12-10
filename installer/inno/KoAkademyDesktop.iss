@@ -3,10 +3,10 @@
 ;   ISCC.exe /DMyAppVersion=0.5.0 /DMyFileVersion=0.5.0.0 /DMyPublishDir=<publish_dir> /DMyOutputDir=<dist_dir> installer\inno\KoAkademyDesktop.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.14.0"
+  #define MyAppVersion "0.15.0"
 #endif
 #ifndef MyFileVersion
-  #define MyFileVersion "0.14.0.0"
+  #define MyFileVersion "0.15.0.0"
 #endif
 #ifndef MyPublishDir
   #define MyPublishDir "..\..\bin\x64\Release\publish\win-x64"

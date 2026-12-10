@@ -4,6 +4,28 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-10
+
+### Added
+- **Persistent Windows DPAPI Session & Instant Cold Reopen (`CredentialVaultService`, `AuthSessionService`):**
+  - Stores bearer tokens and encrypted bootstrap snapshots under `%LocalAppData%\KoAkademyDesktop\Session\` (`CurrentUser` DPAPI) with automatic migration from legacy WinRT `PasswordVault` entries and normalized `BaseUrl` fallback across profile IDs.
+  - Restores authenticated sessions immediately on reopen without prompting Sign-In, revalidates live in the background without resetting open tabs, stays signed in gracefully during transient network/IPv6 outages (`Offline · Saved Session`), and verifies `401` responses against `/api/v1/desktop/bootstrap` before clearing credentials.
+  - Added **"Keep me signed in on this PC"** on Sign-In and **"Keep Me Signed In"** under **Settings → Security & Connection**, plus IPv4-first socket connect ordering in `SecureConnectionService`.
+- **Two-Tier Hybrid Global Quick Search (`GlobalQuickSearchService`):**
+  - Sub-millisecond DPAPI-persisted local index with Meilisearch-style exact-ID, word-prefix, multi-token `AND`, and 1-edit typo-tolerant ranking across Students, Enrollments, Classes, Faculty, Users, Courses, and Subjects.
+  - Automatically probes KoAkademy's Laravel Scout unified endpoint (`GET /api/v1/admin/search`) once per host and falls back to lightweight parallel `per_page=8` live searches, merging hits into the local index and invalidating on mutations, `F5` refreshes, and realtime notifications so newly created records appear immediately.
+- **Desktop ID Maker (`IdMakerPage`, `CardPrinterService`, `IdMakerShortcutService`):**
+  - Includes PR #1's desktop ID card designer with duplex CR80 card PDF/printer support, CardDesiree template importing, local media/template libraries, and standalone launch shortcut.
+
+### Fixed
+- **Quick Search Dropdown Rendering (`MainWindow`):**
+  - Fixed header text overlap between the hint label and result count/source badge, and disabled `ListView` `ItemContainerTransitions` + virtualization recycling so rapid per-keystroke searches never drop row visuals.
+
+### Changed
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.14.0` to `0.15.0`.
+
+---
+
 ## [0.14.0] - 2026-12-09
 
 ### Added
