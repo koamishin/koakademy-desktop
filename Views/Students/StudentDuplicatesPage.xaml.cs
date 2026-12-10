@@ -168,7 +168,13 @@ public sealed partial class StudentDuplicatesPage : Page
             Height = 30,
             Padding = new Thickness(12, 0, 12, 0),
             IsEnabled = !string.IsNullOrWhiteSpace(sourceId) && !string.IsNullOrWhiteSpace(targetId) && sourceId != targetId,
-            Content = new TextBlock { Text = preview is null ? "Preview Transfer Impact" : "Refresh Impact Preview", FontSize = 12 },
+            Content = SemanticIconHelper.CreateActionContent(
+                preview is null ? "Preview Transfer Impact" : "Refresh Impact Preview",
+                preview is null ? "\uE7B3" : "\uE72C",
+                preview is null ? SemanticIconTone.Purple : SemanticIconTone.Cyan,
+                11.5,
+                12,
+                spacing: 5),
         };
         previewBtn.Click += async (_, _) => await LoadMergePreviewAsync(cluster.Id, sourceId!, targetId!, previewBtn);
         Grid.SetColumn(previewBtn, 1);
@@ -232,7 +238,13 @@ public sealed partial class StudentDuplicatesPage : Page
             });
 
             var roleBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 4, 0, 0) };
-            var setSrcBtn = new Button { Height = 26, Padding = new Thickness(9, 0, 9, 0), IsEnabled = !isSource, Content = new TextBlock { Text = "Source (Merge From)", FontSize = 11 } };
+            var setSrcBtn = new Button
+            {
+                Height = 26,
+                Padding = new Thickness(9, 0, 9, 0),
+                IsEnabled = !isSource,
+                Content = SemanticIconHelper.CreateActionContent("Source (Merge From)", "\uE8AB", SemanticIconTone.Orange, 10.5, 11, spacing: 5),
+            };
             setSrcBtn.Click += (_, _) =>
             {
                 var nextTarget = targetId == st.Id ? sourceId : targetId;
@@ -240,7 +252,13 @@ public sealed partial class StudentDuplicatesPage : Page
                 _clusterPreviews.Remove(cluster.Id);
                 if (_workspace is not null) RenderClusters(_workspace);
             };
-            var setTgtBtn = new Button { Height = 26, Padding = new Thickness(9, 0, 9, 0), IsEnabled = !isTarget, Content = new TextBlock { Text = "Target (Keep)", FontSize = 11 } };
+            var setTgtBtn = new Button
+            {
+                Height = 26,
+                Padding = new Thickness(9, 0, 9, 0),
+                IsEnabled = !isTarget,
+                Content = SemanticIconHelper.CreateActionContent("Target (Keep)", "\uE73E", SemanticIconTone.Emerald, 10.5, 11, spacing: 5),
+            };
             setTgtBtn.Click += (_, _) =>
             {
                 var nextSource = sourceId == st.Id ? targetId : sourceId;
@@ -341,7 +359,16 @@ public sealed partial class StudentDuplicatesPage : Page
                 Height = 32,
                 Padding = new Thickness(14, 0, 14, 0),
                 Style = (Style)Application.Current.Resources["AccentButtonStyle"],
-                Content = new TextBlock { Text = "Execute Merge →", FontSize = 12 },
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    Children =
+                    {
+                        new FontIcon { Glyph = "\uEA3C", FontSize = 12 },
+                        new TextBlock { Text = "Execute Merge", FontSize = 12 },
+                    },
+                },
             };
             mergeBtn.Click += async (_, _) => await ConfirmAndMergeAsync(preview, _clusterArchiveSource.GetValueOrDefault(cluster.Id, true), mergeBtn);
             Grid.SetColumn(mergeBtn, 1);

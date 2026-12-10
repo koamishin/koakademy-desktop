@@ -25,6 +25,7 @@ public sealed partial class WalkUpScanDialog : ContentDialog
     public WalkUpScanDialog(string? initialScan = null)
     {
         InitializeComponent();
+        Loaded += (_, _) => SemanticIconHelper.EnhanceVisualTree(this);
         _workspaceService = App.Services.GetRequiredService<AdminWorkspaceService>();
         _enrollmentService = App.Services.GetRequiredService<EnrollmentManagementService>();
         _initialScan = initialScan;

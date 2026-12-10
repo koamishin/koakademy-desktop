@@ -56,7 +56,7 @@
                         AutomationProperties.Name="Open Bulk Enrollment"
                         Click="OpenBatch_Click">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon FontSize="12" Glyph="&#xE8FD;" />
+                            <FontIcon FontSize="12" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE8FD;" />
                             <TextBlock FontSize="12.5" Text="Bulk Enrollment" />
                         </StackPanel>
                     </Button>
@@ -79,7 +79,7 @@
                         AutomationProperties.Name="Refresh Overview"
                         Click="RefreshButton_Click"
                         ToolTipService.ToolTip="Refresh (F5)">
-                        <FontIcon FontSize="13" Glyph="&#xE72C;" />
+                        <FontIcon FontSize="13" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" />
                     </Button>
                 </StackPanel>
             </Grid>

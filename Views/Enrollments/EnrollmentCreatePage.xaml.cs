@@ -692,7 +692,7 @@ public sealed partial class EnrollmentCreatePage : Page
             });
             var quickBtn = new Button { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
             var qSp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            qSp.Children.Add(new FontIcon { Glyph = "\uE710", FontSize = 11 });
+            qSp.Children.Add(SemanticIconHelper.CreateIcon("\uE710", SemanticIconTone.Emerald, 11));
             qSp.Children.Add(new TextBlock { Text = "Quick-Create Walk-In Student", FontSize = 12, FontWeight = FontWeights.SemiBold });
             quickBtn.Content = qSp;
             quickBtn.Click += QuickCreateStudent_Click;
@@ -1421,7 +1421,7 @@ public sealed partial class EnrollmentCreatePage : Page
             else
             {
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-                sp.Children.Add(new FontIcon { Glyph = "\uE710", FontSize = 10.5 });
+                sp.Children.Add(SemanticIconHelper.CreateIcon("\uE710", SemanticIconTone.Emerald, 10.5));
                 sp.Children.Add(new TextBlock { Text = "Add", FontSize = 11.5, FontWeight = FontWeights.SemiBold });
                 actionBtn.Content = sp;
                 actionBtn.Click += async (_, _) => await AddSubjectToLoadAsync(captured);
@@ -1639,7 +1639,7 @@ public sealed partial class EnrollmentCreatePage : Page
                 Padding = new Thickness(0),
                 Background = new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0),
-                Content = new FontIcon { Glyph = "\uE74D", FontSize = 12.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+                Content = SemanticIconHelper.CreateIcon("\uE74D", SemanticIconTone.Rose, 12.5),
             };
             ToolTipService.SetToolTip(delBtn, $"Remove {item.Code}");
             delBtn.Click += (_, _) => RemoveSubjectFromLoad(capturedId);
@@ -1852,7 +1852,7 @@ public sealed partial class EnrollmentCreatePage : Page
                 Padding = new Thickness(0),
                 Background = new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0),
-                Content = new FontIcon { Glyph = "\uE74D", FontSize = 12.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+                Content = SemanticIconHelper.CreateIcon("\uE74D", SemanticIconTone.Rose, 12.5),
             };
             ToolTipService.SetToolTip(delBtn, $"Remove {item.Code}");
             delBtn.Click += (_, _) => RemoveSubjectFromLoad(capturedId);
@@ -2403,7 +2403,7 @@ public sealed partial class EnrollmentCreatePage : Page
                 IsEnabled = CanManageTuitionFees,
                 Background = new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0),
-                Content = new FontIcon { Glyph = "\uE74D", FontSize = 12.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+                Content = SemanticIconHelper.CreateIcon("\uE74D", SemanticIconTone.Rose, 12.5),
             };
             delBtn.Click += (_, _) =>
             {

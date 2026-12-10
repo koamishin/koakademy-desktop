@@ -762,7 +762,7 @@ public sealed partial class EnrollmentEditPage : Page
                 IsEnabled = !IsTerminalLocked,
                 Background = new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0),
-                Content = new FontIcon { Glyph = "\uE74D", FontSize = 12.5, Foreground = BrushOf(item.HasGrades ? "KoWarningBrush" : "TextFillColorSecondaryBrush") },
+                Content = SemanticIconHelper.CreateIcon("\uE74D", item.HasGrades ? SemanticIconTone.Amber : SemanticIconTone.Rose, 12.5),
             };
             ToolTipService.SetToolTip(removeBtn, item.HasGrades
                 ? "Warning: This subject has recorded grades. Removing it requires grade-loss confirmation."
@@ -1372,7 +1372,7 @@ public sealed partial class EnrollmentEditPage : Page
             var amt = new TextBlock { Text = FormatPhp(tx.Amount), FontFamily = mono, FontSize = 13, FontWeight = FontWeights.Bold, Foreground = BrushOf("KoSuccessBrush"), VerticalAlignment = VerticalAlignment.Center };
 
             var capturedTx = tx;
-            var editBtn = new Button { Content = "Edit", FontSize = 11.5, Padding = new Thickness(10, 4, 10, 4), IsEnabled = tx.CanEdit && CanManageTuitionFees };
+            var editBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Edit", "\uE70F", SemanticIconTone.Amber, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(10, 4, 10, 4), IsEnabled = tx.CanEdit && CanManageTuitionFees };
             editBtn.Click += async (_, _) => await OpenEditTransactionDialogAsync(capturedTx);
 
             Grid.SetColumn(left, 0); Grid.SetColumn(amt, 1); Grid.SetColumn(editBtn, 2);

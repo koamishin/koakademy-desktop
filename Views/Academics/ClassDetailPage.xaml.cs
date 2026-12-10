@@ -340,7 +340,7 @@ public sealed partial class ClassDetailPage : Page
             {
                 if (enr.IsActive && siblings.Count > 0)
                 {
-                    var moveBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = "Move" };
+                    var moveBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = SemanticIconHelper.CreateActionContent("Move", "\uE8AB", SemanticIconTone.Orange, 10.5, 11, spacing: 4) };
                     var mf = new MenuFlyout();
                     foreach (var sib in siblings)
                     {
@@ -361,7 +361,7 @@ public sealed partial class ClassDetailPage : Page
 
                 if (enr.IsActive)
                 {
-                    var dropBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = "Drop", Foreground = BrushOf("KoDangerBrush") };
+                    var dropBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = SemanticIconHelper.CreateActionContent("Drop", "\uE74D", SemanticIconTone.Rose, 10.5, 11, spacing: 4), Foreground = BrushOf("KoDangerBrush") };
                     dropBtn.Click += async (_, _) =>
                     {
                         if (!await ActionModalHelper.ConfirmAsync(
@@ -398,7 +398,7 @@ public sealed partial class ClassDetailPage : Page
                 }
                 else
                 {
-                    var resBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = "Restore" };
+                    var resBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = SemanticIconHelper.CreateActionContent("Restore", "\uE777", SemanticIconTone.Emerald, 10.5, 11, spacing: 4) };
                     resBtn.Click += async (_, _) =>
                     {
                         await ActionModalHelper.RunButtonBusyAsync(resBtn, "Restoring...", async () =>
@@ -514,7 +514,7 @@ public sealed partial class ClassDetailPage : Page
 
                 if (int.TryParse(slot.Id, out var sid) && sid > 0)
                 {
-                    var delBtn = new Button { Height = 27, Padding = new Thickness(9, 0, 9, 0), FontSize = 11, Content = "Remove", Foreground = BrushOf("KoDangerBrush") };
+                    var delBtn = new Button { Height = 27, Padding = new Thickness(9, 0, 9, 0), FontSize = 11, Content = SemanticIconHelper.CreateActionContent("Remove", "\uE74D", SemanticIconTone.Rose, 10.5, 11, spacing: 4), Foreground = BrushOf("KoDangerBrush") };
                     var capturedSid = sid;
                     var capturedSlotLabel = $"{slot.Day} ({slot.TimeRange ?? $"{slot.StartTime24}–{slot.EndTime24}"})";
                     delBtn.Click += async (_, _) =>
@@ -690,7 +690,7 @@ public sealed partial class ClassDetailPage : Page
             Grid.SetColumn(gov, 6);
             g.Children.Add(gov);
 
-            var saveBtn = new Button { Height = 26, Padding = new Thickness(9, 0, 9, 0), FontSize = 11, Content = "Save", IsEnabled = editable, HorizontalAlignment = HorizontalAlignment.Right };
+            var saveBtn = new Button { Height = 26, Padding = new Thickness(9, 0, 9, 0), FontSize = 11, Content = SemanticIconHelper.CreateActionContent("Save", "\uE74E", SemanticIconTone.Emerald, 10.5, 11, spacing: 4), IsEnabled = editable, HorizontalAlignment = HorizontalAlignment.Right };
             saveBtn.Click += async (_, _) =>
             {
                 if (!TryParseGrade(pBox.Text, "Prelim", out var pVal)
@@ -808,7 +808,7 @@ public sealed partial class ClassDetailPage : Page
             Grid.SetColumn(left, 0);
             g.Children.Add(left);
 
-            var delBtn = new Button { Height = 27, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = "Delete", Foreground = BrushOf("KoDangerBrush"), VerticalAlignment = VerticalAlignment.Top };
+            var delBtn = new Button { Height = 27, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = SemanticIconHelper.CreateActionContent("Delete", "\uE74D", SemanticIconTone.Rose, 10.5, 11, spacing: 4), Foreground = BrushOf("KoDangerBrush"), VerticalAlignment = VerticalAlignment.Top };
             var capturedPost = post;
             delBtn.Click += async (_, _) =>
             {

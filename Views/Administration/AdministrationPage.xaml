@@ -81,10 +81,26 @@
                         VerticalAlignment="Center"
                         AutomationProperties.Name="Filter Staff Accounts"
                         SelectionChanged="FilterSelectorBar_SelectionChanged">
-                        <SelectorBarItem IsSelected="True" Tag="all" Text="All" />
-                        <SelectorBarItem Tag="online" Text="Online" />
-                        <SelectorBarItem Tag="admin" Text="Admins" />
-                        <SelectorBarItem Tag="suspended" Text="Suspended" />
+                        <SelectorBarItem IsSelected="True" Tag="all" Text="All">
+                            <SelectorBarItem.Icon>
+                                <FontIcon Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE716;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                        <SelectorBarItem Tag="online" Text="Online">
+                            <SelectorBarItem.Icon>
+                                <FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE930;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                        <SelectorBarItem Tag="admin" Text="Admins">
+                            <SelectorBarItem.Icon>
+                                <FontIcon Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xEA18;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                        <SelectorBarItem Tag="suspended" Text="Suspended">
+                            <SelectorBarItem.Icon>
+                                <FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xECE4;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
                     </SelectorBar>
 
                     <AutoSuggestBox

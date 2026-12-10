@@ -266,10 +266,26 @@
                         <StackPanel Spacing="0">
                             <Border Padding="14,6,14,6" Background="{ThemeResource KoToolbarSurfaceBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,0,0,1" CornerRadius="8,8,0,0">
                                 <SelectorBar x:Name="SecondaryDockBar" SelectionChanged="SecondaryDockBar_SelectionChanged">
-                                    <SelectorBarItem x:Name="DockScheduleTab" IsSelected="True" Tag="schedule" Text="Schedule Preview" />
-                                    <SelectorBarItem x:Name="DockFeesTab" Tag="fees" Text="Additional Fees (0)" />
-                                    <SelectorBarItem x:Name="DockTransactionsTab" Tag="transactions" Text="Transactions (0)" />
-                                    <SelectorBarItem x:Name="DockHistoryTab" Tag="history" Text="Audit History (0)" />
+                                    <SelectorBarItem x:Name="DockScheduleTab" IsSelected="True" Tag="schedule" Text="Schedule Preview">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
+                                    <SelectorBarItem x:Name="DockFeesTab" Tag="fees" Text="Additional Fees (0)">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE8C7;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
+                                    <SelectorBarItem x:Name="DockTransactionsTab" Tag="transactions" Text="Transactions (0)">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xEAFD;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
+                                    <SelectorBarItem x:Name="DockHistoryTab" Tag="history" Text="Audit History (0)">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE81C;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
                                 </SelectorBar>
                             </Border>
 

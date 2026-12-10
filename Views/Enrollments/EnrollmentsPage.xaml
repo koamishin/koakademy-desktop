@@ -65,7 +65,7 @@
                                 IsChecked="True"
                                 ToolTipService.ToolTip="Pipeline Table View">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <FontIcon FontSize="11" Glyph="&#xE8FD;" />
+                                    <FontIcon FontSize="11" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE8FD;" />
                                     <TextBlock FontSize="12" Text="Pipeline" />
                                 </StackPanel>
                             </ToggleButton>
@@ -78,7 +78,7 @@
                                 IsChecked="False"
                                 ToolTipService.ToolTip="Workflow Board View">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <FontIcon FontSize="11" Glyph="&#xF0E2;" />
+                                    <FontIcon FontSize="11" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xF0E2;" />
                                     <TextBlock FontSize="12" Text="Board" />
                                 </StackPanel>
                             </ToggleButton>
@@ -96,29 +96,29 @@
                             <MenuFlyout Placement="BottomEdgeAlignedRight">
                                 <MenuFlyoutItem Click="ToolsExportCsv_Click" Text="Export Current View (CSV)">
                                     <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE896;" />
+                                        <FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xEDE1;" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                                 <MenuFlyoutSeparator />
                                 <MenuFlyoutItem Click="ToolsBatchEnrollment_Click" Text="Batch / Block Enrollment">
                                     <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE716;" />
+                                        <FontIcon Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE716;" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                                 <MenuFlyoutItem Click="ToolsWaitlists_Click" Text="Unassigned Seats &amp; Waitlists">
                                     <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE8FD;" />
+                                        <FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE916;" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                                 <MenuFlyoutItem Click="ConfigurePeriod_Click" Text="Enrollment Window &amp; Policy">
                                     <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE787;" />
+                                        <FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                             </MenuFlyout>
                         </Button.Flyout>
                         <StackPanel Orientation="Horizontal" Spacing="5">
-                            <FontIcon FontSize="12" Glyph="&#xE712;" />
+                            <FontIcon FontSize="12" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE712;" />
                             <TextBlock FontSize="12" Text="More" />
                         </StackPanel>
                     </Button>
@@ -143,7 +143,7 @@
                         AutomationProperties.Name="Refresh Enrollments"
                         Click="RefreshButton_Click"
                         ToolTipService.ToolTip="Refresh (F5)">
-                        <FontIcon FontSize="13" Glyph="&#xE72C;" />
+                        <FontIcon FontSize="13" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -168,12 +168,36 @@
                     VerticalAlignment="Center"
                     AutomationProperties.Name="Filter Enrollments by Stage"
                     SelectionChanged="StageSelectorBar_SelectionChanged">
-                    <SelectorBarItem x:Name="StageItemAll" IsSelected="True" Tag="all" Text="All" />
-                    <SelectorBarItem x:Name="StageItemPending" Tag="Pending" Text="Pending" />
-                    <SelectorBarItem x:Name="StageItemVerified" Tag="Verified" Text="Verified" />
-                    <SelectorBarItem x:Name="StageItemEnrolled" Tag="Enrolled" Text="Enrolled" />
-                    <SelectorBarItem x:Name="StageItemCancelled" Tag="cancelled" Text="Cancelled" />
-                    <SelectorBarItem x:Name="StageItemTrashed" Tag="trashed" Text="Trashed" />
+                    <SelectorBarItem x:Name="StageItemAll" IsSelected="True" Tag="all" Text="All">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE8FD;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="StageItemPending" Tag="Pending" Text="Pending">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE916;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="StageItemVerified" Tag="Verified" Text="Verified">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE73E;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="StageItemEnrolled" Tag="Enrolled" Text="Enrolled">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE930;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="StageItemCancelled" Tag="cancelled" Text="Cancelled">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE711;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="StageItemTrashed" Tag="trashed" Text="Trashed">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE74D;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
                 </SelectorBar>
 
                 <AutoSuggestBox

@@ -140,7 +140,7 @@
                             Click="QuickAddButton_Click"
                             ToolTipService.ToolTip="Fast walk-in student creation with duplicate check (Ctrl+Shift+Q)">
                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                <FontIcon FontSize="11" Glyph="&#xE8FA;" />
+                                <FontIcon FontSize="11" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE8FA;" />
                                 <TextBlock FontSize="11.5" Text="Walk-In" />
                             </StackPanel>
                         </Button>
@@ -152,7 +152,7 @@
                             Click="DocumentsHubButton_Click"
                             ToolTipService.ToolTip="Document Compliance Matrix &amp; Split Reviewer">
                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                <FontIcon FontSize="11" Glyph="&#xE8A5;" />
+                                <FontIcon FontSize="11" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
                                 <TextBlock FontSize="11.5" Text="Verify Docs" />
                                 <Border
                                     x:Name="HeaderPendingDocsBadge"
@@ -179,17 +179,17 @@
                             <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
                                     <MenuFlyoutItem x:Name="BatchIntakeButton" Click="BatchIntakeButton_Click" Text="Import Spreadsheet (CSV / Excel)">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE898;" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE898;" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutItem x:Name="DuplicatesButton" Click="DuplicatesButton_Click" Text="Duplicate Student Scanner &amp; Merge">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEA3C;" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xEA3C;" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                 </MenuFlyout>
                             </Button.Flyout>
                             <StackPanel Orientation="Horizontal" Spacing="4">
-                                <FontIcon FontSize="11" Glyph="&#xE90F;" />
+                                <FontIcon FontSize="11" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE90F;" />
                                 <TextBlock FontSize="11.5" Text="Tools" />
-                                <FontIcon FontSize="8.5" Glyph="&#xE70D;" />
+                                <FontIcon FontSize="8.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE70D;" />
                             </StackPanel>
                         </Button>
                         <Button
@@ -199,7 +199,7 @@
                             AutomationProperties.Name="Refresh Students"
                             Click="RefreshButton_Click"
                             ToolTipService.ToolTip="Refresh (F5)">
-                            <FontIcon FontSize="12" Glyph="&#xE72C;" />
+                            <FontIcon FontSize="12" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" />
                         </Button>
                     </StackPanel>
                 </Grid>
@@ -546,7 +546,7 @@
                                         Click="DrawerOpenFullEdit_Click"
                                         ToolTipService.ToolTip="Edit in Guided Student Studio">
                                         <StackPanel Orientation="Horizontal" Spacing="5">
-                                            <FontIcon FontSize="11" Glyph="&#xE70F;" />
+                                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE70F;" />
                                             <TextBlock FontSize="11.5" Text="Edit" />
                                         </StackPanel>
                                     </Button>
@@ -560,20 +560,20 @@
                                         <Button.Flyout>
                                             <MenuFlyout Placement="BottomEdgeAlignedRight">
                                                 <MenuFlyoutItem Click="MasterPrintSoa_Click" Text="Statement of Account (SOA)">
-                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C7;" /></MenuFlyoutItem.Icon>
+                                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE8C7;" /></MenuFlyoutItem.Icon>
                                                 </MenuFlyoutItem>
                                                 <MenuFlyoutItem Click="MasterPrintTor_Click" Text="Transcript of Records (TOR)">
-                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A5;" /></MenuFlyoutItem.Icon>
+                                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" /></MenuFlyoutItem.Icon>
                                                 </MenuFlyoutItem>
                                                 <MenuFlyoutItem Click="MasterPrintSchedule_Click" Text="Study Schedule &amp; Class Load">
-                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE787;" /></MenuFlyoutItem.Icon>
+                                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" /></MenuFlyoutItem.Icon>
                                                 </MenuFlyoutItem>
                                             </MenuFlyout>
                                         </Button.Flyout>
                                         <StackPanel Orientation="Horizontal" Spacing="5">
-                                            <FontIcon FontSize="11" Glyph="&#xE749;" />
+                                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE749;" />
                                             <TextBlock FontSize="11.5" Text="Print" />
-                                            <FontIcon FontSize="8.5" Glyph="&#xE70D;" />
+                                            <FontIcon FontSize="8.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE70D;" />
                                         </StackPanel>
                                     </Button>
 
@@ -585,7 +585,7 @@
                                         AutomationProperties.Name="Open Student Profile in New Tab"
                                         Click="MasterOpenInNewTab_Click"
                                         ToolTipService.ToolTip="Open Full Profile in New Tab (Ctrl+Enter)">
-                                        <FontIcon FontSize="11.5" Glyph="&#xE8A7;" />
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE8A7;" />
                                     </Button>
 
                                     <Button
@@ -596,7 +596,10 @@
                                         Click="DrawerOpenFullProfile_Click"
                                         Style="{StaticResource KoPrimaryButtonStyle}"
                                         ToolTipService.ToolTip="Open 8-Tab Full Student Workspace">
-                                        <TextBlock FontSize="11.5" Text="Full Profile" />
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <FontIcon FontSize="11" Glyph="&#xE77B;" />
+                                            <TextBlock FontSize="11.5" Text="Full Profile" />
+                                        </StackPanel>
                                     </Button>
 
                                     <Button
@@ -609,31 +612,31 @@
                                         <Button.Flyout>
                                             <MenuFlyout Placement="BottomEdgeAlignedRight">
                                                 <MenuFlyoutItem Click="DrawerOpenDocumentsStudio_Click" Text="Open Document Studio">
-                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A5;" /></MenuFlyoutItem.Icon>
+                                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" /></MenuFlyoutItem.Icon>
                                                 </MenuFlyoutItem>
                                                 <MenuFlyoutItem Click="DrawerEnrollStudent_Click" Text="Enroll Student in Subjects">
-                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7BE;" /></MenuFlyoutItem.Icon>
+                                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE7BE;" /></MenuFlyoutItem.Icon>
                                                 </MenuFlyoutItem>
                                                 <MenuFlyoutSeparator />
                                                 <MenuFlyoutItem Click="MenuChangeStatus_Click" Text="Change Status...">
-                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE70F;" /></MenuFlyoutItem.Icon>
+                                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE70F;" /></MenuFlyoutItem.Icon>
                                                 </MenuFlyoutItem>
                                                 <MenuFlyoutItem Click="MenuPlaceHold_Click" Text="Place Hold...">
-                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE730;" /></MenuFlyoutItem.Icon>
+                                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE730;" /></MenuFlyoutItem.Icon>
                                                 </MenuFlyoutItem>
                                                 <MenuFlyoutSeparator />
                                                 <MenuFlyoutItem x:Name="MasterMenuArchiveItem" Click="MenuArchive_Click" Text="Move to Trash">
-                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
                                                 </MenuFlyoutItem>
                                                 <MenuFlyoutItem x:Name="MasterMenuRestoreItem" Click="MenuRestore_Click" Text="Restore Student" Visibility="Collapsed">
-                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE777;" /></MenuFlyoutItem.Icon>
+                                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE777;" /></MenuFlyoutItem.Icon>
                                                 </MenuFlyoutItem>
                                                 <MenuFlyoutItem Click="MenuForceDelete_Click" Text="Force Delete Permanently...">
-                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE945;" /></MenuFlyoutItem.Icon>
+                                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE945;" /></MenuFlyoutItem.Icon>
                                                 </MenuFlyoutItem>
                                             </MenuFlyout>
                                         </Button.Flyout>
-                                        <FontIcon FontSize="12.5" Glyph="&#xE712;" />
+                                        <FontIcon FontSize="12.5" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE712;" />
                                     </Button>
                                 </StackPanel>
                             </Grid>
@@ -1591,20 +1594,38 @@
                                 ToolTipService.ToolTip="More Actions">
                                 <Button.Flyout>
                                     <MenuFlyout x:Name="MoreActionsFlyout">
-                                        <MenuFlyoutItem Click="DrawerOpenFullProfile_Click" Text="Open Full Profile" />
-                                        <MenuFlyoutItem Click="MasterOpenInNewTab_Click" Text="Open in New Tab" />
-                                        <MenuFlyoutItem Click="DrawerOpenFullEdit_Click" Text="Edit Student (Full Studio)" />
-                                        <MenuFlyoutItem Click="DrawerOpenDocumentsStudio_Click" Text="Open Document Studio" />
+                                        <MenuFlyoutItem Click="DrawerOpenFullProfile_Click" Text="Open Full Profile">
+                                            <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE8A7;" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem Click="MasterOpenInNewTab_Click" Text="Open in New Tab">
+                                            <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE737;" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem Click="DrawerOpenFullEdit_Click" Text="Edit Student (Full Studio)">
+                                            <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE70F;" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem Click="DrawerOpenDocumentsStudio_Click" Text="Open Document Studio">
+                                            <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
                                         <MenuFlyoutSeparator />
-                                        <MenuFlyoutItem x:Name="MenuChangeStatusItem" Click="MenuChangeStatus_Click" Text="Change Status..." />
-                                        <MenuFlyoutItem x:Name="MenuPlaceHoldItem" Click="MenuPlaceHold_Click" Text="Place Hold..." />
+                                        <MenuFlyoutItem x:Name="MenuChangeStatusItem" Click="MenuChangeStatus_Click" Text="Change Status...">
+                                            <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE70F;" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem x:Name="MenuPlaceHoldItem" Click="MenuPlaceHold_Click" Text="Place Hold...">
+                                            <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE72E;" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
                                         <MenuFlyoutSeparator />
-                                        <MenuFlyoutItem x:Name="MenuArchiveItem" Click="MenuArchive_Click" Text="Move to Trash" />
-                                        <MenuFlyoutItem x:Name="MenuRestoreItem" Click="MenuRestore_Click" Text="Restore Student" Visibility="Collapsed" />
-                                        <MenuFlyoutItem x:Name="MenuForceDeleteItem" Click="MenuForceDelete_Click" Text="Force Delete Permanently..." />
+                                        <MenuFlyoutItem x:Name="MenuArchiveItem" Click="MenuArchive_Click" Text="Move to Trash">
+                                            <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem x:Name="MenuRestoreItem" Click="MenuRestore_Click" Text="Restore Student" Visibility="Collapsed">
+                                            <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE777;" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem x:Name="MenuForceDeleteItem" Click="MenuForceDelete_Click" Text="Force Delete Permanently...">
+                                            <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE945;" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
                                     </MenuFlyout>
                                 </Button.Flyout>
-                                <FontIcon FontSize="13" Glyph="&#xE712;" />
+                                <FontIcon FontSize="13" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE712;" />
                             </Button>
                         </StackPanel>
                     </Grid>
@@ -1620,10 +1641,26 @@
                             HorizontalAlignment="Stretch"
                             AutomationProperties.Name="Student Inspector Sections"
                             SelectionChanged="InspectorSelectorBar_SelectionChanged">
-                            <SelectorBarItem x:Name="TabItemOverview" IsSelected="True" Tag="overview" Text="Overview" />
-                            <SelectorBarItem x:Name="TabItemDocuments" Tag="documents" Text="Docs" />
-                            <SelectorBarItem x:Name="TabItemHolds" Tag="holds" Text="Holds" />
-                            <SelectorBarItem x:Name="TabItemPortal" Tag="portal" Text="Portal" />
+                            <SelectorBarItem x:Name="TabItemOverview" IsSelected="True" Tag="overview" Text="Overview">
+                                <SelectorBarItem.Icon>
+                                    <FontIcon Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE77B;" />
+                                </SelectorBarItem.Icon>
+                            </SelectorBarItem>
+                            <SelectorBarItem x:Name="TabItemDocuments" Tag="documents" Text="Docs">
+                                <SelectorBarItem.Icon>
+                                    <FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
+                                </SelectorBarItem.Icon>
+                            </SelectorBarItem>
+                            <SelectorBarItem x:Name="TabItemHolds" Tag="holds" Text="Holds">
+                                <SelectorBarItem.Icon>
+                                    <FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE72E;" />
+                                </SelectorBarItem.Icon>
+                            </SelectorBarItem>
+                            <SelectorBarItem x:Name="TabItemPortal" Tag="portal" Text="Portal">
+                                <SelectorBarItem.Icon>
+                                    <FontIcon Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE774;" />
+                                </SelectorBarItem.Icon>
+                            </SelectorBarItem>
                         </SelectorBar>
                     </Border>
 

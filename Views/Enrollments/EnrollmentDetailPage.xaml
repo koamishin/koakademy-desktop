@@ -57,7 +57,7 @@
                         <FontIcon FontSize="11" Glyph="&#xE70D;" />
                     </Button>
                     <Button x:Name="RefreshButton" Width="28" Height="28" Padding="0" Click="RefreshButton_Click" ToolTipService.ToolTip="Refresh">
-                        <FontIcon FontSize="12" Glyph="&#xE72C;" />
+                        <FontIcon FontSize="12" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" />
                     </Button>
                     <Button
                         x:Name="EditEnrollmentButton"
@@ -80,42 +80,73 @@
                         ToolTipService.ToolTip="Preview, Print, or Download Enrollment Documents">
                         <Button.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuFlyoutItem x:Name="DocPreviewAssessmentItem" Click="DocPreviewAssessment_Click" Text="Preview Assessment Form" />
-                                <MenuFlyoutItem x:Name="DocPreviewCorItem" Click="DocPreviewCor_Click" Text="Certificate of Enrollment (COR)" />
-                                <MenuFlyoutItem x:Name="DocPreviewRegFormItem" Click="DocPreviewRegForm_Click" Text="Registration Form (Study Load)" />
-                                <MenuFlyoutItem x:Name="DocPreviewGradeReportItem" Click="DocPreviewGradeReport_Click" Text="Grade Report" />
+                                <MenuFlyoutItem x:Name="DocPreviewAssessmentItem" Click="DocPreviewAssessment_Click" Text="Preview Assessment Form">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="DocPreviewCorItem" Click="DocPreviewCor_Click" Text="Certificate of Enrollment (COR)">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE7BE;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="DocPreviewRegFormItem" Click="DocPreviewRegForm_Click" Text="Registration Form (Study Load)">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="DocPreviewGradeReportItem" Click="DocPreviewGradeReport_Click" Text="Grade Report">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE9D2;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                                 <MenuFlyoutSeparator />
-                                <MenuFlyoutItem x:Name="DocDirectDownloadAssessmentItem" Click="DocDirectDownloadAssessment_Click" Text="Save Assessment to Downloads" />
+                                <MenuFlyoutItem x:Name="DocDirectDownloadAssessmentItem" Click="DocDirectDownloadAssessment_Click" Text="Save Assessment to Downloads">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE896;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                             </MenuFlyout>
                         </Button.Flyout>
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon FontSize="11.5" Glyph="&#xE8A5;" />
+                            <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
                             <TextBlock FontSize="12" Text="Documents" />
-                            <FontIcon FontSize="9.5" Glyph="&#xE70D;" />
+                            <FontIcon FontSize="9.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE70D;" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="MoreActionsButton" Height="28" Padding="10,0" ToolTipService.ToolTip="Administrative Actions">
                         <Button.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuFlyoutItem x:Name="MenuReenrollNextTermItem" Click="MenuReenrollNextTerm_Click" Text="Re-enroll Next Term..." />
-                                <MenuFlyoutItem x:Name="MenuQuickEnrollItem" Click="MenuQuickEnroll_Click" Text="Quick Enroll (No Receipt)..." />
+                                <MenuFlyoutItem x:Name="MenuReenrollNextTermItem" Click="MenuReenrollNextTerm_Click" Text="Re-enroll Next Term...">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE7BE;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="MenuQuickEnrollItem" Click="MenuQuickEnroll_Click" Text="Quick Enroll (No Receipt)...">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE73E;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                                 <MenuFlyoutSeparator />
-                                <MenuFlyoutItem x:Name="DocRegenerateAssessmentItem" Click="DocRegenerateAssessment_Click" Text="Regenerate Server Copy of Assessment" />
-                                <MenuFlyoutItem x:Name="MenuResendAssessmentItem" Click="MenuResendAssessment_Click" Text="Resend Assessment Email" />
+                                <MenuFlyoutItem x:Name="DocRegenerateAssessmentItem" Click="DocRegenerateAssessment_Click" Text="Regenerate Server Copy of Assessment">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="MenuResendAssessmentItem" Click="MenuResendAssessment_Click" Text="Resend Assessment Email">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE715;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                                 <MenuFlyoutSeparator x:Name="MenuUndoSeparator" Visibility="Collapsed" />
-                                <MenuFlyoutItem x:Name="MenuUndoAcademicItem" Click="MenuUndoAcademic_Click" Text="Undo Academic Verification..." Visibility="Collapsed" />
-                                <MenuFlyoutItem x:Name="MenuUndoCashierItem" Click="MenuUndoCashier_Click" Text="Undo Cashier Verification..." Visibility="Collapsed" />
+                                <MenuFlyoutItem x:Name="MenuUndoAcademicItem" Click="MenuUndoAcademic_Click" Text="Undo Academic Verification..." Visibility="Collapsed">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE7A7;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="MenuUndoCashierItem" Click="MenuUndoCashier_Click" Text="Undo Cashier Verification..." Visibility="Collapsed">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE7A7;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                                 <MenuFlyoutSeparator />
-                                <MenuFlyoutItem x:Name="MenuCancelItem" Click="MenuCancel_Click" Text="Cancel Enrollment..." />
-                                <MenuFlyoutItem x:Name="MenuReopenItem" Click="MenuReopen_Click" Text="Undo Cancellation / Reopen..." Visibility="Collapsed" />
+                                <MenuFlyoutItem x:Name="MenuCancelItem" Click="MenuCancel_Click" Text="Cancel Enrollment...">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE711;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="MenuReopenItem" Click="MenuReopen_Click" Text="Undo Cancellation / Reopen..." Visibility="Collapsed">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE777;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                                 <MenuFlyoutSeparator />
-                                <MenuFlyoutItem x:Name="MenuArchiveItem" Click="MenuArchive_Click" Text="Move to Trash" />
-                                <MenuFlyoutItem x:Name="MenuRestoreItem" Click="MenuRestore_Click" Text="Restore from Trash" Visibility="Collapsed" />
+                                <MenuFlyoutItem x:Name="MenuArchiveItem" Click="MenuArchive_Click" Text="Move to Trash">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="MenuRestoreItem" Click="MenuRestore_Click" Text="Restore from Trash" Visibility="Collapsed">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE777;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                             </MenuFlyout>
                         </Button.Flyout>
                         <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE713;" />
                             <TextBlock FontSize="12" Text="Actions" />
-                            <FontIcon FontSize="9.5" Glyph="&#xE70D;" />
+                            <FontIcon FontSize="9.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE70D;" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -200,10 +231,26 @@
                     Margin="-10,0,0,0"
                     AutomationProperties.Name="Enrollment Dossier Sections"
                     SelectionChanged="WorkspaceSelectorBar_SelectionChanged">
-                    <SelectorBarItem x:Name="TabLoadItem" IsSelected="True" Tag="load" Text="Load &amp; Timetable" />
-                    <SelectorBarItem x:Name="TabBillingItem" Tag="billing" Text="Billing" />
-                    <SelectorBarItem x:Name="TabGovernanceItem" Tag="governance" Text="Governance" />
-                    <SelectorBarItem x:Name="TabTransferAuditItem" Tag="transfer" Text="Transfers &amp; Audit" />
+                    <SelectorBarItem x:Name="TabLoadItem" IsSelected="True" Tag="load" Text="Load &amp; Timetable">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="TabBillingItem" Tag="billing" Text="Billing">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE8C7;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="TabGovernanceItem" Tag="governance" Text="Governance">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xEA18;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="TabTransferAuditItem" Tag="transfer" Text="Transfers &amp; Audit">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE8AB;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
                 </SelectorBar>
             </Border>
 

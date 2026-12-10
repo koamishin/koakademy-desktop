@@ -1,5 +1,6 @@
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Resilience;
+using KoAkademyDesktop.Services.Theming;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -18,6 +19,7 @@ public sealed partial class DocumentOcrDialog : ContentDialog
     public DocumentOcrDialog(StorageFile? initialFile = null)
     {
         InitializeComponent();
+        Loaded += (_, _) => SemanticIconHelper.EnhanceVisualTree(this);
 
         _ocrService = App.Services.GetRequiredService<DocumentOcrService>();
         _initialFile = initialFile;

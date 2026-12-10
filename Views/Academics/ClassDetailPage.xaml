@@ -241,11 +241,31 @@
                         <StackPanel Grid.Column="0" Spacing="12">
                             <Border BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,0,0,1">
                                 <SelectorBar x:Name="DossierTabs" Margin="-10,0,0,0" SelectionChanged="DossierTabs_SelectionChanged">
-                                    <SelectorBarItem x:Name="TabRoster" IsSelected="True" Tag="roster" Text="Roster" />
-                                    <SelectorBarItem x:Name="TabSchedule" Tag="schedule" Text="Schedule &amp; Timetable" />
-                                    <SelectorBarItem x:Name="TabGrades" Tag="grades" Text="Grades &amp; Verify" />
-                                    <SelectorBarItem x:Name="TabPosts" Tag="posts" Text="Class Posts" />
-                                    <SelectorBarItem x:Name="TabAnalytics" Tag="analytics" Text="Grade Analytics" />
+                                    <SelectorBarItem x:Name="TabRoster" IsSelected="True" Tag="roster" Text="Roster">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE716;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
+                                    <SelectorBarItem x:Name="TabSchedule" Tag="schedule" Text="Schedule &amp; Timetable">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
+                                    <SelectorBarItem x:Name="TabGrades" Tag="grades" Text="Grades &amp; Verify">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE73E;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
+                                    <SelectorBarItem x:Name="TabPosts" Tag="posts" Text="Class Posts">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE8BD;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
+                                    <SelectorBarItem x:Name="TabAnalytics" Tag="analytics" Text="Grade Analytics">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE9D2;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
                                 </SelectorBar>
                             </Border>
 

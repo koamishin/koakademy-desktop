@@ -74,7 +74,7 @@
                                     Height="18"
                                     Background="{ThemeResource AccentFillColorDefaultBrush}"
                                     CornerRadius="2" />
-                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xE790;" />
+                                <FontIcon Grid.Column="1" FontSize="15" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE790;" />
                                 <StackPanel Grid.Column="2" Spacing="1">
                                     <TextBlock FontSize="13" FontWeight="SemiBold" Text="Personalization" />
                                     <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Theme, colors, backdrop" />
@@ -105,7 +105,7 @@
                                     Background="{ThemeResource AccentFillColorDefaultBrush}"
                                     CornerRadius="2"
                                     Visibility="Collapsed" />
-                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xE737;" />
+                                <FontIcon Grid.Column="1" FontSize="15" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE737;" />
                                 <StackPanel Grid.Column="2" Spacing="1">
                                     <TextBlock FontSize="13" FontWeight="SemiBold" Text="Workspace &amp; Startup" />
                                     <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Tabs, views, audio, backup" />
@@ -136,7 +136,7 @@
                                     Background="{ThemeResource AccentFillColorDefaultBrush}"
                                     CornerRadius="2"
                                     Visibility="Collapsed" />
-                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xE749;" />
+                                <FontIcon Grid.Column="1" FontSize="15" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE749;" />
                                 <StackPanel Grid.Column="2" Spacing="1">
                                     <TextBlock FontSize="13" FontWeight="SemiBold" Text="Printers &amp; Hardware" />
                                     <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Receipts, PDF, QR scanner" />
@@ -167,7 +167,7 @@
                                     Background="{ThemeResource AccentFillColorDefaultBrush}"
                                     CornerRadius="2"
                                     Visibility="Collapsed" />
-                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xEA18;" />
+                                <FontIcon Grid.Column="1" FontSize="15" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xEA18;" />
                                 <StackPanel Grid.Column="2" Spacing="1">
                                     <TextBlock FontSize="13" FontWeight="SemiBold" Text="Security &amp; Connection" />
                                     <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="TLS, pinning, Hello, lock" />
@@ -198,7 +198,7 @@
                                     Background="{ThemeResource AccentFillColorDefaultBrush}"
                                     CornerRadius="2"
                                     Visibility="Collapsed" />
-                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xEA8F;" />
+                                <FontIcon Grid.Column="1" FontSize="15" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xEA8F;" />
                                 <StackPanel Grid.Column="2" Spacing="1">
                                     <TextBlock FontSize="13" FontWeight="SemiBold" Text="Notifications &amp; Cache" />
                                     <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Tray, toasts, offline data" />
@@ -229,7 +229,7 @@
                                     Background="{ThemeResource AccentFillColorDefaultBrush}"
                                     CornerRadius="2"
                                     Visibility="Collapsed" />
-                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xE774;" />
+                                <FontIcon Grid.Column="1" FontSize="15" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE774;" />
                                 <StackPanel Grid.Column="2" Spacing="1">
                                     <TextBlock FontSize="13" FontWeight="SemiBold" Text="Server &amp; Updates" />
                                     <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Branding, session, version" />

@@ -36,6 +36,7 @@ public sealed partial class DocumentPreviewDialog : ContentDialog
     public DocumentPreviewDialog(FetchedDocumentResult document)
     {
         InitializeComponent();
+        Loaded += (_, _) => SemanticIconHelper.EnhanceVisualTree(this);
         _document = document;
         _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
         _profileService = App.Services.GetRequiredService<ServerProfileService>();

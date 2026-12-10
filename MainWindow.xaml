@@ -164,14 +164,18 @@
                                             x:Name="ResetActiveTermButton"
                                             AutomationProperties.Name="Reset to Active Institution Term"
                                             Click="ResetActiveTermButton_Click"
-                                            Content="Current Term"
-                                            Visibility="Collapsed" />
+                                            Visibility="Collapsed">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <FontIcon FontSize="12" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" />
+                                                <TextBlock Text="Current Term" />
+                                            </StackPanel>
+                                        </Button>
                                     </StackPanel>
                                 </StackPanel>
                             </Flyout>
                         </Button.Flyout>
                         <StackPanel Orientation="Horizontal" Spacing="7">
-                            <FontIcon x:Name="ContextPillIcon" FontSize="12" Glyph="&#xE787;" />
+                            <FontIcon x:Name="ContextPillIcon" FontSize="12" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" />
                             <TextBlock
                                 x:Name="ContextPillText"
                                 FontSize="12"
@@ -191,7 +195,7 @@
                         Click="WalkUpScanButton_Click"
                         CornerRadius="6"
                         ToolTipService.ToolTip="Walk-Up ID / QR Lookup (Ctrl+Shift+S) · USB Scanner Active">
-                        <FontIcon FontSize="13.5" Glyph="&#xED14;" />
+                        <FontIcon FontSize="13.5" Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xED14;" />
                     </Button>
 
                     <!-- Today on This PC Workstation Activity Log -->
@@ -221,8 +225,12 @@
                                                 Height="28"
                                                 Padding="8,0"
                                                 Click="ActivityExportCsvButton_Click"
-                                                Content="Export CSV"
-                                                FontSize="11.5" />
+                                                FontSize="11.5">
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xEDE1;" />
+                                                    <TextBlock FontSize="11.5" Text="Export CSV" />
+                                                </StackPanel>
+                                            </Button>
                                             <Button
                                                 x:Name="ActivityClearButton"
                                                 Width="28"
@@ -230,7 +238,7 @@
                                                 Padding="0"
                                                 Click="ActivityClearButton_Click"
                                                 ToolTipService.ToolTip="Clear Today's Local Activity Log">
-                                                <FontIcon FontSize="11.5" Glyph="&#xE74D;" />
+                                                <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE74D;" />
                                             </Button>
                                         </StackPanel>
                                     </Grid>
@@ -268,7 +276,7 @@
                                 </StackPanel>
                             </Flyout>
                         </Button.Flyout>
-                        <FontIcon FontSize="13.5" Glyph="&#xE81C;" />
+                        <FontIcon FontSize="13.5" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE81C;" />
                     </Button>
 
                     <!-- Unread Notifications Bell + Flyout -->
@@ -300,15 +308,19 @@
                                                 Padding="0"
                                                 Click="RefreshNotificationsButton_Click"
                                                 ToolTipService.ToolTip="Refresh Notifications">
-                                                <FontIcon FontSize="11.5" Glyph="&#xE72C;" />
+                                                <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" />
                                             </Button>
                                             <Button
                                                 x:Name="MarkAllReadButton"
                                                 Height="28"
                                                 Padding="8,0"
                                                 Click="MarkAllReadButton_Click"
-                                                Content="Mark all read"
-                                                FontSize="11.5" />
+                                                FontSize="11.5">
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE73E;" />
+                                                    <TextBlock FontSize="11.5" Text="Mark all read" />
+                                                </StackPanel>
+                                            </Button>
                                         </StackPanel>
                                     </Grid>
 
@@ -330,7 +342,7 @@
                             </Flyout>
                         </Button.Flyout>
                         <Grid Width="32" Height="32">
-                            <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13.5" Glyph="&#xEA8F;" />
+                            <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13.5" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xEA8F;" />
                             <Border
                                 x:Name="NotificationsBadge"
                                 MinWidth="15"
@@ -364,7 +376,7 @@
                         Click="ThemeToggleButton_Click"
                         CornerRadius="6"
                         ToolTipService.ToolTip="Toggle Light / Dark Theme">
-                        <FontIcon x:Name="ThemeToggleGlyph" FontSize="13" Glyph="&#xE708;" />
+                        <FontIcon x:Name="ThemeToggleGlyph" FontSize="13" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE708;" />
                     </Button>
                 </StackPanel>
             </TitleBar.RightHeader>
@@ -399,7 +411,12 @@
                 IsClosable="False"
                 IsOpen="False">
                 <InfoBar.ActionButton>
-                    <Button Click="PendingStudentEdits_Click" Content="View Pending Edits" />
+                    <Button Click="PendingStudentEdits_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE895;" />
+                            <TextBlock Text="View Pending Edits" />
+                        </StackPanel>
+                    </Button>
                 </InfoBar.ActionButton>
             </InfoBar>
         </StackPanel>
@@ -427,13 +444,24 @@
             Expanding="NavView_Expanding"
             IsBackButtonVisible="Collapsed"
             IsPaneToggleButtonVisible="False"
-            IsSettingsVisible="True"
+            IsSettingsVisible="False"
             OpenPaneLength="248"
             PaneClosing="NavView_PaneClosing"
             PaneDisplayMode="Auto"
             PaneOpening="NavView_PaneOpening"
             SelectionChanged="NavView_SelectionChanged"
             Visibility="Collapsed">
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem
+                    x:Name="SettingsNavItem"
+                    Content="Settings"
+                    Tag="settings"
+                    ToolTipService.ToolTip="Workstation settings, printers, and personalization">
+                    <NavigationViewItem.Icon>
+                        <FontIcon FontSize="15" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE713;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
             <NavigationView.PaneFooter>
                 <Border
                     x:Name="SidebarProfileFooter"
@@ -510,7 +538,7 @@
                                 Click="SidebarLockButton_Click"
                                 CornerRadius="5"
                                 ToolTipService.ToolTip="Lock Workstation (Ctrl+L)">
-                                <FontIcon FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE72E;" />
+                                <FontIcon FontSize="12.5" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE72E;" />
                             </Button>
                             <Button
                                 x:Name="SidebarSignOutButton"
@@ -524,7 +552,7 @@
                                 Click="SidebarSignOutButton_Click"
                                 CornerRadius="5"
                                 ToolTipService.ToolTip="Sign Out">
-                                <FontIcon FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xF3B1;" />
+                                <FontIcon FontSize="12.5" Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xF3B1;" />
                             </Button>
                         </StackPanel>
                     </Grid>
@@ -554,7 +582,7 @@
                         CornerRadius="5"
                         ToolTipService.ToolTip="Open active tab in a separate window for a second monitor (Ctrl+Shift+O)">
                         <StackPanel Orientation="Horizontal" Spacing="5">
-                            <FontIcon FontSize="11" Glyph="&#xE8A7;" />
+                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE8A7;" />
                             <TextBlock FontSize="11.5" Text="Pop out" />
                         </StackPanel>
                     </Button>

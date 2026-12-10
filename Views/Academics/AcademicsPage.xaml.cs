@@ -973,7 +973,7 @@ public sealed partial class AcademicsPage : Page
             Width = 30,
             Height = 28,
             Padding = new Thickness(0),
-            Content = new FontIcon { FontSize = 11.5, Glyph = "\uE8FA" },
+            Content = SemanticIconHelper.CreateIcon("\uE8FA", SemanticIconTone.Emerald, 11.5),
         };
         ToolTipService.SetToolTip(enrollBtn, "Quick Enroll Student (E)");
         AutomationProperties.SetName(enrollBtn, $"Enroll into {cls.RecordTitle}");
@@ -984,16 +984,7 @@ public sealed partial class AcademicsPage : Page
         {
             Height = 28,
             Padding = new Thickness(8, 0, 8, 0),
-            Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 4,
-                Children =
-                {
-                    new FontIcon { FontSize = 11, Glyph = "\uE787" },
-                    new TextBlock { Text = "Schedule", FontSize = 11 },
-                },
-            },
+            Content = SemanticIconHelper.CreateActionContent("Schedule", "\uE787", SemanticIconTone.Cyan, 11, 11, spacing: 4),
         };
         ToolTipService.SetToolTip(schedBtn, "Edit Weekly Schedule & Room (S)");
         schedBtn.Click += (_, _) => OpenStudio(cls.NumericId, "schedule");
@@ -1004,7 +995,7 @@ public sealed partial class AcademicsPage : Page
             Width = 28,
             Height = 28,
             Padding = new Thickness(0),
-            Content = new FontIcon { FontSize = 12, Glyph = "\uE712" },
+            Content = SemanticIconHelper.CreateIcon("\uE712", SemanticIconTone.Blue, 12),
             Flyout = BuildClassActionMenu(cls),
         };
         AutomationProperties.SetName(moreBtn, $"More actions for {cls.RecordTitle}");
@@ -1017,11 +1008,11 @@ public sealed partial class AcademicsPage : Page
     {
         var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
 
-        var viewDossier = new MenuFlyoutItem { Text = "Open Class Dossier", Icon = new FontIcon { Glyph = "\uE8A7" } };
+        var viewDossier = SemanticIconHelper.CreateMenuItem("Open Class Dossier", "\uE8A7", SemanticIconTone.Blue);
         viewDossier.Click += (_, _) => OpenClassDossierTab(cls);
         menu.Items.Add(viewDossier);
 
-        var enrollItem = new MenuFlyoutItem { Text = "Enroll Student", Icon = new FontIcon { Glyph = "\uE8FA" } };
+        var enrollItem = SemanticIconHelper.CreateMenuItem("Enroll Student", "\uE8FA", SemanticIconTone.Emerald);
         enrollItem.Click += (_, _) =>
         {
             if (_viewMode != "ledger") SetViewMode("ledger");
@@ -1029,7 +1020,7 @@ public sealed partial class AcademicsPage : Page
         };
         menu.Items.Add(enrollItem);
 
-        var schedItem = new MenuFlyoutItem { Text = "Edit Schedule & Room", Icon = new FontIcon { Glyph = "\uE787" } };
+        var schedItem = SemanticIconHelper.CreateMenuItem("Edit Schedule & Room", "\uE787", SemanticIconTone.Cyan);
         schedItem.Click += (_, _) =>
         {
             if (_viewMode != "ledger") SetViewMode("ledger");
@@ -1037,21 +1028,21 @@ public sealed partial class AcademicsPage : Page
         };
         menu.Items.Add(schedItem);
 
-        var sectionItem = new MenuFlyoutItem { Text = "Open in Section Studio", Icon = new FontIcon { Glyph = "\uE81E" } };
+        var sectionItem = SemanticIconHelper.CreateMenuItem("Open in Section Studio", "\uE81E", SemanticIconTone.Purple);
         sectionItem.Click += (_, _) => OpenInSectionStudio(cls);
         menu.Items.Add(sectionItem);
 
-        var compareItem = new MenuFlyoutItem { Text = "Compare Roster...", Icon = new FontIcon { Glyph = "\uE8AB" } };
+        var compareItem = SemanticIconHelper.CreateMenuItem("Compare Roster...", "\uE8AB", SemanticIconTone.Orange);
         compareItem.Click += async (_, _) => await OpenCompareDialogAsync(cls.NumericId, null);
         menu.Items.Add(compareItem);
 
         menu.Items.Add(new MenuFlyoutSeparator());
 
-        var publishItem = new MenuFlyoutItem { Text = "Publish Class Grades", Icon = new FontIcon { Glyph = "\uE724" } };
+        var publishItem = SemanticIconHelper.CreateMenuItem("Publish Class Grades", "\uE724", SemanticIconTone.Emerald);
         publishItem.Click += async (_, _) => await PublishGradesForClassAsync(cls);
         menu.Items.Add(publishItem);
 
-        var exportItem = new MenuFlyoutItem { Text = "Export Roster CSV", Icon = new FontIcon { Glyph = "\uE896" } };
+        var exportItem = SemanticIconHelper.CreateMenuItem("Export Roster CSV", "\uEDE1", SemanticIconTone.Amber);
         exportItem.Click += async (_, _) => await ExportClassRosterCsvAsync(cls);
         menu.Items.Add(exportItem);
 
@@ -1059,7 +1050,7 @@ public sealed partial class AcademicsPage : Page
         if (!string.IsNullOrWhiteSpace(webUrl))
         {
             menu.Items.Add(new MenuFlyoutSeparator());
-            var webItem = new MenuFlyoutItem { Text = "Open in Web Portal", Icon = new FontIcon { Glyph = "\uE774" } };
+            var webItem = SemanticIconHelper.CreateMenuItem("Open in Web Portal", "\uE774", SemanticIconTone.Teal);
             webItem.Click += async (_, _) => await Launcher.LaunchUriAsync(new Uri(webUrl));
             menu.Items.Add(webItem);
         }
@@ -1179,11 +1170,11 @@ public sealed partial class AcademicsPage : Page
         addStuBtn.Click += (_, _) => OpenStudio(cls.NumericId, "enroll");
         quickBtns.Children.Add(addStuBtn);
 
-        var openDossierBtn = new Button { Height = 27, Padding = new Thickness(9, 0, 9, 0), FontSize = 11, Content = "Full Dossier" };
+        var openDossierBtn = new Button { Height = 27, Padding = new Thickness(9, 0, 9, 0), FontSize = 11, Content = SemanticIconHelper.CreateActionContent("Full Dossier", "\uE8A7", SemanticIconTone.Blue, 10.5, 11, spacing: 5) };
         openDossierBtn.Click += (_, _) => OpenClassDossierTab(cls);
         quickBtns.Children.Add(openDossierBtn);
 
-        var csvBtn = new Button { Height = 27, Padding = new Thickness(9, 0, 9, 0), FontSize = 11, Content = "Export CSV" };
+        var csvBtn = new Button { Height = 27, Padding = new Thickness(9, 0, 9, 0), FontSize = 11, Content = SemanticIconHelper.CreateActionContent("Export CSV", "\uEDE1", SemanticIconTone.Amber, 10.5, 11, spacing: 5) };
         csvBtn.Click += async (_, _) => await ExportClassRosterCsvAsync(cls);
         quickBtns.Children.Add(csvBtn);
 
@@ -1404,7 +1395,7 @@ public sealed partial class AcademicsPage : Page
 
         if (!isLocked)
         {
-            var saveBtn = new Button { Height = 26, Padding = new Thickness(7, 0, 7, 0), FontSize = 11, Content = "Save" };
+            var saveBtn = new Button { Height = 26, Padding = new Thickness(7, 0, 7, 0), FontSize = 11, Content = SemanticIconHelper.CreateActionContent("Save", "\uE74E", SemanticIconTone.Emerald, 10.5, 11, spacing: 4) };
             saveBtn.Click += async (_, _) =>
             {
                 if (!TryParseOptionalGrade(prelimBox.Text, "Prelim", out var prelim)
@@ -1443,13 +1434,13 @@ public sealed partial class AcademicsPage : Page
                 Width = 26,
                 Height = 26,
                 Padding = new Thickness(0),
-                Content = new FontIcon { FontSize = 11, Glyph = "\uE712" },
+                Content = SemanticIconHelper.CreateIcon("\uE712", SemanticIconTone.Blue, 11),
             };
             var mf = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
 
             if (enr.IsActive && enr.IsGradesFinalized != true)
             {
-                var finItem = new MenuFlyoutItem { Text = "Finalize Grades", Icon = new FontIcon { Glyph = "\uE72E" } };
+                var finItem = SemanticIconHelper.CreateMenuItem("Finalize Grades", "\uE72E", SemanticIconTone.Amber);
                 finItem.Click += async (_, _) =>
                 {
                     var r = await _classService.FinalizeGradesAsync(enr.Id, cls.NumericId);
@@ -1462,7 +1453,7 @@ public sealed partial class AcademicsPage : Page
 
             if (enr.IsActive && enr.IsGradesFinalized == true && enr.IsGradesVerified != true)
             {
-                var verItem = new MenuFlyoutItem { Text = "Verify Grades", Icon = new FontIcon { Glyph = "\uE73E" } };
+                var verItem = SemanticIconHelper.CreateMenuItem("Verify Grades", "\uE73E", SemanticIconTone.Emerald);
                 verItem.Click += async (_, _) =>
                 {
                     var r = await _classService.VerifyGradesAsync(enr.Id, cls.NumericId);
@@ -1475,10 +1466,14 @@ public sealed partial class AcademicsPage : Page
 
             if (enr.IsActive && siblings.Count > 0)
             {
-                var moveSub = new MenuFlyoutSubItem { Text = "Move to Section", Icon = new FontIcon { Glyph = "\uE8AB" } };
+                var moveSub = new MenuFlyoutSubItem
+                {
+                    Text = "Move to Section",
+                    Icon = SemanticIconHelper.CreateIcon("\uE8AB", SemanticIconTone.Orange, 13),
+                };
                 foreach (var sib in siblings)
                 {
-                    var sibItem = new MenuFlyoutItem { Text = $"Sec {sib.Section} ({sib.CapacityLabel})" };
+                    var sibItem = SemanticIconHelper.CreateMenuItem($"Sec {sib.Section} ({sib.CapacityLabel})", "\uE82D", SemanticIconTone.Purple);
                     var targetSib = sib;
                     sibItem.Click += async (_, _) =>
                     {
@@ -1500,7 +1495,7 @@ public sealed partial class AcademicsPage : Page
             if (enr.IsActive)
             {
                 mf.Items.Add(new MenuFlyoutSeparator());
-                var dropItem = new MenuFlyoutItem { Text = "Drop from Class", Icon = new FontIcon { Glyph = "\uE74D" } };
+                var dropItem = SemanticIconHelper.CreateMenuItem("Drop from Class", "\uE74D", SemanticIconTone.Rose);
                 dropItem.Click += async (_, _) =>
                 {
                     if (!await ActionModalHelper.ConfirmAsync(
@@ -1535,7 +1530,7 @@ public sealed partial class AcademicsPage : Page
             }
             else
             {
-                var restoreItem = new MenuFlyoutItem { Text = "Restore Enrollment", Icon = new FontIcon { Glyph = "\uE777" } };
+                var restoreItem = SemanticIconHelper.CreateMenuItem("Restore Enrollment", "\uE777", SemanticIconTone.Emerald);
                 restoreItem.Click += async (_, _) =>
                 {
                     var r = await _classService.RestoreEnrollmentAsync(enr.Id, cls.NumericId);
@@ -1833,7 +1828,7 @@ public sealed partial class AcademicsPage : Page
             row.Children.Add(loadPill);
 
             var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            var viewClassesBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), FontSize = 11.5, Content = "View Classes" };
+            var viewClassesBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), FontSize = 11.5, Content = SemanticIconHelper.CreateActionContent("View Classes", "\uE82D", SemanticIconTone.Purple, 11, 11.5, spacing: 5) };
             var capturedFac = fac;
             viewClassesBtn.Click += (_, _) =>
             {
@@ -1848,7 +1843,7 @@ public sealed partial class AcademicsPage : Page
             };
             acts.Children.Add(viewClassesBtn);
 
-            var statusBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), FontSize = 11.5, Content = isActive ? "Set Inactive" : "Activate" };
+            var statusBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), FontSize = 11.5, Content = SemanticIconHelper.CreateActionContent(isActive ? "Set Inactive" : "Activate", isActive ? "\uE711" : "\uE73E", isActive ? SemanticIconTone.Rose : SemanticIconTone.Emerald, 11, 11.5, spacing: 5) };
             statusBtn.Click += async (_, _) =>
             {
                 var nextStatus = isActive ? "inactive" : "active";

@@ -2150,7 +2150,12 @@ public sealed partial class StudentDetailPage : Page
 
         // Action Buttons
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var clearBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Content = new TextBlock { Text = "Manage Clearance", FontSize = 11.5 } };
+        var clearBtn = new Button
+        {
+            Height = 28,
+            Padding = new Thickness(9, 0, 9, 0),
+            Content = SemanticIconHelper.CreateActionContent("Manage Clearance", "\uE73E", SemanticIconTone.Amber, 11, 11.5, spacing: 5),
+        };
         clearBtn.Click += async (_, _) => await OpenManageClearanceDialogAsync(p);
         actions.Children.Add(clearBtn);
 
@@ -2161,7 +2166,16 @@ public sealed partial class StudentDetailPage : Page
         {
             Height = 28,
             Padding = new Thickness(10, 0, 10, 0),
-            Content = new TextBlock { Text = publishLabel, FontSize = 11.5 },
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Children =
+                {
+                    new FontIcon { Glyph = "\uE898", FontSize = 11 },
+                    new TextBlock { Text = publishLabel, FontSize = 11.5 },
+                },
+            },
             Style = (Style)Application.Current.Resources["AccentButtonStyle"],
         };
         pubBtn.Click += async (_, _) => await OpenPublishGradesDialogAsync(p, force: p.Missing > 0);
@@ -2169,11 +2183,21 @@ public sealed partial class StudentDetailPage : Page
 
         if (p.PublishedAt is not null)
         {
-            var unpubBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Content = new TextBlock { Text = "Unpublish", FontSize = 11.5 } };
+            var unpubBtn = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(9, 0, 9, 0),
+                Content = SemanticIconHelper.CreateActionContent("Unpublish", "\uE711", SemanticIconTone.Rose, 11, 11.5, spacing: 5),
+            };
             unpubBtn.Click += async (_, _) => await OpenUnpublishGradesDialogAsync(p);
             actions.Children.Add(unpubBtn);
 
-            var retryBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Content = new TextBlock { Text = "Retry Notify", FontSize = 11.5 } };
+            var retryBtn = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(9, 0, 9, 0),
+                Content = SemanticIconHelper.CreateActionContent("Retry Notify", "\uE72C", SemanticIconTone.Cyan, 11, 11.5, spacing: 5),
+            };
             retryBtn.Click += async (_, _) =>
             {
                 var res = await _studentService.RetryGradeNotificationsAsync(_studentId, p.SchoolYear, p.Semester);
@@ -2438,7 +2462,12 @@ public sealed partial class StudentDetailPage : Page
                 g.Children.Add(info);
 
                 var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-                var prevBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Content = new TextBlock { Text = "Preview", FontSize = 11.5 } };
+                var prevBtn = new Button
+                {
+                    Height = 26,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Content = SemanticIconHelper.CreateActionContent("Preview", "\uE7B3", SemanticIconTone.Purple, 11, 11.5, spacing: 5),
+                };
                 prevBtn.Click += async (_, _) => await PreviewDocumentUrlAsync(
                     dyn.PreviewUrl ?? $"/api/v1/admin/students/{d.Id}/documents/dynamic/{dyn.Id}",
                     dyn.FileName,
@@ -2451,7 +2480,12 @@ public sealed partial class StudentDetailPage : Page
                     ]);
                 btns.Children.Add(prevBtn);
 
-                var delBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Content = new TextBlock { Text = "Delete", FontSize = 11.5, Foreground = BrushOf("KoDangerBrush") } };
+                var delBtn = new Button
+                {
+                    Height = 26,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Content = SemanticIconHelper.CreateActionContent("Delete", "\uE74D", SemanticIconTone.Rose, 11, 11.5, spacing: 5),
+                };
                 var capturedDyn = dyn;
                 delBtn.Click += async (_, _) =>
                 {
@@ -2535,7 +2569,12 @@ public sealed partial class StudentDetailPage : Page
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
         if (slot.HasFile)
         {
-            var prevBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Content = new TextBlock { Text = "Preview", FontSize = 11.5 } };
+            var prevBtn = new Button
+            {
+                Height = 26,
+                Padding = new Thickness(8, 0, 8, 0),
+                Content = SemanticIconHelper.CreateActionContent("Preview", "\uE7B3", SemanticIconTone.Purple, 11, 11.5, spacing: 5),
+            };
             prevBtn.Click += async (_, _) => await PreviewDocumentUrlAsync(
                 slot.PreviewUrl ?? StudentManagementService.BuildFixedDocumentPreviewUrl(d.Id, slot.Key, preview: true),
                 slot.FileName ?? $"{slot.Key}.pdf",
@@ -2552,23 +2591,43 @@ public sealed partial class StudentDetailPage : Page
 
         if (slot.Status != "verified")
         {
-            var verifyBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Content = new TextBlock { Text = "Verify", FontSize = 11.5 } };
+            var verifyBtn = new Button
+            {
+                Height = 26,
+                Padding = new Thickness(8, 0, 8, 0),
+                Content = SemanticIconHelper.CreateActionContent("Verify", "\uE73E", SemanticIconTone.Emerald, 11, 11.5, spacing: 5),
+            };
             verifyBtn.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "verify", null, true);
             actions.Children.Add(verifyBtn);
         }
 
         if (slot.Status is "pending_review" or "verified" || slot.HasFile)
         {
-            var rejBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Content = new TextBlock { Text = "Reject", FontSize = 11.5, Foreground = BrushOf("KoDangerBrush") } };
+            var rejBtn = new Button
+            {
+                Height = 26,
+                Padding = new Thickness(8, 0, 8, 0),
+                Content = SemanticIconHelper.CreateActionContent("Reject", "\uE711", SemanticIconTone.Rose, 11, 11.5, spacing: 5),
+            };
             rejBtn.Click += async (_, _) => await OpenRejectDocumentDialogAsync(slot);
             actions.Children.Add(rejBtn);
         }
 
-        var physBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Content = new TextBlock { Text = "Physical", FontSize = 11.5 } };
+        var physBtn = new Button
+        {
+            Height = 26,
+            Padding = new Thickness(8, 0, 8, 0),
+            Content = SemanticIconHelper.CreateActionContent("Physical", "\uE8A5", SemanticIconTone.Indigo, 11, 11.5, spacing: 5),
+        };
         physBtn.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "physical", null, false);
         actions.Children.Add(physBtn);
 
-        var uploadBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Content = new TextBlock { Text = slot.HasFile ? "Replace" : "Upload", FontSize = 11.5 } };
+        var uploadBtn = new Button
+        {
+            Height = 26,
+            Padding = new Thickness(8, 0, 8, 0),
+            Content = SemanticIconHelper.CreateActionContent(slot.HasFile ? "Replace" : "Upload", "\uE898", SemanticIconTone.Cyan, 11, 11.5, spacing: 5),
+        };
         uploadBtn.Click += async (_, _) => await PickAndUploadFixedSlotAsync(slot.Key);
         actions.Children.Add(uploadBtn);
 
@@ -2739,7 +2798,13 @@ public sealed partial class StudentDetailPage : Page
                     sp.Children.Add(new TextBlock { Text = $"Blocks: {string.Join(", ", flags)}", FontSize = 10.5, Foreground = BrushOf("KoDangerBrush") });
                 }
 
-                var relBtn = new Button { Height = 24, Padding = new Thickness(8, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Right, Content = new TextBlock { Text = "Release Hold", FontSize = 11 } };
+                var relBtn = new Button
+                {
+                    Height = 24,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Content = SemanticIconHelper.CreateActionContent("Release Hold", "\uE785", SemanticIconTone.Emerald, 10.5, 11, spacing: 5),
+                };
                 var capturedHold = h;
                 relBtn.Click += async (_, _) =>
                 {

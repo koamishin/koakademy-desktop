@@ -273,7 +273,13 @@ public sealed partial class StudentDocumentsHubPage : Page
             sub.Children.Add(new TextBlock { Text = $"{st.Missing} miss · {st.PendingReview} pend", FontSize = 10.5, VerticalAlignment = VerticalAlignment.Center, Foreground = BrushOf("TextFillColorSecondaryBrush") });
             if (st.Missing > 0 || st.Rejected > 0)
             {
-                var remBtn = new Button { Height = 22, Padding = new Thickness(6, 0, 6, 0), HorizontalAlignment = HorizontalAlignment.Right, Content = new TextBlock { Text = "Remind", FontSize = 10.5 } };
+                var remBtn = new Button
+                {
+                    Height = 22,
+                    Padding = new Thickness(6, 0, 6, 0),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Content = SemanticIconHelper.CreateActionContent("Remind", "\uEA8F", SemanticIconTone.Amber, 10, 10.5, spacing: 4),
+                };
                 remBtn.Click += async (_, _) =>
                 {
                     var res = await _studentService.SendBulkDocumentRemindersAsync(null, st.Key);
@@ -358,7 +364,13 @@ public sealed partial class StudentDocumentsHubPage : Page
             g.Children.Add(chipScroller);
 
             // Open Studio Button
-            var studioBtn = new Button { Height = 28, Padding = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Content = new TextBlock { Text = "Studio", FontSize = 11.5 } };
+            var studioBtn = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(10, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Content = SemanticIconHelper.CreateActionContent("Studio", "\uE8A5", SemanticIconTone.Purple, 11, 11.5, spacing: 5),
+            };
             studioBtn.Click += (_, _) => Frame.Navigate(typeof(StudentDocumentsPage), new StudentDocumentsNavArgs(row.Id));
             Grid.SetColumn(studioBtn, 4);
             g.Children.Add(studioBtn);
@@ -422,16 +434,16 @@ public sealed partial class StudentDocumentsHubPage : Page
     {
         var flyout = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
 
-        var studioItem = new MenuFlyoutItem { Text = "Open Full Document Studio", Icon = new FontIcon { Glyph = "\uE8A5" } };
+        var studioItem = SemanticIconHelper.CreateMenuItem("Open Full Document Studio", "\uE8A5", SemanticIconTone.Purple);
         studioItem.Click += (_, _) => Frame.Navigate(typeof(StudentDocumentsPage), new StudentDocumentsNavArgs(student.Id));
 
-        var profileItem = new MenuFlyoutItem { Text = "Open Full Student Profile", Icon = new FontIcon { Glyph = "\uE77B" } };
+        var profileItem = SemanticIconHelper.CreateMenuItem("Open Full Student Profile", "\uE77B", SemanticIconTone.Teal);
         profileItem.Click += (_, _) => Frame.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs(student.Id));
 
-        var newTabItem = new MenuFlyoutItem { Text = "Open Student in New Tab", Icon = new FontIcon { Glyph = "\uE8A7" } };
+        var newTabItem = SemanticIconHelper.CreateMenuItem("Open Student in New Tab", "\uE8A7", SemanticIconTone.Orange);
         newTabItem.Click += (_, _) => OpenStudentInNewTab(student.Id, student.FullName);
 
-        var remindItem = new MenuFlyoutItem { Text = "Send Missing-Doc Reminder", Icon = new FontIcon { Glyph = "\uE715" } };
+        var remindItem = SemanticIconHelper.CreateMenuItem("Send Missing-Doc Reminder", "\uE715", SemanticIconTone.Amber);
         remindItem.Click += async (_, _) =>
         {
             if (!int.TryParse(student.Id, out var numId) || numId <= 0)

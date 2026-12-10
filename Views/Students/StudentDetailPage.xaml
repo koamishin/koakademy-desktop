@@ -138,49 +138,77 @@
                     <Button x:Name="ActionsMenuButton" Height="30" Padding="10,0">
                         <Button.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuFlyoutItem x:Name="ActionLinkPortalItem" Click="ActionLinkPortal_Click" Text="Link / Sync Portal Account..." />
-                                <MenuFlyoutItem x:Name="ActionUpdateIdItem" Click="ActionUpdateId_Click" Text="Update Student ID..." />
-                                <MenuFlyoutItem x:Name="ActionUndoIdItem" Click="ActionUndoId_Click" Text="Undo Student ID Change..." Visibility="Collapsed" />
+                                <MenuFlyoutItem x:Name="ActionLinkPortalItem" Click="ActionLinkPortal_Click" Text="Link / Sync Portal Account...">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE774;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="ActionUpdateIdItem" Click="ActionUpdateId_Click" Text="Update Student ID...">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE779;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="ActionUndoIdItem" Click="ActionUndoId_Click" Text="Undo Student ID Change..." Visibility="Collapsed">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE7A7;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                                 <MenuFlyoutSeparator />
-                                <MenuFlyoutItem x:Name="ActionViewEnrollmentItem" Click="ActionViewEnrollment_Click" Text="View Current Enrollment" Visibility="Collapsed" />
-                                <MenuFlyoutItem x:Name="ActionUpdateStatusItem" Click="ActionUpdateStatus_Click" Text="Update Status..." />
-                                <MenuFlyoutItem x:Name="ActionChangeCourseItem" Click="ActionChangeCourse_Click" Text="Shift Course &amp; Credit Subjects..." />
-                                <MenuFlyoutItem x:Name="ActionRetryEnrollmentItem" Click="ActionRetryEnrollment_Click" Text="Retry Class Enrollment Sync" />
+                                <MenuFlyoutItem x:Name="ActionViewEnrollmentItem" Click="ActionViewEnrollment_Click" Text="View Current Enrollment" Visibility="Collapsed">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE7BE;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="ActionUpdateStatusItem" Click="ActionUpdateStatus_Click" Text="Update Status...">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE70F;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="ActionChangeCourseItem" Click="ActionChangeCourse_Click" Text="Shift Course &amp; Credit Subjects...">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE8AB;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="ActionRetryEnrollmentItem" Click="ActionRetryEnrollment_Click" Text="Retry Class Enrollment Sync">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE895;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                                 <MenuFlyoutSeparator />
-                                <MenuFlyoutItem Click="PrintSoa_Click" Text="Preview / Print Statement of Account (SOA)" />
-                                <MenuFlyoutItem Click="PrintTor_Click" Text="Preview / Print Transcript of Records (TOR)" />
-                                <MenuFlyoutItem Click="PrintSchedule_Click" Text="Preview / Print Study Schedule" />
-                                <MenuFlyoutItem Click="OpenFinance_Click" Text="Manage Tuition &amp; Finance" />
+                                <MenuFlyoutItem Click="PrintSoa_Click" Text="Preview / Print Statement of Account (SOA)">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE8C7;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem Click="PrintTor_Click" Text="Preview / Print Transcript of Records (TOR)">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem Click="PrintSchedule_Click" Text="Preview / Print Study Schedule">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem Click="OpenFinance_Click" Text="Manage Tuition &amp; Finance">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xEAFD;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                                 <MenuFlyoutSeparator />
-                                <MenuFlyoutItem x:Name="ActionTrashItem" Click="ActionTrash_Click" Text="Move to Trash" />
-                                <MenuFlyoutItem x:Name="ActionRestoreItem" Click="ActionRestore_Click" Text="Restore from Trash" Visibility="Collapsed" />
-                                <MenuFlyoutItem x:Name="ActionForceDeleteItem" Click="ActionForceDelete_Click" Text="Force Delete Permanently..." Visibility="Collapsed" />
+                                <MenuFlyoutItem x:Name="ActionTrashItem" Click="ActionTrash_Click" Text="Move to Trash">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="ActionRestoreItem" Click="ActionRestore_Click" Text="Restore from Trash" Visibility="Collapsed">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE777;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="ActionForceDeleteItem" Click="ActionForceDelete_Click" Text="Force Delete Permanently..." Visibility="Collapsed">
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE945;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                             </MenuFlyout>
                         </Button.Flyout>
                         <StackPanel Orientation="Horizontal" Spacing="5">
-                            <FontIcon FontSize="11" Glyph="&#xE713;" />
+                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE713;" />
                             <TextBlock FontSize="12" Text="Actions" />
-                            <FontIcon FontSize="9" Glyph="&#xE70D;" />
+                            <FontIcon FontSize="9" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE70D;" />
                         </StackPanel>
                     </Button>
 
                     <Button x:Name="HeroEnrollmentButton" Height="30" Padding="9,0" Click="ActionViewEnrollment_Click" Visibility="Collapsed" ToolTipService.ToolTip="View Current Enrollment">
                         <StackPanel Orientation="Horizontal" Spacing="5">
-                            <FontIcon FontSize="11" Glyph="&#xE8FD;" />
+                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE8FD;" />
                             <TextBlock FontSize="12" Text="Enrollment" />
                         </StackPanel>
                     </Button>
 
                     <Button Height="30" Padding="9,0" Click="JumpToAuditTab_Click" ToolTipService.ToolTip="Open Student Audit Trail">
                         <StackPanel Orientation="Horizontal" Spacing="5">
-                            <FontIcon FontSize="11" Glyph="&#xE81C;" />
+                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE81C;" />
                             <TextBlock FontSize="12" Text="Audit" />
                         </StackPanel>
                     </Button>
 
                     <Button Height="30" Padding="9,0" Click="OpenDocumentsStudio_Click">
                         <StackPanel Orientation="Horizontal" Spacing="5">
-                            <FontIcon FontSize="11" Glyph="&#xE8A5;" />
+                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
                             <TextBlock FontSize="12" Text="Documents" />
                         </StackPanel>
                     </Button>
@@ -193,7 +221,7 @@
                     </Button>
 
                     <Button x:Name="RefreshButton" Width="30" Height="30" Padding="0" Click="RefreshButton_Click" ToolTipService.ToolTip="Refresh profile">
-                        <FontIcon FontSize="11.5" Glyph="&#xE72C;" />
+                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -381,28 +409,52 @@
                                 </Grid.ColumnDefinitions>
 
                                 <Button x:Name="TabBtnAcademic" Grid.Column="0" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="academic">
-                                    <TextBlock FontSize="11.5" Text="Academic" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE7BE;" />
+                                        <TextBlock FontSize="11.5" Text="Academic" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
                                 </Button>
                                 <Button x:Name="TabBtnParents" Grid.Column="1" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="parents">
-                                    <TextBlock FontSize="11.5" Text="Parents" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE716;" />
+                                        <TextBlock FontSize="11.5" Text="Parents" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
                                 </Button>
                                 <Button x:Name="TabBtnSchool" Grid.Column="2" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="education">
-                                    <TextBlock FontSize="11.5" Text="School" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE82D;" />
+                                        <TextBlock FontSize="11.5" Text="School" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
                                 </Button>
                                 <Button x:Name="TabBtnContact" Grid.Column="3" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="contact">
-                                    <TextBlock FontSize="11.5" Text="Contact" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE77B;" />
+                                        <TextBlock FontSize="11.5" Text="Contact" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
                                 </Button>
                                 <Button x:Name="TabBtnDocuments" Grid.Column="4" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="documents">
-                                    <TextBlock x:Name="TabDocumentsLabel" FontSize="11.5" Text="Documents" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
+                                        <TextBlock x:Name="TabDocumentsLabel" FontSize="11.5" Text="Documents" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
                                 </Button>
                                 <Button x:Name="TabBtnTuition" Grid.Column="5" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="tuition">
-                                    <TextBlock FontSize="11.5" Text="Tuition" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE8C7;" />
+                                        <TextBlock FontSize="11.5" Text="Tuition" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
                                 </Button>
                                 <Button x:Name="TabBtnClearance" Grid.Column="6" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="clearance">
-                                    <TextBlock x:Name="TabClearanceLabel" FontSize="11.5" Text="Clearance" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE73E;" />
+                                        <TextBlock x:Name="TabClearanceLabel" FontSize="11.5" Text="Clearance" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
                                 </Button>
                                 <Button x:Name="TabBtnAudit" Grid.Column="7" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="audit">
-                                    <TextBlock FontSize="11.5" Text="Audit Trail" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE81C;" />
+                                        <TextBlock FontSize="11.5" Text="Audit Trail" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
                                 </Button>
                             </Grid>
                         </Border>
@@ -425,7 +477,10 @@
                                     <Grid>
                                         <TextBlock FontSize="14" FontWeight="SemiBold" Text="Academic Profile" />
                                         <Button HorizontalAlignment="Right" Height="26" Padding="8,0" Click="ActionUpdateStatus_Click">
-                                            <TextBlock FontSize="11.5" Text="Update Status" />
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <FontIcon FontSize="11" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE70F;" />
+                                                <TextBlock FontSize="11.5" Text="Update Status" />
+                                            </StackPanel>
                                         </Button>
                                     </Grid>
                                     <Grid x:Name="AcademicProfileGrid" ColumnSpacing="20" RowSpacing="10" />
@@ -519,10 +574,16 @@
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                         <Button Height="30" Padding="10,0" Click="RemindMissingDocs_Click">
-                                            <TextBlock FontSize="12" Text="Remind Student" />
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xEA8F;" />
+                                                <TextBlock FontSize="12" Text="Remind Student" />
+                                            </StackPanel>
                                         </Button>
                                         <Button Height="30" Padding="12,0" Click="OpenDocumentsStudio_Click" Style="{StaticResource KoPrimaryButtonStyle}">
-                                            <TextBlock FontSize="12" Text="Open Full Studio" />
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <FontIcon FontSize="11.5" Glyph="&#xE8A5;" />
+                                                <TextBlock FontSize="12" Text="Open Full Studio" />
+                                            </StackPanel>
                                         </Button>
                                     </StackPanel>
                                 </Grid>
@@ -536,7 +597,7 @@
                                         <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Additional Vault Documents" />
                                         <Button HorizontalAlignment="Right" Height="28" Padding="10,0" Click="UploadDynamicDoc_Click">
                                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                                <FontIcon FontSize="11" Glyph="&#xE898;" />
+                                                <FontIcon FontSize="11" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE898;" />
                                                 <TextBlock FontSize="12" Text="Add Document" />
                                             </StackPanel>
                                         </Button>
@@ -734,17 +795,20 @@
 
                             <common:FlowWrapPanel x:Name="ChecklistHeaderRightGroup" Grid.Row="0" Grid.Column="1" HorizontalSpacing="6" VerticalSpacing="6" VerticalAlignment="Center">
                                 <Button Height="30" Padding="10,0" AutomationProperties.Name="Grade releases and clearance" Click="JumpToClearanceTab_Click">
-                                    <TextBlock FontSize="12" Text="Grade releases &amp; clearance" />
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE73E;" />
+                                        <TextBlock FontSize="12" Text="Grade releases &amp; clearance" />
+                                    </StackPanel>
                                 </Button>
                                 <Button Height="30" Padding="10,0" AutomationProperties.Name="Transcript of Records" Click="PrintTor_Click">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <FontIcon FontSize="11.5" Glyph="&#xE8A5;" />
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
                                         <TextBlock FontSize="12" Text="Transcript of Records" />
                                     </StackPanel>
                                 </Button>
                                 <Button Height="30" Padding="10,0" AutomationProperties.Name="Add Non-Credited Subject" Click="AddNonCredited_Click">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon FontSize="11" Glyph="&#xE710;" />
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE710;" />
                                         <TextBlock FontSize="12" Text="Add Non-Credited Subject" />
                                     </StackPanel>
                                 </Button>
@@ -870,7 +934,7 @@
                                     </StackPanel>
                                     <Button HorizontalAlignment="Right" Height="26" Padding="8,0" Click="PlaceHold_Click">
                                         <StackPanel Orientation="Horizontal" Spacing="4">
-                                            <FontIcon FontSize="10" Glyph="&#xE710;" />
+                                            <FontIcon FontSize="10" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE72E;" />
                                             <TextBlock FontSize="11" Text="Place Hold" />
                                         </StackPanel>
                                     </Button>
@@ -913,7 +977,10 @@
                                 <Grid>
                                     <TextBlock FontSize="13" FontWeight="SemiBold" Text="Non-Credited Subjects" />
                                     <Button HorizontalAlignment="Right" Height="24" Padding="7,0" Click="AddNonCredited_Click">
-                                        <TextBlock FontSize="11" Text="+ Add" />
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <FontIcon FontSize="10" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE710;" />
+                                            <TextBlock FontSize="11" Text="Add" />
+                                        </StackPanel>
                                     </Button>
                                 </Grid>
                                 <StackPanel x:Name="SideNonCreditedPanel" Spacing="6" />

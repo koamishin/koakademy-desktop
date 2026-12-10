@@ -34,6 +34,17 @@
             <SolidColorBrush x:Key="KoDangerBrush" Color="#BE123C" />
             <SolidColorBrush x:Key="KoDangerSoftBrush" Color="#16E11D48" />
 
+            <!-- Semantic Icon Tokens (Light) -->
+            <SolidColorBrush x:Key="KoIconBlueBrush" Color="#2563EB" />
+            <SolidColorBrush x:Key="KoIconEmeraldBrush" Color="#059669" />
+            <SolidColorBrush x:Key="KoIconAmberBrush" Color="#D97706" />
+            <SolidColorBrush x:Key="KoIconPurpleBrush" Color="#7C3AED" />
+            <SolidColorBrush x:Key="KoIconRoseBrush" Color="#E11D48" />
+            <SolidColorBrush x:Key="KoIconTealBrush" Color="#0D9488" />
+            <SolidColorBrush x:Key="KoIconIndigoBrush" Color="#4F46E5" />
+            <SolidColorBrush x:Key="KoIconCyanBrush" Color="#0284C7" />
+            <SolidColorBrush x:Key="KoIconOrangeBrush" Color="#EA580C" />
+
             <!-- Theme-aware Density Tokens (updated live by ThemeService) -->
             <Thickness x:Key="KoPagePadding">28,20,28,24</Thickness>
             <Thickness x:Key="KoCardPadding">18,16,18,16</Thickness>
@@ -70,6 +81,17 @@
             <SolidColorBrush x:Key="KoInfoSoftBrush" Color="#203B82F6" />
             <SolidColorBrush x:Key="KoDangerBrush" Color="#FB7185" />
             <SolidColorBrush x:Key="KoDangerSoftBrush" Color="#20E11D48" />
+
+            <!-- Semantic Icon Tokens (Dark) -->
+            <SolidColorBrush x:Key="KoIconBlueBrush" Color="#60A5FA" />
+            <SolidColorBrush x:Key="KoIconEmeraldBrush" Color="#34D399" />
+            <SolidColorBrush x:Key="KoIconAmberBrush" Color="#FBBF24" />
+            <SolidColorBrush x:Key="KoIconPurpleBrush" Color="#A78BFA" />
+            <SolidColorBrush x:Key="KoIconRoseBrush" Color="#FB7185" />
+            <SolidColorBrush x:Key="KoIconTealBrush" Color="#2DD4BF" />
+            <SolidColorBrush x:Key="KoIconIndigoBrush" Color="#818CF8" />
+            <SolidColorBrush x:Key="KoIconCyanBrush" Color="#38BDF8" />
+            <SolidColorBrush x:Key="KoIconOrangeBrush" Color="#FB923C" />
 
             <!-- Theme-aware Density Tokens (updated live by ThemeService) -->
             <Thickness x:Key="KoPagePadding">28,20,28,24</Thickness>
@@ -190,5 +212,34 @@
         <Setter Property="BorderBrush" Value="{ThemeResource KoHairlineBorderBrush}" />
         <Setter Property="BorderThickness" Value="0,0,0,1" />
         <Setter Property="Padding" Value="24,8,24,8" />
+    </Style>
+
+    <!-- Theme-Reactive Semantic FontIcon Styles (auto-update across Light/Dark switch) -->
+    <Style x:Key="KoIconBlueStyle" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource KoIconBlueBrush}" />
+    </Style>
+    <Style x:Key="KoIconEmeraldStyle" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource KoIconEmeraldBrush}" />
+    </Style>
+    <Style x:Key="KoIconAmberStyle" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource KoIconAmberBrush}" />
+    </Style>
+    <Style x:Key="KoIconPurpleStyle" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource KoIconPurpleBrush}" />
+    </Style>
+    <Style x:Key="KoIconRoseStyle" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource KoIconRoseBrush}" />
+    </Style>
+    <Style x:Key="KoIconTealStyle" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource KoIconTealBrush}" />
+    </Style>
+    <Style x:Key="KoIconIndigoStyle" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource KoIconIndigoBrush}" />
+    </Style>
+    <Style x:Key="KoIconCyanStyle" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource KoIconCyanBrush}" />
+    </Style>
+    <Style x:Key="KoIconOrangeStyle" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource KoIconOrangeBrush}" />
     </Style>
 </ResourceDictionary>

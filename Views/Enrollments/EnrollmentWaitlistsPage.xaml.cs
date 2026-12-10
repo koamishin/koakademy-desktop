@@ -205,7 +205,7 @@ public sealed partial class EnrollmentWaitlistsPage : Page
                 secStack.Children.Add(occBar);
                 sectionControl = secStack;
 
-                var assignBtn = new Button { Content = "Assign Seat", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Padding = new Thickness(12, 5, 12, 5) };
+                var assignBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Assign Seat", "\uE73E", SemanticIconTone.Emerald, 11.5, 12, spacing: 5), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Padding = new Thickness(12, 5, 12, 5) };
                 var seId = item.SubjectEnrollmentId;
                 var studentName = item.StudentName;
                 assignBtn.Click += async (_, _) =>
@@ -251,7 +251,7 @@ public sealed partial class EnrollmentWaitlistsPage : Page
                 var studentName = item.StudentName;
                 if (!item.IsWaitlisted)
                 {
-                    var wlBtn = new Button { Content = "Waitlist", FontSize = 11.5, Padding = new Thickness(9, 4, 9, 4) };
+                    var wlBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Waitlist", "\uE916", SemanticIconTone.Amber, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(9, 4, 9, 4) };
                     AutomationProperties.SetName(wlBtn, $"Add {item.StudentName} to Waitlist");
                     wlBtn.Click += async (_, _) =>
                     {
@@ -266,7 +266,7 @@ public sealed partial class EnrollmentWaitlistsPage : Page
                     btnRow.Children.Add(wlBtn);
                 }
 
-                var ovBtn = new Button { Content = "Overload", FontSize = 11.5, Padding = new Thickness(9, 4, 9, 4) };
+                var ovBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Overload", "\uE710", SemanticIconTone.Orange, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(9, 4, 9, 4) };
                 AutomationProperties.SetName(ovBtn, $"Force Overload for {item.StudentName}");
                 ovBtn.Click += async (_, _) =>
                 {
@@ -310,7 +310,7 @@ public sealed partial class EnrollmentWaitlistsPage : Page
                 };
                 var seId = item.SubjectEnrollmentId;
                 var studentName = item.StudentName;
-                var wlOnlyBtn = new Button { Content = item.IsWaitlisted ? $"Queue #{item.WaitlistPosition}" : "Add to Waitlist", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 11.5, Padding = new Thickness(10, 4, 10, 4), IsEnabled = !item.IsWaitlisted };
+                var wlOnlyBtn = new Button { Content = SemanticIconHelper.CreateActionContent(item.IsWaitlisted ? $"Queue #{item.WaitlistPosition}" : "Add to Waitlist", "\uE916", SemanticIconTone.Amber, 11, 11.5, spacing: 5), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 11.5, Padding = new Thickness(10, 4, 10, 4), IsEnabled = !item.IsWaitlisted };
                 wlOnlyBtn.Click += async (_, _) =>
                 {
                     await ActionModalHelper.RunButtonBusyAsync(wlOnlyBtn, "Adding...", async () =>
@@ -441,7 +441,7 @@ public sealed partial class EnrollmentWaitlistsPage : Page
             if (isWaiting)
             {
                 var captured = entry;
-                var promoteBtn = new Button { Content = "Promote", FontSize = 11.5, Padding = new Thickness(10, 4, 10, 4) };
+                var promoteBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Promote", "\uE74A", SemanticIconTone.Emerald, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(10, 4, 10, 4) };
                 AutomationProperties.SetName(promoteBtn, $"Promote {captured.StudentName}");
                 promoteBtn.Click += async (_, _) =>
                 {
@@ -466,7 +466,7 @@ public sealed partial class EnrollmentWaitlistsPage : Page
                     });
                 };
 
-                var removeBtn = new Button { Content = "Remove", FontSize = 11.5, Padding = new Thickness(9, 4, 9, 4) };
+                var removeBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Remove", "\uE74D", SemanticIconTone.Rose, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(9, 4, 9, 4) };
                 AutomationProperties.SetName(removeBtn, $"Remove {captured.StudentName} from Waitlist");
                 removeBtn.Click += async (_, _) =>
                 {

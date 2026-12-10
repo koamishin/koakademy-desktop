@@ -1601,26 +1601,28 @@ public sealed partial class StudentsPage : Page
 
     private void PopulateStudentContextMenu(MenuFlyout flyout, StudentDirectoryItemDto captured)
     {
-        var openProfile = new MenuFlyoutItem { Text = "Open Full Profile", Icon = new FontIcon { Glyph = "\uE8A7" } };
+        var openProfile = SemanticIconHelper.CreateMenuItem("Open Full Profile", "\uE8A7", SemanticIconTone.Blue);
         openProfile.Click += (_, _) => NavigateToStudentDetail(captured.Id);
 
-        var openNewTab = new MenuFlyoutItem { Text = "Open in New Tab", Icon = new FontIcon { Glyph = "\uE737" } };
+        var openNewTab = SemanticIconHelper.CreateMenuItem("Open in New Tab", "\uE737", SemanticIconTone.Orange);
         openNewTab.Click += (_, _) => OpenStudentInNewTab(captured.Id, captured.FullName);
 
-        var editItem = new MenuFlyoutItem { Text = "Edit Student (Full Studio)", Icon = new FontIcon { Glyph = "\uE70F" }, IsEnabled = !captured.IsTrashed };
+        var editItem = SemanticIconHelper.CreateMenuItem("Edit Student (Full Studio)", "\uE70F", SemanticIconTone.Amber);
+        editItem.IsEnabled = !captured.IsTrashed;
         editItem.Click += (_, _) => NavigateToStudentForm(captured.Id, isEdit: true);
 
-        var docsItem = new MenuFlyoutItem { Text = "Open Document Studio", Icon = new FontIcon { Glyph = "\uE8A5" }, IsEnabled = !captured.IsTrashed };
+        var docsItem = SemanticIconHelper.CreateMenuItem("Open Document Studio", "\uE8A5", SemanticIconTone.Purple);
+        docsItem.IsEnabled = !captured.IsTrashed;
         docsItem.Click += (_, _) => NavigateToStudentDocuments(captured.Id);
 
-        var copyIdItem = new MenuFlyoutItem { Text = $"Copy ID ({captured.StudentId})", Icon = new FontIcon { Glyph = "\uE8C8" } };
+        var copyIdItem = SemanticIconHelper.CreateMenuItem($"Copy ID ({captured.StudentId})", "\uE8C8", SemanticIconTone.Orange);
         copyIdItem.Click += (_, _) => CopyToClipboard(captured.StudentId, $"Copied Student ID {captured.StudentId}");
 
         flyout.Items.Add(openProfile);
         flyout.Items.Add(openNewTab);
         if (_viewMode != "split")
         {
-            var inspectItem = new MenuFlyoutItem { Text = "Quick Inspect Drawer", Icon = new FontIcon { Glyph = "\uE7B3" } };
+            var inspectItem = SemanticIconHelper.CreateMenuItem("Quick Inspect Drawer", "\uE7B3", SemanticIconTone.Cyan);
             inspectItem.Click += async (_, _) => await OpenStudentDrawerAsync(captured);
             flyout.Items.Add(inspectItem);
         }
@@ -1631,7 +1633,7 @@ public sealed partial class StudentsPage : Page
 
         if (!captured.IsTrashed)
         {
-            var statusItem = new MenuFlyoutItem { Text = "Change Status...", Icon = new FontIcon { Glyph = "\uE7BA" } };
+            var statusItem = SemanticIconHelper.CreateMenuItem("Change Status...", "\uE70F", SemanticIconTone.Amber);
             statusItem.Click += async (_, _) =>
             {
                 await EnsureDetailLoadedForActionAsync(captured);
@@ -1639,11 +1641,10 @@ public sealed partial class StudentsPage : Page
             };
             flyout.Items.Add(statusItem);
 
-            var clearanceItem = new MenuFlyoutItem
-            {
-                Text = captured.IsCleared ? "Mark Term Clearance Pending" : "Mark Term Cleared",
-                Icon = new FontIcon { Glyph = "\uE73E" },
-            };
+            var clearanceItem = SemanticIconHelper.CreateMenuItem(
+                captured.IsCleared ? "Mark Term Clearance Pending" : "Mark Term Cleared",
+                "\uE73E",
+                captured.IsCleared ? SemanticIconTone.Amber : SemanticIconTone.Emerald);
             clearanceItem.Click += async (_, _) =>
             {
                 var nextCleared = !captured.IsCleared;
@@ -1653,7 +1654,7 @@ public sealed partial class StudentsPage : Page
             };
             flyout.Items.Add(clearanceItem);
 
-            var holdItem = new MenuFlyoutItem { Text = "Place Hold...", Icon = new FontIcon { Glyph = "\uE730" } };
+            var holdItem = SemanticIconHelper.CreateMenuItem("Place Hold...", "\uE72E", SemanticIconTone.Amber);
             holdItem.Click += async (_, _) =>
             {
                 await EnsureDetailLoadedForActionAsync(captured);
@@ -1661,12 +1662,16 @@ public sealed partial class StudentsPage : Page
             };
             flyout.Items.Add(holdItem);
 
-            var printSub = new MenuFlyoutSubItem { Text = "Print Official Document", Icon = new FontIcon { Glyph = "\uE749" } };
-            var soaItem = new MenuFlyoutItem { Text = "Statement of Account (SOA)" };
+            var printSub = new MenuFlyoutSubItem
+            {
+                Text = "Print Official Document",
+                Icon = SemanticIconHelper.CreateIcon("\uE749", SemanticIconTone.Amber, 13),
+            };
+            var soaItem = SemanticIconHelper.CreateMenuItem("Statement of Account (SOA)", "\uE8C7", SemanticIconTone.Emerald);
             soaItem.Click += async (_, _) => { await EnsureDetailLoadedForActionAsync(captured); await PrintOfficialDocumentAsync("soa"); };
-            var torItem = new MenuFlyoutItem { Text = "Transcript of Records (TOR)" };
+            var torItem = SemanticIconHelper.CreateMenuItem("Transcript of Records (TOR)", "\uE8A5", SemanticIconTone.Purple);
             torItem.Click += async (_, _) => { await EnsureDetailLoadedForActionAsync(captured); await PrintOfficialDocumentAsync("tor"); };
-            var schedItem = new MenuFlyoutItem { Text = "Study Schedule" };
+            var schedItem = SemanticIconHelper.CreateMenuItem("Study Schedule", "\uE787", SemanticIconTone.Cyan);
             schedItem.Click += async (_, _) => { await EnsureDetailLoadedForActionAsync(captured); await PrintOfficialDocumentAsync("schedule"); };
             printSub.Items.Add(soaItem);
             printSub.Items.Add(torItem);
@@ -1678,7 +1683,7 @@ public sealed partial class StudentsPage : Page
 
         if (captured.IsTrashed)
         {
-            var restoreItem = new MenuFlyoutItem { Text = "Restore Student", Icon = new FontIcon { Glyph = "\uE777" } };
+            var restoreItem = SemanticIconHelper.CreateMenuItem("Restore Student", "\uE777", SemanticIconTone.Emerald);
             restoreItem.Click += async (_, _) =>
             {
                 var res = await _studentService.RestoreStudentAsync(captured.Id);
@@ -1689,12 +1694,12 @@ public sealed partial class StudentsPage : Page
         }
         else
         {
-            var trashItem = new MenuFlyoutItem { Text = "Move to Trash", Icon = new FontIcon { Glyph = "\uE74D" } };
+            var trashItem = SemanticIconHelper.CreateMenuItem("Move to Trash", "\uE74D", SemanticIconTone.Rose);
             trashItem.Click += async (_, _) => await ConfirmAndTrashStudentAsync(captured.Id, captured.FullName);
             flyout.Items.Add(trashItem);
         }
 
-        var forceDelItem = new MenuFlyoutItem { Text = "Force Delete Permanently...", Icon = new FontIcon { Glyph = "\uE945" } };
+        var forceDelItem = SemanticIconHelper.CreateMenuItem("Force Delete Permanently...", "\uE945", SemanticIconTone.Rose);
         forceDelItem.Click += async (_, _) => await ConfirmAndForceDeleteStudentAsync(captured.Id, captured.FullName);
         flyout.Items.Add(forceDelItem);
     }
@@ -1710,7 +1715,7 @@ public sealed partial class StudentsPage : Page
             BorderThickness = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Center,
             Flyout = BuildStudentContextMenu(student),
-            Content = new FontIcon { Glyph = "\uE712", FontSize = 13 },
+            Content = SemanticIconHelper.CreateIcon("\uE712", SemanticIconTone.Blue, 13),
         };
         ToolTipService.SetToolTip(btn, "Student actions");
         return btn;
@@ -2032,30 +2037,38 @@ public sealed partial class StudentsPage : Page
         var holdsCount = _selectedDetail?.ActiveHolds?.Count ?? 0;
         var holdsLabel = holdsCount > 0 ? $"Holds ({holdsCount})" : "Holds";
 
-        var tabs = new (string Key, string Label)[]
+        var tabs = new (string Key, string Label, string Glyph, SemanticIconTone Tone)[]
         {
-            ("summary", "Summary"),
-            ("documents", docsLabel),
-            ("holds", holdsLabel),
-            ("portal", "Portal"),
-            ("tuition", "Tuition"),
-            ("profile", "Profile"),
+            ("summary", "Summary", "\uE80F", SemanticIconTone.Blue),
+            ("documents", docsLabel, "\uE8A5", SemanticIconTone.Purple),
+            ("holds", holdsLabel, "\uE72E", SemanticIconTone.Amber),
+            ("portal", "Portal", "\uE774", SemanticIconTone.Teal),
+            ("tuition", "Tuition", "\uE8C7", SemanticIconTone.Emerald),
+            ("profile", "Profile", "\uE77B", SemanticIconTone.Indigo),
         };
 
-        foreach (var (key, label) in tabs)
+        foreach (var (key, label, glyph, tone) in tabs)
         {
             var captured = key;
             var active = string.Equals(_activeMasterTab, key, StringComparison.OrdinalIgnoreCase);
 
             var content = new StackPanel { Spacing = 0 };
-            content.Children.Add(new TextBlock
+            var labelRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Margin = new Thickness(10, 9, 10, 8),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            labelRow.Children.Add(SemanticIconHelper.CreateIcon(glyph, tone, 11.5));
+            labelRow.Children.Add(new TextBlock
             {
                 Text = label,
-                Margin = new Thickness(10, 9, 10, 8),
                 FontSize = 12.5,
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
                 Foreground = BrushOf(active ? "KoBrandAccentTextBrush" : "TextFillColorSecondaryBrush"),
             });
+            content.Children.Add(labelRow);
             content.Children.Add(new Border
             {
                 Height = 2.5,

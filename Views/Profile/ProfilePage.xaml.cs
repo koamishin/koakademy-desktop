@@ -352,7 +352,7 @@ public sealed partial class ProfilePage : Page
 
         var revokeBtn = new Button
         {
-            Content = "Revoke",
+            Content = SemanticIconHelper.CreateActionContent("Revoke", "\uE711", SemanticIconTone.Rose, 11, 12, spacing: 5),
             VerticalAlignment = VerticalAlignment.Center,
         };
         revokeBtn.Click += async (_, _) =>

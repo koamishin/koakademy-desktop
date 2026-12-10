@@ -321,23 +321,54 @@ public sealed partial class StudentDocumentsPage : Page
         var row1 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         if (slot.HasFile)
         {
-            var prevBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Content = new TextBlock { Text = "Preview", FontSize = 11.5 } };
+            var prevBtn = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(9, 0, 9, 0),
+                Content = SemanticIconHelper.CreateActionContent("Preview", "\uE7B3", SemanticIconTone.Purple, 11, 11.5, spacing: 5),
+            };
             prevBtn.Click += async (_, _) => await PreviewFixedSlotAsync(capturedSlot);
             row1.Children.Add(prevBtn);
         }
 
-        var upBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Content = new TextBlock { Text = slot.HasFile ? "Replace File" : "Upload File", FontSize = 11.5 } };
+        var upBtn = new Button
+        {
+            Height = 28,
+            Padding = new Thickness(9, 0, 9, 0),
+            Content = SemanticIconHelper.CreateActionContent(slot.HasFile ? "Replace File" : "Upload File", "\uE898", SemanticIconTone.Cyan, 11, 11.5, spacing: 5),
+        };
         upBtn.Click += async (_, _) => await UploadFixedSlotAsync(capturedSlot.Key);
         row1.Children.Add(upBtn);
 
         if (slot.Status != "verified")
         {
-            var verBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"], Content = new TextBlock { Text = "Verify", FontSize = 11.5 } };
+            var verBtn = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(9, 0, 9, 0),
+                Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"],
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    Children =
+                    {
+                        new FontIcon { Glyph = "\uE73E", FontSize = 11 },
+                        new TextBlock { Text = "Verify", FontSize = 11.5 },
+                    },
+                },
+            };
             verBtn.Click += async (_, _) => await ReviewSlotAsync(capturedSlot.Key, "verify", null, true);
             row1.Children.Add(verBtn);
         }
 
-        var moreBtn = new Button { Height = 28, Padding = new Thickness(9, 0, 9, 0), Content = new TextBlock { Text = "More ▾", FontSize = 11.5 }, Flyout = BuildFixedSlotContextMenu(capturedSlot) };
+        var moreBtn = new Button
+        {
+            Height = 28,
+            Padding = new Thickness(9, 0, 9, 0),
+            Content = SemanticIconHelper.CreateActionContent("More", "\uE712", SemanticIconTone.Blue, 11, 11.5, spacing: 5),
+            Flyout = BuildFixedSlotContextMenu(capturedSlot),
+        };
         row1.Children.Add(moreBtn);
         sp.Children.Add(row1);
 
@@ -351,44 +382,44 @@ public sealed partial class StudentDocumentsPage : Page
 
         if (slot.HasFile)
         {
-            var mPreview = new MenuFlyoutItem { Text = "Preview Document", Icon = new FontIcon { Glyph = "\uE7B3" } };
+            var mPreview = SemanticIconHelper.CreateMenuItem("Preview Document", "\uE7B3", SemanticIconTone.Purple);
             mPreview.Click += async (_, _) => await PreviewFixedSlotAsync(slot);
             flyout.Items.Add(mPreview);
         }
 
-        var mUpload = new MenuFlyoutItem { Text = slot.HasFile ? "Replace File..." : "Upload File...", Icon = new FontIcon { Glyph = "\uE898" } };
+        var mUpload = SemanticIconHelper.CreateMenuItem(slot.HasFile ? "Replace File..." : "Upload File...", "\uE898", SemanticIconTone.Cyan);
         mUpload.Click += async (_, _) => await UploadFixedSlotAsync(slot.Key);
         flyout.Items.Add(mUpload);
 
         if (slot.Status != "verified")
         {
-            var mVerify = new MenuFlyoutItem { Text = "Verify Document", Icon = new FontIcon { Glyph = "\uE73E" } };
+            var mVerify = SemanticIconHelper.CreateMenuItem("Verify Document", "\uE73E", SemanticIconTone.Emerald);
             mVerify.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "verify", null, true);
             flyout.Items.Add(mVerify);
         }
 
         flyout.Items.Add(new MenuFlyoutSeparator());
 
-        var mReject = new MenuFlyoutItem { Text = "Reject & Request Re-upload...", Icon = new FontIcon { Glyph = "\uE711" } };
+        var mReject = SemanticIconHelper.CreateMenuItem("Reject & Request Re-upload...", "\uE711", SemanticIconTone.Rose);
         mReject.Click += async (_, _) => await OpenRejectDialogAsync(slot);
         flyout.Items.Add(mReject);
 
-        var mPhys = new MenuFlyoutItem { Text = "Mark Physical Copy on File", Icon = new FontIcon { Glyph = "\uE8A5" } };
+        var mPhys = SemanticIconHelper.CreateMenuItem("Mark Physical Copy on File", "\uE8A5", SemanticIconTone.Indigo);
         mPhys.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "physical", null, false);
         flyout.Items.Add(mPhys);
 
-        var mWaive = new MenuFlyoutItem { Text = "Waive Requirement...", Icon = new FontIcon { Glyph = "\uE730" } };
+        var mWaive = SemanticIconHelper.CreateMenuItem("Waive Requirement...", "\uE730", SemanticIconTone.Amber);
         mWaive.Click += async (_, _) => await OpenWaiveDialogAsync(slot);
         flyout.Items.Add(mWaive);
 
-        var mReset = new MenuFlyoutItem { Text = "Reset Status to Missing", Icon = new FontIcon { Glyph = "\uE777" } };
+        var mReset = SemanticIconHelper.CreateMenuItem("Reset Status to Missing", "\uE777", SemanticIconTone.Orange);
         mReset.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "reset", null, false);
         flyout.Items.Add(mReset);
 
         if (slot.HasFile)
         {
             flyout.Items.Add(new MenuFlyoutSeparator());
-            var mRemove = new MenuFlyoutItem { Text = "Remove Uploaded File", Icon = new FontIcon { Glyph = "\uE74D" } };
+            var mRemove = SemanticIconHelper.CreateMenuItem("Remove Uploaded File", "\uE74D", SemanticIconTone.Rose);
             mRemove.Click += async (_, _) => await RemoveFixedSlotFileAsync(slot.Key);
             flyout.Items.Add(mRemove);
         }
@@ -396,7 +427,7 @@ public sealed partial class StudentDocumentsPage : Page
         if (slot.History is { Count: > 0 })
         {
             flyout.Items.Add(new MenuFlyoutSeparator());
-            var mHist = new MenuFlyoutItem { Text = $"Audit History ({slot.History.Count})", Icon = new FontIcon { Glyph = "\uE81C" } };
+            var mHist = SemanticIconHelper.CreateMenuItem($"Audit History ({slot.History.Count})", "\uE81C", SemanticIconTone.Purple);
             mHist.Click += async (_, _) => await ShowSlotHistoryDialogAsync(slot);
             flyout.Items.Add(mHist);
         }
@@ -543,7 +574,12 @@ public sealed partial class StudentDocumentsPage : Page
             g.Children.Add(left);
 
             var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            var prev = new Button { Height = 28, Padding = new Thickness(10, 0, 10, 0), Content = new TextBlock { Text = "Preview", FontSize = 11.5 } };
+            var prev = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(10, 0, 10, 0),
+                Content = SemanticIconHelper.CreateActionContent("Preview", "\uE7B3", SemanticIconTone.Purple, 11, 11.5, spacing: 5),
+            };
             prev.Click += async (_, _) => await PreviewUrlAsync(
                 doc.PreviewUrl ?? $"/api/v1/admin/students/{_studentId}/documents/dynamic/{doc.Id}",
                 doc.FileName,
@@ -556,7 +592,12 @@ public sealed partial class StudentDocumentsPage : Page
                 ]);
             btns.Children.Add(prev);
 
-            var del = new Button { Height = 28, Padding = new Thickness(10, 0, 10, 0), Content = new TextBlock { Text = "Delete", FontSize = 11.5, Foreground = BrushOf("KoDangerBrush") } };
+            var del = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(10, 0, 10, 0),
+                Content = SemanticIconHelper.CreateActionContent("Delete", "\uE74D", SemanticIconTone.Rose, 11, 11.5, spacing: 5),
+            };
             var capturedDoc = doc;
             del.Click += async (_, _) =>
             {
@@ -633,7 +674,12 @@ public sealed partial class StudentDocumentsPage : Page
             sp.Children.Add(new TextBlock { Text = doc.Label, FontSize = 13.5, FontWeight = FontWeights.SemiBold });
             sp.Children.Add(new TextBlock { Text = doc.Description, FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush"), TextWrapping = TextWrapping.Wrap });
 
-            var btn = new Button { Height = 28, Padding = new Thickness(10, 0, 10, 0), Content = new TextBlock { Text = "Preview / Print PDF", FontSize = 11.5 } };
+            var btn = new Button
+            {
+                Height = 28,
+                Padding = new Thickness(10, 0, 10, 0),
+                Content = SemanticIconHelper.CreateActionContent("Preview / Print PDF", "\uE749", SemanticIconTone.Amber, 11, 11.5, spacing: 5),
+            };
             btn.Click += async (_, _) => await PreviewUrlAsync(
                 doc.Url,
                 $"{doc.Key}_{_detail?.StudentId ?? _studentId}.pdf",

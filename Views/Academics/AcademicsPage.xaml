@@ -112,7 +112,7 @@
                                     AutomationProperties.Name="Faculty Directory"
                                     Click="FacultyModeButton_Click">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon FontSize="11" Glyph="&#xE716;" />
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE716;" />
                                         <TextBlock FontSize="11.5" Text="Faculty" />
                                     </StackPanel>
                                 </Button>
@@ -143,7 +143,7 @@
                             Click="SchedulePlannerButton_Click"
                             ToolTipService.ToolTip="Open campus weekly timetable &amp; room utilization planner">
                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon FontSize="11.5" Glyph="&#xE787;" />
+                                <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" />
                                 <TextBlock x:Name="SchedulePlannerButtonText" FontSize="11.5" FontWeight="SemiBold" Text="Schedule Planner" />
                             </StackPanel>
                         </Button>
@@ -170,7 +170,7 @@
                             AutomationProperties.Name="Refresh Classes"
                             Click="RefreshButton_Click"
                             ToolTipService.ToolTip="Refresh (F5)">
-                            <FontIcon FontSize="12.5" Glyph="&#xE72C;" />
+                            <FontIcon FontSize="12.5" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" />
                         </Button>
                     </StackPanel>
                 </Grid>

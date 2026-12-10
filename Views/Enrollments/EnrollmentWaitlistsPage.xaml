@@ -118,8 +118,16 @@
                     VerticalAlignment="Center"
                     AutomationProperties.Name="Waitlist Workspace Views"
                     SelectionChanged="WaitlistModeSelectorBar_SelectionChanged">
-                    <SelectorBarItem x:Name="TabUnassignedItem" IsSelected="True" Tag="unassigned" Text="Unassigned Seats" />
-                    <SelectorBarItem x:Name="TabQueueItem" Tag="queue" Text="Waitlist Queue" />
+                    <SelectorBarItem x:Name="TabUnassignedItem" IsSelected="True" Tag="unassigned" Text="Unassigned Seats">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE916;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="TabQueueItem" Tag="queue" Text="Waitlist Queue">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE8FD;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
                 </SelectorBar>
 
                 <AutoSuggestBox

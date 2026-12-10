@@ -187,6 +187,7 @@ public sealed partial class MainWindow : Window
     private async void RootLayout_Loaded(object sender, RoutedEventArgs e)
     {
         UpdateThemeToggleIcon();
+        SemanticIconHelper.EnhanceVisualTree(RootLayout);
 
 #if DEBUG
         var captureDir = Environment.GetEnvironmentVariable("KOAKADEMY_CAPTURE_DIR");
@@ -690,6 +691,7 @@ public sealed partial class MainWindow : Window
 
         _themeService.UpdateTitleBarCaptionColors(sender.ActualTheme);
         UpdateThemeToggleIcon();
+        RefreshTabIconColors();
         RefreshGlobalContextChrome();
         if (_isQuickSearchOpen)
         {
@@ -699,7 +701,11 @@ public sealed partial class MainWindow : Window
 
     private void ThemeService_AppearanceChanged(object? sender, EventArgs e)
     {
-        DispatcherQueue.TryEnqueue(UpdateThemeToggleIcon);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            UpdateThemeToggleIcon();
+            RefreshTabIconColors();
+        });
     }
 
     private void BrandingService_BrandingChanged(object? sender, EventArgs e)
@@ -920,7 +926,10 @@ public sealed partial class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        var signOut = new Button { Content = "Sign out" };
+        var signOut = new Button
+        {
+            Content = SemanticIconHelper.CreateActionContent("Sign out", "\uF3B1", SemanticIconTone.Rose, 12, 12),
+        };
         signOut.Click += SidebarSignOutButton_Click;
         var header = new Grid { Padding = new Thickness(24, 10, 24, 6), ColumnSpacing = 12 };
         header.ColumnDefinitions.Add(new ColumnDefinition());
@@ -1236,7 +1245,7 @@ public sealed partial class MainWindow : Window
                 tooltip: "Manage staff accounts, roles, security, and active sessions"));
             if (CanOpenIdMaker)
             {
-                var idMaker = CreateNavItem("ID Maker", IdMakerAction, "\uE8A5", tooltip: "Open the ID Maker in a separate window");
+                var idMaker = CreateNavItem("ID Maker", IdMakerAction, "\uE779", tooltip: "Open the ID Maker in a separate window");
                 idMaker.SelectsOnInvoked = false;
                 NavView.MenuItems.Add(idMaker);
             }
@@ -1272,7 +1281,7 @@ public sealed partial class MainWindow : Window
         {
             Content = label,
             Tag = tag,
-            Icon = new FontIcon { Glyph = glyph },
+            Icon = SemanticIconHelper.CreateIcon(glyph, SemanticIconHelper.GetNavTone(tag), 15),
         };
 
         if (!string.IsNullOrWhiteSpace(tooltip))
@@ -1364,7 +1373,7 @@ public sealed partial class MainWindow : Window
         var tabItem = new TabViewItem
         {
             Header = title,
-            IconSource = new FontIconSource { Glyph = glyph },
+            IconSource = SemanticIconHelper.CreateIconSource(glyph, SemanticIconHelper.GetNavTone(tag), RootLayout, 14),
             Content = frame,
             IsClosable = true,
         };
@@ -1406,11 +1415,10 @@ public sealed partial class MainWindow : Window
     {
         var flyout = new MenuFlyout();
 
-        var pinItem = new MenuFlyoutItem
-        {
-            Text = state.IsPinned ? "Unpin Tab" : "Pin Tab",
-            Icon = new FontIcon { Glyph = "\uE718" },
-        };
+        var pinItem = SemanticIconHelper.CreateMenuItem(
+            state.IsPinned ? "Unpin Tab" : "Pin Tab",
+            "\uE718",
+            SemanticIconTone.Amber);
         pinItem.Click += (_, _) =>
         {
             state.IsPinned = !state.IsPinned;
@@ -1419,11 +1427,10 @@ public sealed partial class MainWindow : Window
             state.TabItem.ContextFlyout = BuildTabContextFlyout(state);
         };
 
-        var duplicateItem = new MenuFlyoutItem
-        {
-            Text = "Duplicate Tab",
-            Icon = new FontIcon { Glyph = "\uE8C8" },
-        };
+        var duplicateItem = SemanticIconHelper.CreateMenuItem(
+            "Duplicate Tab",
+            "\uE8C8",
+            SemanticIconTone.Orange);
         duplicateItem.Click += (_, _) =>
         {
             CreateWorkspaceTab(
@@ -1435,26 +1442,23 @@ public sealed partial class MainWindow : Window
                 select: true);
         };
 
-        var tearOutItem = new MenuFlyoutItem
-        {
-            Text = "Open in New Window (Second Monitor)",
-            Icon = new FontIcon { Glyph = "\uE8A7" },
-        };
+        var tearOutItem = SemanticIconHelper.CreateMenuItem(
+            "Open in New Window (Second Monitor)",
+            "\uE8A7",
+            SemanticIconTone.Blue);
         tearOutItem.Click += (_, _) => TearOutTab(state);
 
-        var closeItem = new MenuFlyoutItem
-        {
-            Text = "Close Tab",
-            Icon = new FontIcon { Glyph = "\uE711" },
-            IsEnabled = !state.IsPinned && _tabs.Count > 1,
-        };
+        var closeItem = SemanticIconHelper.CreateMenuItem(
+            "Close Tab",
+            "\uE711",
+            SemanticIconTone.Rose);
+        closeItem.IsEnabled = !state.IsPinned && _tabs.Count > 1;
         closeItem.Click += (_, _) => CloseTab(state);
 
-        var closeOthersItem = new MenuFlyoutItem
-        {
-            Text = "Close Other Tabs",
-            Icon = new FontIcon { Glyph = "\uE8BB" },
-        };
+        var closeOthersItem = SemanticIconHelper.CreateMenuItem(
+            "Close Other Tabs",
+            "\uE8BB",
+            SemanticIconTone.Rose);
         closeOthersItem.Click += (_, _) =>
         {
             var others = _tabs.Where(t => t != state && !t.IsPinned).ToList();
@@ -1476,7 +1480,23 @@ public sealed partial class MainWindow : Window
     private void UpdateTabVisuals(WorkspaceTabState state)
     {
         state.TabItem.Header = state.IsPinned ? $"\uD83D\uDCCC {state.Title}" : state.Title;
-        state.TabItem.IconSource = new FontIconSource { Glyph = state.Glyph };
+        state.TabItem.IconSource = SemanticIconHelper.CreateIconSource(
+            state.Glyph,
+            SemanticIconHelper.GetNavTone(state.RouteTag),
+            RootLayout,
+            14);
+    }
+
+    private void RefreshTabIconColors()
+    {
+        foreach (var tab in _tabs)
+        {
+            tab.TabItem.IconSource = SemanticIconHelper.CreateIconSource(
+                tab.Glyph,
+                SemanticIconHelper.GetNavTone(tab.RouteTag),
+                RootLayout,
+                14);
+        }
     }
 
     private void UpdateTabClosableStates()
@@ -1562,7 +1582,7 @@ public sealed partial class MainWindow : Window
         if (string.Equals(active.RouteTag, "settings", StringComparison.OrdinalIgnoreCase))
         {
             _suppressNavSelection = true;
-            NavView.SelectedItem = NavView.SettingsItem;
+            NavView.SelectedItem = SettingsNavItem;
             _suppressNavSelection = false;
         }
         else
@@ -1965,7 +1985,7 @@ public sealed partial class MainWindow : Window
                 {
                     Height = 26,
                     Padding = new Thickness(8, 0, 8, 0),
-                    Content = "Reprint",
+                    Content = SemanticIconHelper.CreateActionContent("Reprint", "\uE749", SemanticIconTone.Amber, 11, 11, spacing: 5),
                     FontSize = 11,
                     VerticalAlignment = VerticalAlignment.Center,
                 };
@@ -2011,7 +2031,7 @@ public sealed partial class MainWindow : Window
                 {
                     Height = 26,
                     Padding = new Thickness(8, 0, 8, 0),
-                    Content = "Open",
+                    Content = SemanticIconHelper.CreateActionContent("Open", "\uE8E5", SemanticIconTone.Blue, 11, 11, spacing: 5),
                     FontSize = 11,
                     VerticalAlignment = VerticalAlignment.Center,
                 };
@@ -2033,7 +2053,7 @@ public sealed partial class MainWindow : Window
                 {
                     Height = 26,
                     Padding = new Thickness(8, 0, 8, 0),
-                    Content = "Open",
+                    Content = SemanticIconHelper.CreateActionContent("Open", "\uE8A7", SemanticIconTone.Blue, 11, 11, spacing: 5),
                     FontSize = 11,
                     VerticalAlignment = VerticalAlignment.Center,
                 };
@@ -2556,16 +2576,21 @@ public sealed partial class MainWindow : Window
                 SyncChromeForActiveTab();
             }
 
+            if (e.Content is FrameworkElement navigatedPage)
+            {
+                DispatcherQueue.TryEnqueue(() => SemanticIconHelper.EnhanceVisualTree(navigatedPage));
+            }
+
             PersistOpenTabRoutes();
         }
     }
 
     private void SelectNavItemByTag(string tag)
     {
-        if (string.Equals(tag, "settings", StringComparison.OrdinalIgnoreCase) && NavView.SettingsItem is NavigationViewItem settingsNav)
+        if (string.Equals(tag, "settings", StringComparison.OrdinalIgnoreCase))
         {
             _suppressNavSelection = true;
-            NavView.SelectedItem = settingsNav;
+            NavView.SelectedItem = SettingsNavItem;
             _suppressNavSelection = false;
             return;
         }
@@ -2640,6 +2665,7 @@ public sealed partial class MainWindow : Window
     {
         var isDark = RootLayout.ActualTheme == ElementTheme.Dark;
         ThemeToggleGlyph.Glyph = isDark ? "\uE706" : "\uE708";
+        SemanticIconHelper.ApplyTone(ThemeToggleGlyph, isDark ? SemanticIconTone.Amber : SemanticIconTone.Indigo);
     }
 
     private void TitleBar_PaneToggleRequested(TitleBar sender, object args)

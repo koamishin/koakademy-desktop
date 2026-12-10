@@ -169,6 +169,10 @@ public sealed partial class SecondaryWorkspaceWindow : Window
         _currentPageType = e.SourcePageType;
         _currentParameter = e.Parameter;
         SecondaryTitleBar.IsBackButtonVisible = SecondaryFrame.CanGoBack;
+        if (e.Content is FrameworkElement navigatedPage)
+        {
+            DispatcherQueue.TryEnqueue(() => SemanticIconHelper.EnhanceVisualTree(navigatedPage));
+        }
     }
 
     private void SecondaryTitleBar_BackRequested(TitleBar sender, object args)

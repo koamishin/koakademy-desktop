@@ -423,7 +423,7 @@ public sealed partial class AcademicsPage
             var capturedSlot = slot;
             if (int.TryParse(slot.Id, out var slotId) && slotId > 0)
             {
-                var editBtn = new Button { Width = 26, Height = 26, Padding = new Thickness(0), Content = new FontIcon { FontSize = 11, Glyph = "\uE70F" } };
+                var editBtn = new Button { Width = 26, Height = 26, Padding = new Thickness(0), Content = SemanticIconHelper.CreateIcon("\uE70F", SemanticIconTone.Amber, 11) };
                 ToolTipService.SetToolTip(editBtn, "Edit slot");
                 editBtn.Click += (_, _) => BeginEditScheduleSlot(capturedSlot, slotId);
                 btns.Children.Add(editBtn);
@@ -806,7 +806,7 @@ public sealed partial class AcademicsPage
                         new TextBlock { Text = $"Moving from Sec {inc.FromSection}", FontSize = 10.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
                     },
                 });
-                var undoBtn = new Button { Height = 24, Padding = new Thickness(6, 0, 6, 0), FontSize = 10.5, Content = "Undo", HorizontalAlignment = HorizontalAlignment.Right };
+                var undoBtn = new Button { Height = 24, Padding = new Thickness(6, 0, 6, 0), FontSize = 10.5, Content = SemanticIconHelper.CreateActionContent("Undo", "\uE7A7", SemanticIconTone.Orange, 10, 10.5, spacing: 4), HorizontalAlignment = HorizontalAlignment.Right };
                 var capturedInc = inc;
                 undoBtn.Click += (_, _) =>
                 {
@@ -858,7 +858,7 @@ public sealed partial class AcademicsPage
 
                     if (otherSections.Count > 0 && enr.Id > 0)
                     {
-                        var moveBtn = new Button { Height = 25, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = "Move →", VerticalAlignment = VerticalAlignment.Center };
+                        var moveBtn = new Button { Height = 25, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = SemanticIconHelper.CreateActionContent("Move", "\uE8AB", SemanticIconTone.Orange, 10.5, 11, spacing: 4), VerticalAlignment = VerticalAlignment.Center };
                         var mf = new MenuFlyout();
                         foreach (var target in otherSections)
                         {
@@ -1617,7 +1617,7 @@ public sealed partial class AcademicsPage
 
             var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
             var capturedRoom = room;
-            var filterBtn = new Button { Height = 26, Padding = new Thickness(7, 0, 7, 0), FontSize = 10.5, Content = "View" };
+            var filterBtn = new Button { Height = 26, Padding = new Thickness(7, 0, 7, 0), FontSize = 10.5, Content = SemanticIconHelper.CreateActionContent("View", "\uE7B3", SemanticIconTone.Blue, 10, 10.5, spacing: 4) };
             filterBtn.Click += (_, _) =>
             {
                 SelectComboByTag(PlannerRoomFilterCombo, capturedRoom.Id);
@@ -1625,7 +1625,7 @@ public sealed partial class AcademicsPage
             };
             btns.Children.Add(filterBtn);
 
-            var toggleBtn = new Button { Height = 26, Padding = new Thickness(7, 0, 7, 0), FontSize = 10.5, Content = room.IsActive ? "Pause" : "Enable" };
+            var toggleBtn = new Button { Height = 26, Padding = new Thickness(7, 0, 7, 0), FontSize = 10.5, Content = SemanticIconHelper.CreateActionContent(room.IsActive ? "Pause" : "Enable", room.IsActive ? "\uE769" : "\uE73E", room.IsActive ? SemanticIconTone.Amber : SemanticIconTone.Emerald, 10, 10.5, spacing: 4) };
             toggleBtn.Click += async (_, _) =>
             {
                 if (capturedRoom.IsActive && !await ActionModalHelper.ConfirmAsync(

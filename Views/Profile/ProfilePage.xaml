@@ -268,9 +268,21 @@
 
             <!-- Section Selector -->
             <SelectorBar x:Name="ProfileSectionBar" SelectionChanged="ProfileSectionBar_SelectionChanged">
-                <SelectorBarItem x:Name="TabProfileIdentity" IsSelected="True" Tag="identity" Text="Profile &amp; Counter Identity" />
-                <SelectorBarItem x:Name="TabPasswordMfa" Tag="security" Text="Password &amp; 2FA" />
-                <SelectorBarItem x:Name="TabActiveDevices" Tag="devices" Text="Active Devices" />
+                <SelectorBarItem x:Name="TabProfileIdentity" IsSelected="True" Tag="identity" Text="Profile &amp; Counter Identity">
+                    <SelectorBarItem.Icon>
+                        <FontIcon Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE77B;" />
+                    </SelectorBarItem.Icon>
+                </SelectorBarItem>
+                <SelectorBarItem x:Name="TabPasswordMfa" Tag="security" Text="Password &amp; 2FA">
+                    <SelectorBarItem.Icon>
+                        <FontIcon Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xEA18;" />
+                    </SelectorBarItem.Icon>
+                </SelectorBarItem>
+                <SelectorBarItem x:Name="TabActiveDevices" Tag="devices" Text="Active Devices">
+                    <SelectorBarItem.Icon>
+                        <FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE8EA;" />
+                    </SelectorBarItem.Icon>
+                </SelectorBarItem>
             </SelectorBar>
 
             <!-- ═══════════════════════════════════════════════════════ -->

@@ -42,15 +42,29 @@
                     </Grid.ColumnDefinitions>
                     <CommandBar DefaultLabelPosition="Right" IsOpen="False" Background="Transparent"
                                 HorizontalContentAlignment="Stretch">
-                        <AppBarButton Label="Templates" Icon="Library" Click="TemplateLibrary_Click" />
-                        <AppBarButton Label="Import" Icon="OpenFile" Click="ImportTemplate_Click" />
-                        <AppBarButton Label="Save template" Icon="Save" Click="SaveTemplate_Click" />
+                        <AppBarButton Label="Templates" Click="TemplateLibrary_Click">
+                            <AppBarButton.Icon><FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8F1;" /></AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton Label="Import" Click="ImportTemplate_Click">
+                            <AppBarButton.Icon><FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE8E5;" /></AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton Label="Save template" Click="SaveTemplate_Click">
+                            <AppBarButton.Icon><FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE74E;" /></AppBarButton.Icon>
+                        </AppBarButton>
                         <AppBarSeparator />
-                        <AppBarButton Label="Student media" Icon="Contact" Click="ShowStudentMedia_Click" />
+                        <AppBarButton Label="Student media" Click="ShowStudentMedia_Click">
+                            <AppBarButton.Icon><FontIcon Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE77B;" /></AppBarButton.Icon>
+                        </AppBarButton>
                         <CommandBar.SecondaryCommands>
-                            <AppBarButton Label="Export template file" Icon="SaveLocal" Click="ExportTemplate_Click" />
-                            <AppBarButton Label="Create desktop shortcut" Icon="Link" Click="Shortcut_Click" />
-                            <AppBarButton Label="Clear student data" Icon="Clear" Click="Clear_Click" />
+                            <AppBarButton Label="Export template file" Click="ExportTemplate_Click">
+                                <AppBarButton.Icon><FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xEDE1;" /></AppBarButton.Icon>
+                            </AppBarButton>
+                            <AppBarButton Label="Create desktop shortcut" Click="Shortcut_Click">
+                                <AppBarButton.Icon><FontIcon Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE71B;" /></AppBarButton.Icon>
+                            </AppBarButton>
+                            <AppBarButton Label="Clear student data" Click="Clear_Click">
+                                <AppBarButton.Icon><FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE74D;" /></AppBarButton.Icon>
+                            </AppBarButton>
                         </CommandBar.SecondaryCommands>
                     </CommandBar>
                     <SplitButton x:Name="PrintCardButton" Grid.Column="1" VerticalAlignment="Center" Click="PrintPrimary_Click"
@@ -61,15 +75,15 @@
                         <SplitButton.Flyout>
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="Print card" Click="PrintCard_Click">
-                                    <MenuFlyoutItem.Icon><SymbolIcon Symbol="Print" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE749;" /></MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                                 <MenuFlyoutItem Text="Export PDF" Click="Export_Click">
-                                    <MenuFlyoutItem.Icon><SymbolIcon Symbol="SaveLocal" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" /></MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                             </MenuFlyout>
                         </SplitButton.Flyout>
                         <StackPanel Orientation="Horizontal" Spacing="7">
-                            <SymbolIcon Symbol="Print" />
+                            <FontIcon FontSize="13" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE749;" />
                             <TextBlock Text="Print card" />
                         </StackPanel>
                     </SplitButton>
@@ -105,7 +119,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" Spacing="6" Grid.ColumnSpan="2">
-                                <FontIcon Glyph="&#xE77B;" FontSize="13" />
+                                <FontIcon Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE77B;" FontSize="13" />
                                 <TextBlock Text="STUDENT RECORD" Style="{StaticResource KoEyebrowStyle}" />
                             </StackPanel>
                             <AutoSuggestBox x:Name="QueryBox" Grid.Row="1"
@@ -166,9 +180,21 @@
                                 <SelectorBar x:Name="RailSelector" Margin="8,3,8,0"
                                              SelectionChanged="RailSelector_SelectionChanged"
                                              AutomationProperties.Name="Card editing panel">
-                                    <SelectorBarItem x:Name="LayerRailItem" Text="Layers" IsSelected="True" />
-                                    <SelectorBarItem x:Name="CardDataRailItem" Text="Data" />
-                                    <SelectorBarItem x:Name="MediaRailItem" Text="Media" />
+                                    <SelectorBarItem x:Name="LayerRailItem" Text="Layers" IsSelected="True">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE81E;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
+                                    <SelectorBarItem x:Name="CardDataRailItem" Text="Data">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE779;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
+                                    <SelectorBarItem x:Name="MediaRailItem" Text="Media">
+                                        <SelectorBarItem.Icon>
+                                            <FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE8B9;" />
+                                        </SelectorBarItem.Icon>
+                                    </SelectorBarItem>
                                 </SelectorBar>
                                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                                     <Grid Padding="12,9,12,12">

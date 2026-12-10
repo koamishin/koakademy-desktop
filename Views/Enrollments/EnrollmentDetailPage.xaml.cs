@@ -469,7 +469,7 @@ public sealed partial class EnrollmentDetailPage : Page
                     Padding = new Thickness(0),
                     Background = transparentBrush,
                     BorderThickness = new Thickness(0),
-                    Content = new FontIcon { Glyph = "\uE70F", FontSize = 10.5, Foreground = BrushOf("TextFillColorSecondaryBrush") },
+                    Content = SemanticIconHelper.CreateIcon("\uE70F", SemanticIconTone.Amber, 10.5),
                 };
                 ToolTipService.SetToolTip(editUnitsBtn, "Edit Units (Lab-Only / Lec-Only / Custom), Modular & Exclusion");
                 AutomationProperties.SetName(editUnitsBtn, $"Edit units for {sub.SubjectCode}");
@@ -750,7 +750,7 @@ public sealed partial class EnrollmentDetailPage : Page
         if (subject.HasClassSeat)
         {
             flyout.Items.Add(new MenuFlyoutSeparator());
-            var unassign = new MenuFlyoutItem { Text = "Unassign Section (Leave Open)" };
+            var unassign = SemanticIconHelper.CreateMenuItem("Unassign Section (Leave Open)", "\uE711", SemanticIconTone.Rose);
             unassign.Click += async (_, _) =>
             {
                 await ActionModalHelper.RunButtonBusyAsync(anchor, "Updating...", async () =>
@@ -1108,21 +1108,21 @@ public sealed partial class EnrollmentDetailPage : Page
                 var capturedTx = tx;
                 if (canOperate && tx.CanEdit)
                 {
-                    var editBtn = new Button { Content = "Edit", FontSize = 11.5, Padding = new Thickness(8, 3, 8, 3) };
+                    var editBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Edit", "\uE70F", SemanticIconTone.Amber, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(8, 3, 8, 3) };
                     AutomationProperties.SetName(editBtn, $"Edit Transaction {tx.InvoiceNumber}");
                     editBtn.Click += async (_, _) => await OpenTransactionEditorAsync(d, capturedTx);
                     actions.Children.Add(editBtn);
                 }
                 if (tx.HasReceipt)
                 {
-                    var previewBtn = new Button { Content = "Receipt", FontSize = 11.5, Padding = new Thickness(8, 3, 8, 3) };
+                    var previewBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Receipt", "\uE8A5", SemanticIconTone.Purple, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(8, 3, 8, 3) };
                     AutomationProperties.SetName(previewBtn, $"Preview Receipt {tx.InvoiceNumber}");
                     previewBtn.Click += async (_, _) => await PreviewDocumentAsync(
                         $"api/v1/admin/enrollments/{Uri.EscapeDataString(d.Id)}/documents/receipt/{Uri.EscapeDataString(capturedTx.Id)}?disposition=inline",
                         $"receipt-{capturedTx.InvoiceNumber}.pdf",
                         $"Official eReceipt · {capturedTx.InvoiceNumber}",
                         BuildReceiptPreviewLines(d, capturedTx));
-                    var dlBtn = new Button { Padding = new Thickness(7, 3, 7, 3), Content = new FontIcon { Glyph = "\uE896", FontSize = 11 } };
+                    var dlBtn = new Button { Padding = new Thickness(7, 3, 7, 3), Content = SemanticIconHelper.CreateIcon("\uE896", SemanticIconTone.Cyan, 11) };
                     ToolTipService.SetToolTip(dlBtn, "Save Official eReceipt to Downloads");
                     dlBtn.Click += async (_, _) => await DirectDownloadDocumentAsync(
                         $"api/v1/admin/enrollments/{Uri.EscapeDataString(d.Id)}/documents/receipt/{Uri.EscapeDataString(capturedTx.Id)}",
@@ -1238,7 +1238,7 @@ public sealed partial class EnrollmentDetailPage : Page
                 {
                     var capturedDocReq = req;
                     var fileName = string.IsNullOrWhiteSpace(capturedDocReq.FileName) ? $"{capturedDocReq.Key}.pdf" : capturedDocReq.FileName;
-                    var pBtn = new Button { Content = "Preview", FontSize = 11.5, Padding = new Thickness(8, 3, 8, 3) };
+                    var pBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Preview", "\uE7B3", SemanticIconTone.Purple, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(8, 3, 8, 3) };
                     AutomationProperties.SetName(pBtn, $"Preview {capturedDocReq.Label}");
                     pBtn.Click += async (_, _) => await PreviewDocumentAsync(
                         $"api/v1/admin/enrollments/{Uri.EscapeDataString(d.Id)}/requirements/{Uri.EscapeDataString(capturedDocReq.Id)}/document?preview=1",
@@ -1251,7 +1251,7 @@ public sealed partial class EnrollmentDetailPage : Page
                             $"Status: {label}",
                             $"Uploaded File: {fileName}",
                         ]);
-                    var dBtn = new Button { Padding = new Thickness(7, 3, 7, 3), Content = new FontIcon { Glyph = "\uE896", FontSize = 11 } };
+                    var dBtn = new Button { Padding = new Thickness(7, 3, 7, 3), Content = SemanticIconHelper.CreateIcon("\uE896", SemanticIconTone.Cyan, 11) };
                     ToolTipService.SetToolTip(dBtn, $"Save {fileName} to Downloads");
                     dBtn.Click += async (_, _) => await DirectDownloadDocumentAsync(
                         $"api/v1/admin/enrollments/{Uri.EscapeDataString(d.Id)}/requirements/{Uri.EscapeDataString(capturedDocReq.Id)}/document",
@@ -1267,19 +1267,19 @@ public sealed partial class EnrollmentDetailPage : Page
                     var capturedReq = req;
                     if (status != "verified")
                     {
-                        var vBtn = new Button { Content = "Verify", FontSize = 11.5, Padding = new Thickness(9, 3, 9, 3) };
+                        var vBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Verify", "\uE73E", SemanticIconTone.Emerald, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(9, 3, 9, 3) };
                         vBtn.Click += async (_, _) => await ReviewRequirementAsync(d.Id, capturedReq, "verify");
                         right.Children.Add(vBtn);
                     }
                     if (status != "waived")
                     {
-                        var wBtn = new Button { Content = "Waive...", FontSize = 11.5, Padding = new Thickness(9, 3, 9, 3) };
+                        var wBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Waive...", "\uE730", SemanticIconTone.Amber, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(9, 3, 9, 3) };
                         wBtn.Click += async (_, _) => await ReviewRequirementAsync(d.Id, capturedReq, "waive");
                         right.Children.Add(wBtn);
                     }
                     if (status != "pending")
                     {
-                        var rBtn = new Button { Content = "Reset", FontSize = 11.5, Padding = new Thickness(9, 3, 9, 3) };
+                        var rBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Reset", "\uE7A7", SemanticIconTone.Orange, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(9, 3, 9, 3) };
                         rBtn.Click += async (_, _) => await ReviewRequirementAsync(d.Id, capturedReq, "reset");
                         right.Children.Add(rBtn);
                     }
@@ -1738,8 +1738,8 @@ public sealed partial class EnrollmentDetailPage : Page
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
                 var lbl = new TextBlock { Text = $"{req.ReferenceNumber} · {req.ChangeType.ToUpperInvariant()} · {req.Reason}", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-                var appBtn = new Button { Content = "Approve", FontSize = 11.5, Padding = new Thickness(9, 3, 9, 3) };
-                var rejBtn = new Button { Content = "Reject", FontSize = 11.5, Padding = new Thickness(9, 3, 9, 3) };
+                var appBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Approve", "\uE73E", SemanticIconTone.Emerald, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(9, 3, 9, 3) };
+                var rejBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Reject", "\uE711", SemanticIconTone.Rose, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(9, 3, 9, 3) };
                 var reqId = req.Id;
                 appBtn.Click += async (_, _) =>
                 {
@@ -1955,7 +1955,7 @@ public sealed partial class EnrollmentDetailPage : Page
             var savedFile = System.IO.Path.GetFileName(savedPath);
             PageInfoBar.Severity = InfoBarSeverity.Success;
             PageInfoBar.Message = $"Saved to Downloads: {savedFile}";
-            var openBtn = new Button { Content = "Show in Folder", Padding = new Thickness(10, 4, 10, 4) };
+            var openBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Show in Folder", "\uE8B7", SemanticIconTone.Blue, 11.5, 12, spacing: 5), Padding = new Thickness(10, 4, 10, 4) };
             openBtn.Click += (_, _) => DesktopDocumentService.RevealInFolder(savedPath);
             PageInfoBar.ActionButton = openBtn;
             PageInfoBar.IsOpen = true;
