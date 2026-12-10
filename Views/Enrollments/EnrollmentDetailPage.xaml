@@ -85,8 +85,7 @@
                                 <MenuFlyoutItem x:Name="DocPreviewRegFormItem" Click="DocPreviewRegForm_Click" Text="Registration Form (Study Load)" />
                                 <MenuFlyoutItem x:Name="DocPreviewGradeReportItem" Click="DocPreviewGradeReport_Click" Text="Grade Report" />
                                 <MenuFlyoutSeparator />
-                                <MenuFlyoutItem x:Name="DocDirectDownloadAssessmentItem" Click="DocDirectDownloadAssessment_Click" Text="Download Assessment to Downloads" />
-                                <MenuFlyoutItem x:Name="DocRegenerateAssessmentItem" Click="DocRegenerateAssessment_Click" Text="Regenerate Assessment PDF" />
+                                <MenuFlyoutItem x:Name="DocDirectDownloadAssessmentItem" Click="DocDirectDownloadAssessment_Click" Text="Save Assessment to Downloads" />
                             </MenuFlyout>
                         </Button.Flyout>
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -101,6 +100,7 @@
                                 <MenuFlyoutItem x:Name="MenuReenrollNextTermItem" Click="MenuReenrollNextTerm_Click" Text="Re-enroll Next Term..." />
                                 <MenuFlyoutItem x:Name="MenuQuickEnrollItem" Click="MenuQuickEnroll_Click" Text="Quick Enroll (No Receipt)..." />
                                 <MenuFlyoutSeparator />
+                                <MenuFlyoutItem x:Name="DocRegenerateAssessmentItem" Click="DocRegenerateAssessment_Click" Text="Regenerate Server Copy of Assessment" />
                                 <MenuFlyoutItem x:Name="MenuResendAssessmentItem" Click="MenuResendAssessment_Click" Text="Resend Assessment Email" />
                                 <MenuFlyoutSeparator x:Name="MenuUndoSeparator" Visibility="Collapsed" />
                                 <MenuFlyoutItem x:Name="MenuUndoAcademicItem" Click="MenuUndoAcademic_Click" Text="Undo Academic Verification..." Visibility="Collapsed" />

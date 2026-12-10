@@ -1228,6 +1228,45 @@
                             Content="Refresh Printers" />
                     </Grid>
 
+                    <Border x:Name="AssessmentLayoutCard" Style="{StaticResource KoSettingsCardStyle}">
+                        <StackPanel Spacing="12">
+                            <StackPanel Orientation="Horizontal" Spacing="14">
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE8A5;" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Enrollment Assessment PDF" />
+                                    <TextBlock x:Name="AssessmentLayoutScopeText" Style="{StaticResource KoCaptionMutedStyle}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </StackPanel>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="AssessmentLayoutComboBox" Header="Layout" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="Standard" />
+                                    <ComboBoxItem Content="Institutional weekly timetable" />
+                                </ComboBox>
+                                <ComboBox x:Name="AssessmentPaperComboBox" Grid.Column="1" Header="Landscape paper" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="A4" />
+                                    <ComboBoxItem Content="Letter (8.5 × 11 in)" />
+                                    <ComboBoxItem Content="Long bond (8.5 × 13 in)" />
+                                </ComboBox>
+                            </Grid>
+                            <TextBox x:Name="AssessmentHeadingBox" Header="Institution heading" MaxLength="120" />
+                            <StackPanel Orientation="Horizontal" Spacing="20">
+                                <CheckBox x:Name="AssessmentShowLogoCheckBox" Content="Show institution logo" />
+                                <CheckBox x:Name="AssessmentShowSignaturesCheckBox" Content="Show signature lines" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="PreviewAssessmentLayoutButton" Click="PreviewAssessmentLayoutButton_Click" Content="Preview Sample" />
+                                <Button x:Name="SaveAssessmentLayoutButton" Click="SaveAssessmentLayoutButton_Click" Content="Save Layout" Style="{StaticResource KoPrimaryButtonStyle}" />
+                            </StackPanel>
+                            <InfoBar x:Name="AssessmentLayoutStatus" IsOpen="False" />
+                        </StackPanel>
+                    </Border>
+
                     <!-- Thermal Receipt Printer Card -->
                     <Border Style="{StaticResource KoSettingsCardStyle}">
                         <StackPanel Spacing="12">

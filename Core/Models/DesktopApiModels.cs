@@ -84,6 +84,7 @@ public sealed record AppPreferences
     public int ReceiptPaperWidthMm { get; init; } = 80;
     public bool OpenCashDrawerOnCashPayment { get; init; }
     public bool SilentPrintDocuments { get; init; } = true;
+    public Dictionary<string, AssessmentPdfSettings>? EnrollmentAssessmentSettings { get; init; }
     public bool AutoPrintReceiptOnPayment { get; init; } = true;
     public bool EnableGlobalBarcodeScanner { get; init; } = true;
     public bool EnableDesktopNotifications { get; init; } = true;

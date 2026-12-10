@@ -6,6 +6,7 @@ using System.Text;
 using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Auth;
 
 namespace KoAkademyDesktop.Services.Documents;
 
@@ -22,17 +23,19 @@ public sealed partial class DesktopDocumentService
 {
     private readonly HttpClient _http;
     private readonly AppSessionContext _session;
+    private readonly ServerProfileService _profiles;
 
     private static readonly Guid FolderIdDownloads = new("374DE290-123F-4565-9164-39C4925E467B");
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHGetKnownFolderPath(ref Guid rfid, uint dwFlags, IntPtr hToken, out IntPtr ppszPath);
 
-    public DesktopDocumentService(HttpClient http, AppSessionContext session)
+    public DesktopDocumentService(HttpClient http, AppSessionContext session, ServerProfileService profiles)
     {
         _http = http;
         _http.Timeout = TimeSpan.FromSeconds(45);
         _session = session;
+        _profiles = profiles;
     }
 
     private bool IsOfflinePreview =>
@@ -41,6 +44,40 @@ public sealed partial class DesktopDocumentService
         || string.IsNullOrWhiteSpace(_session.AccessToken);
 
     private string BaseUrl => _session.ActiveServer!.BaseUrl.TrimEnd('/');
+
+    internal bool CanRenderAssessment(EnrollmentDetailDto detail) =>
+        !detail.IsTrashed && (_session.CanAccessDomain("academics") || _session.CanAccessDomain("finance"));
+
+    internal string AssessmentSettingsScope =>
+        FormattableString.Invariant($"{_session.ActiveServer?.Id ?? _profiles.GetActiveProfile().Id}:{_session.Context?.CurrentSchoolId}");
+
+    internal string AssessmentInstitution =>
+        _session.Branding?.OrganizationName ?? _session.Context?.CurrentSchool?.Name ?? _profiles.GetActiveProfile().EffectiveAppName;
+
+    internal bool HasAssessmentLogo => File.Exists(AssessmentLogoPath);
+
+    private string? AssessmentLogoPath =>
+        _profiles.Profiles.FirstOrDefault(p => p.Id == _session.ActiveServer?.Id)?.CachedIconPngPath;
+
+    internal Task<FetchedDocumentResult> RenderAssessmentAsync(EnrollmentDetailDto detail)
+    {
+        if (!CanRenderAssessment(detail))
+        {
+            throw new InvalidOperationException("This enrollment is unavailable for assessment printing.");
+        }
+
+        return RenderAssessmentAsync(detail, _profiles.GetAssessmentSettings(AssessmentSettingsScope), _session.IsDemoPreview);
+    }
+
+    internal Task<FetchedDocumentResult> PreviewAssessmentLayoutAsync(AssessmentPdfSettings settings) =>
+        RenderAssessmentAsync(EnrollmentAssessmentPdf.CreateSample(), settings, demo: true);
+
+    private Task<FetchedDocumentResult> RenderAssessmentAsync(EnrollmentDetailDto detail, AssessmentPdfSettings settings, bool demo)
+    {
+        var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
+        var logoPath = settings.ShowLogo ? AssessmentLogoPath : null;
+        return Task.Run(() => EnrollmentAssessmentPdf.Render(detail, school, demo, settings, logoPath));
+    }
 
     public async Task<FetchedDocumentResult> FetchDocumentAsync(
         string relativeApiPath,

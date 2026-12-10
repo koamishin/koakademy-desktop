@@ -322,6 +322,7 @@ public sealed record EnrollmentDetailDto(
     [property: JsonPropertyName("edit_history")] List<EnrollmentEditHistoryItemDto>? EditHistory = null)
 {
     public string TermLabel => $"SY {SchoolYear} · Sem {Semester}";
+    [JsonIgnore] public bool IsSummaryOnly { get; init; }
     public double PaymentPercent => OverallTuition > 0 ? Math.Clamp(TotalPaid / OverallTuition * 100.0, 0, 100) : 100.0;
 }
 

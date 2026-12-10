@@ -395,26 +395,10 @@ public sealed partial class MainWindow : Window
             try
             {
                 var docSvc = App.Services.GetRequiredService<Services.Documents.DesktopDocumentService>();
-                var sampleDoc = await docSvc.FetchDocumentAsync(
-                    "api/v1/admin/enrollments/1/documents/assessment?disposition=inline",
-                    "Assessment_2024-0192.pdf",
-                    "Assessment Form · Alicia Mercado",
-                    "SY 2025 - 2026 · Sem 1",
-                    [
-                        "## OFFICIAL TUITION & STUDY LOAD ASSESSMENT",
-                        "Student: Alicia Mercado (2024-0192)",
-                        "Program: BS Computer Science (BSCS) - Year 3",
-                        "Term: SY 2025 - 2026 - Sem 1   |   Status: Pending",
-                        "## ENROLLED SUBJECTS & SCHEDULE",
-                        "CS 301 (3u) - Software Engineering [BSCS-3A] Mon/Wed 8:30 AM-10:00 AM",
-                        "CS 305 (3u) - Database Systems [BSCS-3A] Tue/Thu 10:00 AM-11:30 AM",
-                        "CS 308 (3u) - Web Systems & Technologies [BSCS-3A] Mon/Wed 1:00 PM-2:30 PM",
-                        "CS 312 (3u) - Information Assurance [BSCS-3A] Fri 9:00 AM-12:00 PM",
-                        "## TUITION SUMMARY",
-                        "Assessed Tuition: PHP 34,500.00   |   Paid: PHP 0.00   |   Balance: PHP 34,500.00",
-                    ]);
-                if (sampleDoc.IsSuccess)
+                var enrollment = await _enrollmentService.GetDetailAsync("1");
+                if (enrollment.Data is { } detail)
                 {
+                    var sampleDoc = await docSvc.RenderAssessmentAsync(detail);
                     var savedPath = await Services.Documents.DesktopDocumentService.SaveToDownloadsAsync(sampleDoc.Bytes, sampleDoc.FileName);
                     var fi = new FileInfo(savedPath);
                     await File.WriteAllTextAsync(Path.Combine(outputDir, "download_verify.txt"), $"VERIFIED_DOWNLOAD|{savedPath}|{fi.Length}");

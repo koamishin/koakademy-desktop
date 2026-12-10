@@ -302,6 +302,18 @@ public sealed class ServerProfileService
         SavePreferences();
     }
 
+    internal AssessmentPdfSettings GetAssessmentSettings(string scope) =>
+        _preferences.EnrollmentAssessmentSettings?.GetValueOrDefault(scope) ?? new AssessmentPdfSettings();
+
+    internal void SetAssessmentSettings(string scope, AssessmentPdfSettings settings)
+    {
+        var layouts = new Dictionary<string, AssessmentPdfSettings>(_preferences.EnrollmentAssessmentSettings ?? []);
+        layouts[scope] = settings;
+        var updated = _preferences with { EnrollmentAssessmentSettings = layouts };
+        WritePreferences(updated);
+        _preferences = updated;
+    }
+
     public string ExportPreferencesJson()
     {
         var portable = _preferences with
@@ -503,13 +515,18 @@ public sealed class ServerProfileService
     {
         try
         {
-            Directory.CreateDirectory(_storageDir);
-            var json = JsonSerializer.Serialize(_preferences, DesktopJsonContext.Default.AppPreferences);
-            File.WriteAllText(_preferencesPath, json);
+            WritePreferences(_preferences);
         }
         catch
         {
             // Non-fatal persistence error.
         }
+    }
+
+    private void WritePreferences(AppPreferences preferences)
+    {
+        Directory.CreateDirectory(_storageDir);
+        var json = JsonSerializer.Serialize(preferences, DesktopJsonContext.Default.AppPreferences);
+        File.WriteAllText(_preferencesPath, json);
     }
 }

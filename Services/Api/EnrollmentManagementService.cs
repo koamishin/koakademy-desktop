@@ -89,7 +89,7 @@ public sealed class EnrollmentManagementService
         || string.IsNullOrWhiteSpace(_session.AccessToken);
 
     private string BaseUrl => _session.ActiveServer!.BaseUrl.TrimEnd('/');
-    private string ScopeKey => $"{BaseUrl}|{SchoolScopeSuffix}";
+    private string ScopeKey => $"{BaseUrl}|{SchoolScopeSuffix}|{_session.User?.Id}";
 
     public void InvalidateCaches(bool includeOptions = false)
     {
@@ -466,9 +466,11 @@ public sealed class EnrollmentManagementService
     private async Task<EnrollmentDetailDto?> TryBuildLegacyEnrollmentDetailAsync(string enrollmentId, CancellationToken ct)
     {
         EnrollmentListItemDto? match = null;
-        foreach (var entry in WorkspaceCache.Values)
+        var prefix = ScopeKey + "|ws|";
+        foreach (var entry in WorkspaceCache)
         {
-            match = entry.Data.Data?.FirstOrDefault(e => string.Equals(e.Id, enrollmentId, StringComparison.OrdinalIgnoreCase));
+            if (!entry.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || entry.Value.ExpiresAt <= DateTimeOffset.UtcNow) continue;
+            match = entry.Value.Data.Data?.FirstOrDefault(e => string.Equals(e.Id, enrollmentId, StringComparison.OrdinalIgnoreCase));
             if (match is not null)
             {
                 break;
@@ -536,7 +538,7 @@ public sealed class EnrollmentManagementService
             Timeline:
             [
                 new("sync-1", "sync", "Enrollment Record Synced", $"{match.StudentName} ({match.StudentId}) · {match.Program} · {match.Status}", match.CreatedAt, "info"),
-            ]);
+            ]) { IsSummaryOnly = true };
     }
 
     // --- Authentic Intake Procedure ---

@@ -41,6 +41,7 @@ public sealed partial class SettingsPage : Page
         new("Export / Import Workstation Profile JSON", "workspace", "Workspace & Startup", "export import backup json portable settings"),
         new("Thermal Receipt Printer & Cash Drawer", "hardware", "Printers & Hardware", "printer thermal receipt escpos 80mm 58mm cash drawer kick"),
         new("Document Laser Printer & Silent PDF Print", "hardware", "Printers & Hardware", "laser pdf silent print cor soa grades"),
+        new("Enrollment Assessment PDF", "hardware", "Printers & Hardware", "assessment document layout timetable paper logo signature"),
         new("USB Barcode & QR Student ID Scanner", "hardware", "Printers & Hardware", "barcode qr scanner usb walkup"),
         new("TLS 1.2 / 1.3 & SPKI Certificate Pinning", "security", "Security & Connection", "tls https ssl certificate pin spki cipher security"),
         new("Encrypt Offline Cache (Windows DPAPI)", "security", "Security & Connection", "dpapi encrypt cache privacy"),
@@ -88,6 +89,7 @@ public sealed partial class SettingsPage : Page
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _authService = App.Services.GetRequiredService<AuthSessionService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
+        _assessmentDocuments = App.Services.GetRequiredService<DesktopDocumentService>();
 
         Loaded += SettingsPage_Loaded;
         Unloaded += SettingsPage_Unloaded;
@@ -174,6 +176,7 @@ public sealed partial class SettingsPage : Page
 
         RefreshServerBrandingCard();
         RefreshPrintersUi();
+        RefreshAssessmentLayoutSettings();
         RefreshCacheSummaryUi();
         _offlineSync.Changed -= OfflineSync_Changed;
         _offlineSync.Changed += OfflineSync_Changed;
@@ -1387,7 +1390,12 @@ public sealed partial class SettingsPage : Page
         DispatcherQueue.TryEnqueue(RefreshOfflineEdits);
 
     private void Session_OfflineContextChanged(object? sender, EventArgs e) =>
-        DispatcherQueue.TryEnqueue(RefreshOfflineEdits);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RefreshOfflineEdits();
+            if (_assessmentSettingsScope != _assessmentDocuments.AssessmentSettingsScope)
+                RefreshAssessmentLayoutSettings();
+        });
 
     private void RefreshOfflineEdits()
     {

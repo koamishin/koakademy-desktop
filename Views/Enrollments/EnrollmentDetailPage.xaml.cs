@@ -258,6 +258,7 @@ public sealed partial class EnrollmentDetailPage : Page
         MenuReenrollNextTermItem.Visibility = !d.IsTrashed ? Visibility.Visible : Visibility.Collapsed;
         MenuQuickEnrollItem.Visibility = canOperate && !d.IsCompleted ? Visibility.Visible : Visibility.Collapsed;
         MenuResendAssessmentItem.Visibility = canOperate ? Visibility.Visible : Visibility.Collapsed;
+        DocPreviewAssessmentItem.IsEnabled = DocDirectDownloadAssessmentItem.IsEnabled = _documents.CanRenderAssessment(d);
         DocPreviewCorItem.IsEnabled = d.Documents?.CanDownloadCor ?? (d.IsCompleted && canOperate);
         DocPreviewRegFormItem.IsEnabled = d.Documents?.CanDownloadRegistrationForm ?? !d.IsTrashed;
         DocPreviewGradeReportItem.IsEnabled = d.Documents?.CanDownloadGradeReport ?? !d.IsTrashed;
@@ -1698,14 +1699,35 @@ public sealed partial class EnrollmentDetailPage : Page
 
     // --- Direct Document Preview, Print & Save to Downloads ---
 
-    private async void DocPreviewAssessment_Click(object sender, RoutedEventArgs e)
+    private async void DocPreviewAssessment_Click(object sender, RoutedEventArgs e) =>
+        await OpenAssessmentAsync(saveToDownloads: false);
+
+    private async void DocDirectDownloadAssessment_Click(object sender, RoutedEventArgs e) =>
+        await OpenAssessmentAsync(saveToDownloads: true);
+
+    private async Task OpenAssessmentAsync(bool saveToDownloads)
     {
-        if (_detail is null) return;
-        await PreviewDocumentAsync(
-            $"api/v1/admin/enrollments/{Uri.EscapeDataString(_detail.Id)}/documents/assessment?disposition=inline",
-            $"Assessment_{_detail.StudentId}.pdf",
-            $"Assessment Form · {_detail.StudentName}",
-            BuildEnrollmentDocumentLines(_detail, "OFFICIAL TUITION & STUDY LOAD ASSESSMENT"));
+        var detail = _detail;
+        if (detail is null || detail.Id != _enrollmentId || !DocumentsMenuButton.IsEnabled) return;
+        DocumentsMenuButton.IsEnabled = false;
+        try
+        {
+            var document = await _documents.RenderAssessmentAsync(detail);
+            if (!IsLoaded || detail.Id != _enrollmentId || !ReferenceEquals(detail, _detail)
+                || !_documents.CanRenderAssessment(detail)) return;
+            if (saveToDownloads)
+                await SaveDocumentAsync(document);
+            else
+                await new DocumentPreviewDialog(document) { XamlRoot = XamlRoot }.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowFeedback(ApiResult<string>.Failure($"Could not open assessment. {ex.Message}"));
+        }
+        finally
+        {
+            DocumentsMenuButton.IsEnabled = true;
+        }
     }
 
     private async void DocPreviewCor_Click(object sender, RoutedEventArgs e)
@@ -1736,16 +1758,6 @@ public sealed partial class EnrollmentDetailPage : Page
             $"GradeReport_{_detail.StudentId}.pdf",
             $"Grade Report · {_detail.StudentName}",
             BuildEnrollmentDocumentLines(_detail, "TERM GRADE REPORT"));
-    }
-
-    private async void DocDirectDownloadAssessment_Click(object sender, RoutedEventArgs e)
-    {
-        if (_detail is null) return;
-        await DirectDownloadDocumentAsync(
-            $"api/v1/admin/enrollments/{Uri.EscapeDataString(_detail.Id)}/documents/assessment",
-            $"Assessment_{_detail.StudentId}.pdf",
-            $"Assessment Form · {_detail.StudentName}",
-            BuildEnrollmentDocumentLines(_detail, "OFFICIAL TUITION & STUDY LOAD ASSESSMENT"));
     }
 
     private async void DocRegenerateAssessment_Click(object sender, RoutedEventArgs e)
@@ -1787,11 +1799,17 @@ public sealed partial class EnrollmentDetailPage : Page
             return;
         }
 
+        await SaveDocumentAsync(fetched);
+    }
+
+    private async Task SaveDocumentAsync(FetchedDocumentResult document)
+    {
         try
         {
-            var savedPath = await DesktopDocumentService.SaveToDownloadsAsync(fetched.Bytes, fetched.FileName);
+            var savedPath = await DesktopDocumentService.SaveToDownloadsAsync(document.Bytes, document.FileName);
+            var savedFile = System.IO.Path.GetFileName(savedPath);
             PageInfoBar.Severity = InfoBarSeverity.Success;
-            PageInfoBar.Message = $"Saved to Downloads: {System.IO.Path.GetFileName(savedPath)}";
+            PageInfoBar.Message = $"Saved to Downloads: {savedFile}";
             var openBtn = new Button { Content = "Show in Folder", Padding = new Thickness(10, 4, 10, 4) };
             openBtn.Click += (_, _) => DesktopDocumentService.RevealInFolder(savedPath);
             PageInfoBar.ActionButton = openBtn;
