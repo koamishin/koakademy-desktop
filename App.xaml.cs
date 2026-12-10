@@ -89,7 +89,9 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        var mainWindow = new MainWindow();
+        var idMakerStandalone = Environment.GetCommandLineArgs().Skip(1)
+            .Any(arg => string.Equals(arg, IdMakerShortcutService.LaunchArgument, StringComparison.OrdinalIgnoreCase));
+        var mainWindow = new MainWindow(idMakerStandalone);
         MainWindowInstance = mainWindow;
         _window = mainWindow;
 

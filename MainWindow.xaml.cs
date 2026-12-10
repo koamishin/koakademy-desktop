@@ -88,6 +88,13 @@ public sealed partial class MainWindow : Window
     private bool _isWorkstationLocked;
     private bool _suppressNavSelection;
     private bool _isQuickSearchOpen;
+    private readonly bool _idMakerStandalone;
+    private Grid? _idMakerHost;
+    private const string IdMakerAction = "administration.id-maker";
+    private Window? _idMakerWindow;
+    private Frame? _idMakerFrame;
+    private TextBlock? _idMakerContext;
+    private InfoBar? _idMakerAccess;
     private List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> _quickSearchItems = [];
     private CancellationTokenSource? _quickSearchCts;
 
@@ -96,8 +103,9 @@ public sealed partial class MainWindow : Window
 
     private Frame? ActiveFrame => ActiveTab?.Frame;
 
-    public MainWindow()
+    public MainWindow(bool idMakerStandalone = false)
     {
+        _idMakerStandalone = idMakerStandalone;
         InitializeComponent();
 
         _session = App.Services.GetRequiredService<AppSessionContext>();
@@ -128,6 +136,7 @@ public sealed partial class MainWindow : Window
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(QuickSearchListView, 150);
 
         RootLayout.Loaded += RootLayout_Loaded;
+        NavView.ItemInvoked += NavView_ItemInvoked;
         RootLayout.ActualThemeChanged += RootLayout_ActualThemeChanged;
         RootLayout.PreviewKeyDown += RootLayout_PreviewKeyDown;
         AppWindow.Closing += AppWindow_Closing;
@@ -139,16 +148,23 @@ public sealed partial class MainWindow : Window
         _brandingService.BrandingChanged += BrandingService_BrandingChanged;
         _profileService.ProfilesChanged += ProfileService_ProfilesChanged;
         _updateService.UpdateStateChanged += UpdateService_UpdateStateChanged;
-        _scannerService.AttachToRoot(RootLayout);
-        _scannerService.ScanDetected += ScannerService_ScanDetected;
+        if (_idMakerStandalone)
+        {
+            SetupIdMakerStandalone();
+        }
+        else
+        {
+            _scannerService.AttachToRoot(RootLayout);
+            _scannerService.ScanDetected += ScannerService_ScanDetected;
 
-        _trayService.RestoreRequested += TrayService_RestoreRequested;
-        _trayService.ActionRequested += TrayService_ActionRequested;
-        _trayService.Initialize(_brandingService.CurrentAppName, _brandingService.CurrentIconIcoPath);
+            _trayService.RestoreRequested += TrayService_RestoreRequested;
+            _trayService.ActionRequested += TrayService_ActionRequested;
+            _trayService.Initialize(_brandingService.CurrentAppName, _brandingService.CurrentIconIcoPath);
 
-        _notificationService.Initialize();
-        _notificationService.NotificationsChanged += NotificationService_NotificationsChanged;
-        _notificationService.NavigationRequested += NotificationService_NavigationRequested;
+            _notificationService.Initialize();
+            _notificationService.NotificationsChanged += NotificationService_NotificationsChanged;
+            _notificationService.NavigationRequested += NotificationService_NavigationRequested;
+        }
 
         _idleLockService.IdleLockTriggered += IdleLockService_IdleLockTriggered;
         _securityService.UnauthorizedSessionDetected += SecurityService_UnauthorizedSessionDetected;
@@ -189,7 +205,7 @@ public sealed partial class MainWindow : Window
             SignInControl.Visibility = Visibility.Visible;
         }
 
-        if (_profileService.Preferences.AutoCheckUpdates)
+        if (!_idMakerStandalone && _profileService.Preferences.AutoCheckUpdates)
         {
             _ = CheckForUpdatesSilentlyAsync();
         }
@@ -250,6 +266,71 @@ public sealed partial class MainWindow : Window
         try
         {
             Directory.CreateDirectory(outputDir);
+
+            if (string.Equals(Environment.GetEnvironmentVariable("KOAKADEMY_CAPTURE_TARGET"), "id-maker", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_idMakerStandalone)
+                {
+                    if (_session.IsAuthenticated || SignInControl.Visibility != Visibility.Visible ||
+                        _idMakerHost?.Visibility != Visibility.Collapsed || _idMakerFrame?.Content is not null ||
+                        NavView.Visibility != Visibility.Collapsed)
+                        throw new InvalidOperationException("The standalone entry must show sign-in without exposing the editor.");
+                    await Task.Delay(150);
+                    // Keep remembered staff identifiers out of automated screenshots.
+                    var emailBox = SignInControl.FindName("EmailTextBox") as TextBox;
+                    var email = emailBox?.Text;
+                    if (emailBox is not null) emailBox.Text = "";
+                    try { await SaveVisualSnapshotAsync(Path.Combine(outputDir, "id-maker-sign-in.png")); }
+                    finally { if (emailBox is not null) emailBox.Text = email ?? ""; }
+                }
+                // Same module route and card renderer as the real workspace; fixture data only.
+                _authService.EnterOfflinePreview();
+                await Task.Delay(500);
+                var priorTab = ActiveTab;
+                if (!_idMakerStandalone)
+                {
+                    if (!NavView.MenuItems.OfType<NavigationViewItem>().Any(item => Equals(item.Tag, IdMakerAction) && !item.SelectsOnInvoked))
+                        throw new InvalidOperationException("ID Maker is missing as an Administration window action.");
+                    NavigateToTag(IdMakerAction);
+                }
+                await Task.Delay(500);
+                if ((_idMakerStandalone ? _idMakerFrame?.Content : _idMakerWindow?.Content) is not IdMakerPage maker)
+                    throw new InvalidOperationException("The ID Maker did not open from the workspace.");
+                if (_idMakerStandalone && (TitleBarSearchBox.Visibility != Visibility.Collapsed ||
+                    TitleBarRightControls.Visibility != Visibility.Collapsed || AppTitleBar.IsPaneToggleButtonVisible ||
+                    NavView.Visibility != Visibility.Collapsed))
+                    throw new InvalidOperationException("Standalone must keep general workspace actions hidden after authentication.");
+                await File.WriteAllBytesAsync(Path.Combine(outputDir, "student-id-sample.pdf"), await maker.ExportSampleForPreviewAsync());
+                await maker.VerifyPrintRasterForPreviewAsync();
+                await maker.VerifyTemplateLibraryForPreviewAsync(outputDir);
+                if (_idMakerStandalone)
+                    await SaveVisualSnapshotAsync(Path.Combine(outputDir, "id-maker.png"));
+                else
+                {
+                    if (!ReferenceEquals(priorTab, ActiveTab))
+                        throw new InvalidOperationException("Opening ID Maker changed the main workspace tab.");
+                    var opened = _idMakerWindow;
+                    NavigateToTag(IdMakerAction);
+                    if (!ReferenceEquals(opened, _idMakerWindow))
+                        throw new InvalidOperationException("Opening ID Maker twice created a duplicate window.");
+                    await SaveElementSnapshotAsync(maker, Path.Combine(outputDir, "id-maker.png"));
+                }
+                foreach (var kind in new[] { "photo", "signature" })
+                {
+                    var restore = maker.SelectLayerForSnapshot(kind);
+                    try
+                    {
+                        await Task.Delay(120);
+                        var inspectorShot = Path.Combine(outputDir, $"id-maker-{kind}.png");
+                        if (_idMakerStandalone) await SaveVisualSnapshotAsync(inspectorShot);
+                        else await SaveElementSnapshotAsync(maker, inspectorShot);
+                    }
+                    finally { restore(); }
+                }
+                await File.WriteAllBytesAsync(Path.Combine(outputDir, "student-id-landscape.pdf"), await maker.ExportSampleForPreviewAsync(portrait: false));
+                await maker.VerifyPrintRasterForPreviewAsync();
+                return;
+            }
 
             // 1. Capture Sign-In (Dark & Light)
             _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
@@ -531,6 +612,11 @@ public sealed partial class MainWindow : Window
             await Task.Delay(500);
             await SaveVisualSnapshotAsync(Path.Combine(outputDir, "11_profile_dark.png"));
         }
+        catch (Exception ex)
+        {
+            File.WriteAllText(Path.Combine(outputDir, "capture-error.txt"), ex.ToString());
+            Environment.ExitCode = 1;
+        }
         finally
         {
             Application.Current.Exit();
@@ -657,7 +743,7 @@ public sealed partial class MainWindow : Window
 
     private void PersistOpenTabRoutes()
     {
-        if (_isDebugCaptureMode || !_session.IsAuthenticated || !_profileService.Preferences.RememberOpenTabs)
+        if (_idMakerStandalone || _isDebugCaptureMode || !_session.IsAuthenticated || !_profileService.Preferences.RememberOpenTabs)
         {
             return;
         }
@@ -674,10 +760,11 @@ public sealed partial class MainWindow : Window
     private void ApplyBrandingChrome()
     {
         var appName = _brandingService.CurrentAppName;
-        Title = appName;
-        TitleBarBrandText.Text = appName;
-        ToolTipService.SetToolTip(TitleBarBrandText, appName);
-        _trayService.UpdateBranding(appName, _brandingService.CurrentIconIcoPath);
+        var windowTitle = _idMakerStandalone ? "KoAkademy ID Maker" : appName;
+        Title = windowTitle;
+        TitleBarBrandText.Text = windowTitle;
+        ToolTipService.SetToolTip(TitleBarBrandText, windowTitle);
+        if (!_idMakerStandalone) _trayService.UpdateBranding(appName, _brandingService.CurrentIconIcoPath);
 
         if (_brandingService.HasCustomIcon && !string.IsNullOrWhiteSpace(_brandingService.CurrentIconPngPath))
         {
@@ -714,14 +801,26 @@ public sealed partial class MainWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            RefreshGlobalContextChrome();
-            RebuildRoleAdaptiveNavigation(preserveSelection: true);
+            if (_idMakerStandalone)
+                RefreshIdMakerStandalone();
+            else
+            {
+                RefreshGlobalContextChrome();
+                RebuildRoleAdaptiveNavigation(preserveSelection: true);
+            }
         });
     }
 
     private void ApplyAuthVisibilityState()
     {
         var isAuth = _session.IsAuthenticated;
+        if (!CanOpenIdMaker) CloseIdMakerWindow();
+
+        if (_idMakerStandalone)
+        {
+            ApplyIdMakerAuthVisibility();
+            return;
+        }
 
         UnauthenticatedHost.Visibility = isAuth ? Visibility.Collapsed : Visibility.Visible;
         SignInControl.Visibility = isAuth ? Visibility.Collapsed : Visibility.Visible;
@@ -781,6 +880,102 @@ public sealed partial class MainWindow : Window
             }
             _secondaryWindows.Clear();
             SignInControl.RefreshServerState();
+        }
+    }
+
+    private void SetupIdMakerStandalone()
+    {
+        // Reuse the real sign-in and workstation-lock surfaces, but no normal workspace navigation.
+        RootLayout.AllowDrop = false;
+        for (var i = RootLayout.KeyboardAccelerators.Count - 1; i >= 0; i--)
+        {
+            var shortcut = RootLayout.KeyboardAccelerators[i];
+            if (shortcut.Key != VirtualKey.L || shortcut.Modifiers != VirtualKeyModifiers.Control)
+                RootLayout.KeyboardAccelerators.RemoveAt(i);
+        }
+        if (SignInControl.FindName("PreviewWorkspaceButton") is FrameworkElement previewButton)
+            previewButton.Visibility = Visibility.Collapsed;
+        TitleBarRightControls.Visibility = Visibility.Collapsed;
+        TitleBarSearchBox.Visibility = Visibility.Collapsed;
+        EnterpriseStatusBar.Visibility = Visibility.Collapsed;
+        AppTitleBar.IsPaneToggleButtonVisible = false;
+        AppTitleBar.IsBackButtonVisible = false;
+
+        var context = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var signOut = new Button { Content = "Sign out" };
+        signOut.Click += SidebarSignOutButton_Click;
+        var header = new Grid { Padding = new Thickness(24, 10, 24, 6), ColumnSpacing = 12 };
+        header.ColumnDefinitions.Add(new ColumnDefinition());
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(context);
+        Grid.SetColumn(signOut, 1);
+        header.Children.Add(signOut);
+
+        var access = new InfoBar
+        {
+            Margin = new Thickness(24, 8, 24, 0),
+            Severity = InfoBarSeverity.Warning,
+            Title = "ID Maker unavailable",
+            IsClosable = false,
+        };
+        var top = new StackPanel();
+        top.Children.Add(header);
+        top.Children.Add(access);
+
+        var frame = new Frame();
+        Grid.SetRow(frame, 1);
+        var host = new Grid { Visibility = Visibility.Collapsed };
+        host.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        host.Children.Add(top);
+        host.Children.Add(frame);
+        Grid.SetRow(host, 2);
+        RootLayout.Children.Insert(RootLayout.Children.IndexOf(NavView) + 1, host);
+        _idMakerContext = context;
+        _idMakerAccess = access;
+        _idMakerFrame = frame;
+        _idMakerHost = host;
+    }
+
+    private void ApplyIdMakerAuthVisibility()
+    {
+        var isAuth = _session.IsAuthenticated;
+        UnauthenticatedHost.Visibility = isAuth ? Visibility.Collapsed : Visibility.Visible;
+        SignInControl.Visibility = isAuth ? Visibility.Collapsed : Visibility.Visible;
+        UnlockWorkstationInternal();
+        RefreshIdMakerStandalone();
+
+        if (isAuth && !_session.IsDemoPreview)
+            _idleLockService.Start();
+        else
+            _idleLockService.Stop();
+        if (!isAuth) SignInControl.RefreshServerState();
+    }
+
+    private void RefreshIdMakerStandalone()
+    {
+        if (_idMakerHost is null || _idMakerContext is null || _idMakerAccess is null || _idMakerFrame is null) return;
+        var isAuth = _session.IsAuthenticated;
+        _idMakerHost.Visibility = isAuth ? Visibility.Visible : Visibility.Collapsed;
+        var allowed = CanOpenIdMaker;
+        _idMakerContext.Text = isAuth ? $"{_session.ActiveSchoolDisplay} | {_session.User?.Name}" : "";
+        _idMakerAccess.Message = _session.IsDemoPreview
+            ? "Sign in to your KoAkademy server to use standalone ID Maker."
+            : "ID Maker requires a KoAkademy administrator account.";
+        _idMakerAccess.IsOpen = isAuth && !allowed;
+        if (allowed)
+        {
+            if (_idMakerFrame.Content is not IdMakerPage)
+                _idMakerFrame.Navigate(typeof(IdMakerPage), this);
+        }
+        else
+        {
+            _idMakerFrame.Content = null;
+            _idMakerFrame.BackStack.Clear();
         }
     }
 
@@ -945,7 +1140,7 @@ public sealed partial class MainWindow : Window
             studentsItem.MenuItems.Add(CreateNavItem("Import Students", "students.batch", "\uE898", tooltip: "Bulk import student records from CSV or Excel"));
             studentsItem.MenuItems.Add(CreateNavItem("Documents", "students.documents", "\uE8A5", tooltip: "Review and verify submitted student documents"));
             studentsItem.MenuItems.Add(CreateNavItem("Duplicate Records", "students.duplicates", "\uEA3C", tooltip: "Detect and merge duplicate student profiles"));
-            NavView.MenuItems.Add(studentsItem);
+           NavView.MenuItems.Add(studentsItem);
         }
 
         // Finance & Academics
@@ -990,6 +1185,12 @@ public sealed partial class MainWindow : Window
                 "administration",
                 "\uEA18",
                 tooltip: "Manage staff accounts, roles, security, and active sessions"));
+            if (CanOpenIdMaker)
+            {
+                var idMaker = CreateNavItem("ID Maker", IdMakerAction, "\uE8A5", tooltip: "Open the ID Maker in a separate window");
+                idMaker.SelectsOnInvoked = false;
+                NavView.MenuItems.Add(idMaker);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(previousTag))
@@ -1051,7 +1252,7 @@ public sealed partial class MainWindow : Window
         "students.batch" => (typeof(StudentBatchIntakePage), "Import Students", "\uE898"),
         "students.documents" => (typeof(StudentDocumentsHubPage), "Documents", "\uE8A5"),
         "students.duplicates" => (typeof(StudentDuplicatesPage), "Duplicate Records", "\uEA3C"),
-        "finance" => (typeof(FinancePage), "Finance & Billing", "\uE8C7"),
+       "finance" => (typeof(FinancePage), "Finance & Billing", "\uE8C7"),
         "academics" => (typeof(AcademicsPage), "Classes & Faculty", "\uE82D"),
         "administration" => (typeof(AdministrationPage), "Users & Access", "\uEA18"),
         "profile" => (typeof(ProfilePage), "My Profile", "\uE77B"),
@@ -1076,7 +1277,7 @@ public sealed partial class MainWindow : Window
         var t when t == typeof(StudentDocumentsHubPage) => ("students.documents", "Documents", "\uE8A5"),
         var t when t == typeof(StudentDocumentsPage) => ("students.documents", "Student Documents", "\uE8A5"),
         var t when t == typeof(StudentDuplicatesPage) => ("students.duplicates", "Duplicate Records", "\uEA3C"),
-        var t when t == typeof(FinancePage) => ("finance", "Finance & Billing", "\uE8C7"),
+       var t when t == typeof(FinancePage) => ("finance", "Finance & Billing", "\uE8C7"),
         var t when t == typeof(AcademicsPage) => ("academics", "Classes & Faculty", "\uE82D"),
         var t when t == typeof(AdministrationPage) => ("administration", "Users & Access", "\uEA18"),
         var t when t == typeof(ProfilePage) => ("profile", "My Profile", "\uE77B"),
@@ -1411,7 +1612,7 @@ public sealed partial class MainWindow : Window
 
     private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        if (_profileService.Preferences.MinimizeToTray
+        if (!_idMakerStandalone && _profileService.Preferences.MinimizeToTray
             && !_isExplicitExit
             && !_isDebugCaptureMode
             && _session.IsAuthenticated)
@@ -1830,6 +2031,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        CloseIdMakerWindow();
         _isWorkstationLocked = true;
         _idleLockService.SetLockedState(true);
         CloseQuickSearch(clearText: true);
@@ -1858,7 +2060,7 @@ public sealed partial class MainWindow : Window
         ShiftUnlockPasswordBox.Password = string.Empty;
         ShiftLockErrorText.Visibility = Visibility.Collapsed;
 
-        if (_session.IsAuthenticated)
+        if (_session.IsAuthenticated && !_idMakerStandalone)
         {
             TitleBarSearchBox.Visibility = Visibility.Visible;
             TitleBarRightControls.Visibility = Visibility.Visible;
@@ -2106,6 +2308,7 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        CloseIdMakerWindow();
         PersistOpenTabRoutes();
         StopPresenceHeartbeat();
         _profileService.ProfilesChanged -= ProfileService_ProfilesChanged;
@@ -2114,13 +2317,16 @@ public sealed partial class MainWindow : Window
         _idleLockService.IdleLockTriggered -= IdleLockService_IdleLockTriggered;
         _idleLockService.Dispose();
 
-        _notificationService.NotificationsChanged -= NotificationService_NotificationsChanged;
-        _notificationService.NavigationRequested -= NotificationService_NavigationRequested;
-        _notificationService.Stop();
+        if (!_idMakerStandalone)
+        {
+            _notificationService.NotificationsChanged -= NotificationService_NotificationsChanged;
+            _notificationService.NavigationRequested -= NotificationService_NavigationRequested;
+            _notificationService.Stop();
 
-        _trayService.RestoreRequested -= TrayService_RestoreRequested;
-        _trayService.ActionRequested -= TrayService_ActionRequested;
-        _trayService.Dispose();
+            _trayService.RestoreRequested -= TrayService_RestoreRequested;
+            _trayService.ActionRequested -= TrayService_ActionRequested;
+            _trayService.Dispose();
+        }
 
         foreach (var secondary in _secondaryWindows.ToList())
         {
@@ -2132,6 +2338,12 @@ public sealed partial class MainWindow : Window
     public void NavigateToTag(string tag, bool forceNewTab = false)
     {
         CloseQuickSearch(clearText: false);
+        if (string.Equals(tag, IdMakerAction, StringComparison.OrdinalIgnoreCase))
+        {
+            OpenIdMakerWindow();
+            return;
+        }
+
         var (pageType, title, glyph) = ResolveRoute(tag);
 
         if (!forceNewTab)
@@ -2310,6 +2522,47 @@ public sealed partial class MainWindow : Window
             frame.GoBack();
             AppTitleBar.IsBackButtonVisible = frame.CanGoBack;
         }
+    }
+
+    private bool CanOpenIdMaker => _session.IsAuthenticated && _session.IsSystemAdmin &&
+        (!_session.IsDemoPreview || _isDebugCaptureMode);
+
+    private void OpenIdMakerWindow()
+    {
+        if (_idMakerStandalone || _isWorkstationLocked || !CanOpenIdMaker) return;
+
+        if (_idMakerWindow is { } existing)
+        {
+            if (existing.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+                presenter.Restore();
+            existing.Activate();
+            return;
+        }
+
+        var window = new Window { Title = "KoAkademy ID Maker" };
+        var maker = new IdMakerPage { PickerOwner = window };
+        window.Content = maker;
+        window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1240, 780));
+        _idMakerWindow = window;
+        window.Closed += (_, _) =>
+        {
+            window.Content = null;
+            _themeService.UnregisterSecondaryWindow(window);
+            if (ReferenceEquals(_idMakerWindow, window)) _idMakerWindow = null;
+        };
+        _themeService.RegisterSecondaryWindow(window);
+        window.Activate();
+    }
+
+    private void CloseIdMakerWindow()
+    {
+        _idMakerWindow?.Close();
+    }
+
+    private void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer?.Tag is string tag && tag == IdMakerAction)
+            NavigateToTag(IdMakerAction);
     }
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

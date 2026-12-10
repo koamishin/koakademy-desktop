@@ -17,7 +17,7 @@ public sealed record FetchedDocumentResult(
     string? DocumentNumber = null,
     string? ErrorMessage = null);
 
-public sealed class DesktopDocumentService
+public sealed partial class DesktopDocumentService
 {
     private readonly HttpClient _http;
     private readonly AppSessionContext _session;
@@ -110,6 +110,37 @@ public sealed class DesktopDocumentService
             return new FetchedDocumentResult(false, title, fallbackFileName, "application/octet-stream", [], null, $"Could not load document: {ex.Message}");
         }
     }
+
+    // Use only the existing fixed photo slot, never a URL supplied by a record.
+    internal async Task<byte[]?> FetchIdPhotoAsync(string studentId, CancellationToken ct)
+    {
+        if (IsOfflinePreview || string.IsNullOrWhiteSpace(studentId)) return null;
+        const int maxBytes = 5 * 1024 * 1024;
+        var route = KoAkademyDesktop.Services.Api.StudentManagementService.BuildFixedDocumentPreviewUrl(studentId, "picture_1x1");
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{BaseUrl}/{route.TrimStart('/')}");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _session.AccessToken);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/png"));
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/jpeg"));
+        if (_session.Context?.CurrentSchoolId is > 0)
+            req.Headers.TryAddWithoutValidation("X-KoAkademy-School", _session.Context.CurrentSchoolId.Value.ToString(CultureInfo.InvariantCulture));
+
+        using var response = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!response.IsSuccessStatusCode ||
+            response.Content.Headers.ContentType?.MediaType is not ("image/png" or "image/jpeg" or "application/octet-stream") ||
+            response.Content.Headers.ContentLength is <= 0 or > maxBytes)
+            return null;
+        using var source = await response.Content.ReadAsStreamAsync(ct);
+        using var target = new MemoryStream();
+        var block = new byte[8192];
+        int count;
+        while ((count = await source.ReadAsync(block, ct)) != 0)
+        {
+            if (target.Length + count > maxBytes) return null;
+            target.Write(block, 0, count);
+        }
+        return target.Length == 0 ? null : target.ToArray();
+    }
+
 
     public static string GetDownloadsDirectory()
     {
