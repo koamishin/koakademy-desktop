@@ -392,6 +392,15 @@
                 IsClosable="True"
                 IsOpen="False"
                 Severity="Warning" />
+            <InfoBar
+                x:Name="OfflineSyncInfoBar"
+                Margin="16,0,16,6"
+                IsClosable="False"
+                IsOpen="False">
+                <InfoBar.ActionButton>
+                    <Button Click="PendingStudentEdits_Click" Content="View Pending Edits" />
+                </InfoBar.ActionButton>
+            </InfoBar>
         </StackPanel>
 
         <!-- Unauthenticated Layer: Minimalist Sign-In -->

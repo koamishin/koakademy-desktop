@@ -9,6 +9,14 @@ Native **WinUI 3** enterprise administrative workspace for **KoAkademy** on Wind
 - **Multi-Campus & Enterprise Security:** Multi-server profiles, Windows Credential Manager token vault, optional Windows Hello unlock, MFA/Passkey support, and Light/Dark Mica themes.
 - **Native Windows Installers (`.exe` & `.msi`) & Automatic Updates:** Self-contained Windows Setup (`.exe`) and Enterprise Windows Installer (`.msi`) packages with no Microsoft Store or separate runtime prerequisite, plus an in-app GitHub Releases auto-updater with SHA-256 checksum verification.
 
+## Working offline
+
+Sign in and open student profiles while the server is reachable. If the connection drops, the student directory can show its last saved page and previously opened profiles can be edited from their cached copies. The desktop app can queue changes to a student's name, email, gender, and remarks. It encrypts the queue for the current Windows user and scopes edits to the signed-in KoAkademy account, server, and campus.
+
+Open **Settings → Notifications & Cache → Pending Student Edits** to check the queue or sync immediately. The server applies edits to fields that still match their original values and holds the entire edit for review if a field has a different value. Review shows the original value, your edit, and the latest server value for each conflicting field. Choosing **Keep My Changes** retries against the values you reviewed.
+
+The server needs the matching offline profile API and its database migration. New sign-ins, student creation, enrollments, payments, file uploads, and grades require a connection. Pending edits persist across app restarts. A previously saved session can reopen cached profiles without a connection.
+
 ## Installation (Windows 10/11 x64)
 
 Download the latest release assets from [GitHub Releases](https://github.com/koamishin/koakademy-desktop/releases/latest):

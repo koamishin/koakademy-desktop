@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Navigation;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 
@@ -48,6 +49,7 @@ public sealed partial class SettingsPage : Page
         new("Minimize to System Tray", "notifications", "Notifications & Cache", "tray taskbar minimize close background"),
         new("Windows 11 Toast Notifications", "notifications", "Notifications & Cache", "toast alert popup notification"),
         new("Local Offline Cache Snapshots", "notifications", "Notifications & Cache", "offline cache clear storage snapshot"),
+        new("Pending Student Edits", "notifications", "Notifications & Cache", "offline sync queue conflict review student edits"),
         new("Institution Server & App Branding", "server", "Server & Updates", "server url icon logo name branding lock switch"),
         new("Active Session & Sign Out", "server", "Server & Updates", "session account sync sign out logout"),
         new("Software Updates & GitHub Releases", "server", "Server & Updates", "update version release exe msi installer github check"),
@@ -59,6 +61,7 @@ public sealed partial class SettingsPage : Page
     private readonly DirectPrintService _directPrintService;
     private readonly DesktopNotificationService _notificationService;
     private readonly LocalResilienceStore _resilienceStore;
+    private readonly OfflineStudentSyncService _offlineSync;
     private readonly SecureConnectionService _securityService;
     private readonly AppSessionContext _session;
     private readonly AuthSessionService _authService;
@@ -80,6 +83,7 @@ public sealed partial class SettingsPage : Page
         _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
         _notificationService = App.Services.GetRequiredService<DesktopNotificationService>();
         _resilienceStore = App.Services.GetRequiredService<LocalResilienceStore>();
+        _offlineSync = App.Services.GetRequiredService<OfflineStudentSyncService>();
         _securityService = App.Services.GetRequiredService<SecureConnectionService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _authService = App.Services.GetRequiredService<AuthSessionService>();
@@ -91,11 +95,19 @@ public sealed partial class SettingsPage : Page
 
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);
 
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        if (e.Parameter is "notifications") _activeCategory = "notifications";
+    }
+
     private void SettingsPage_Unloaded(object sender, RoutedEventArgs e)
     {
         _brandingService.BrandingChanged -= BrandingService_BrandingChanged;
         _profileService.ProfilesChanged -= ProfileService_ProfilesChanged;
         _themeService.AppearanceChanged -= ThemeService_AppearanceChanged;
+        _offlineSync.Changed -= OfflineSync_Changed;
+        _session.ContextChanged -= Session_OfflineContextChanged;
     }
 
     private void BrandingService_BrandingChanged(object? sender, EventArgs e)
@@ -163,6 +175,11 @@ public sealed partial class SettingsPage : Page
         RefreshServerBrandingCard();
         RefreshPrintersUi();
         RefreshCacheSummaryUi();
+        _offlineSync.Changed -= OfflineSync_Changed;
+        _offlineSync.Changed += OfflineSync_Changed;
+        _session.ContextChanged -= Session_OfflineContextChanged;
+        _session.ContextChanged += Session_OfflineContextChanged;
+        RefreshOfflineEdits();
         RefreshConnectionSecurityUi();
         RefreshPersonalizationVisualState();
         PresenceStatusText.Text = _profileService.Preferences.EnableDesktopNotifications
@@ -1364,6 +1381,110 @@ public sealed partial class SettingsPage : Page
         _resilienceStore.ClearCache();
         RefreshCacheSummaryUi();
         LocalCacheSummaryText.Text = "Offline cache cleared. Fresh snapshots will save automatically on your next live sync.";
+    }
+
+    private void OfflineSync_Changed(object? sender, EventArgs e) =>
+        DispatcherQueue.TryEnqueue(RefreshOfflineEdits);
+
+    private void Session_OfflineContextChanged(object? sender, EventArgs e) =>
+        DispatcherQueue.TryEnqueue(RefreshOfflineEdits);
+
+    private void RefreshOfflineEdits()
+    {
+        OfflineEditsList.Children.Clear();
+        if (OfflineAccountScope.Capture(_session) is not { } scope)
+        {
+            OfflineEditsSummary.Text = "Sign in to your KoAkademy account to view its pending edits.";
+            SyncStudentEditsButton.IsEnabled = false;
+            return;
+        }
+
+        try
+        {
+            var edits = _offlineSync.GetEdits();
+            OfflineEditsSummary.Text = edits.Count == 0
+                ? "No queued student edits for this campus."
+                : "Pending edits sync when KoAkademy reconnects. Review edits that need a decision.";
+            SyncStudentEditsButton.IsEnabled = edits.Any(edit => edit.ReviewMessage is null);
+            foreach (var edit in edits)
+            {
+                var review = edit.ReviewMessage is not null;
+                var button = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Content = $"{edit.StudentName} · {(review ? "Needs review" : "Pending")}",
+                };
+                button.Click += async (_, _) => await ReviewOfflineEditAsync(scope, edit);
+                OfflineEditsList.Children.Add(button);
+            }
+        }
+        catch (Exception ex) when (OfflineStudentSyncService.IsStorageError(ex))
+        {
+            OfflineEditsSummary.Text = "Windows could not read the local sync queue.";
+            SyncStudentEditsButton.IsEnabled = false;
+        }
+    }
+
+    private async void SyncStudentEditsButton_Click(object sender, RoutedEventArgs e)
+    {
+        SyncStudentEditsButton.IsEnabled = false;
+        try
+        {
+            await _offlineSync.SyncPendingAsync();
+            RefreshOfflineEdits();
+        }
+        catch (Exception ex) when (OfflineStudentSyncService.IsStorageError(ex))
+        {
+            OfflineEditsSummary.Text = "The local queue is busy or unavailable. Try again shortly.";
+            SyncStudentEditsButton.IsEnabled = true;
+        }
+    }
+
+    private async Task ReviewOfflineEditAsync(OfflineAccountScope scope, PendingStudentProfileEdit edit)
+    {
+        if (scope != OfflineAccountScope.Capture(_session)) return;
+
+        var content = new StackPanel { Spacing = 10 };
+        content.Children.Add(new TextBlock
+        {
+            Text = edit.ReviewMessage ?? $"Saved on this PC at {edit.SavedAt.LocalDateTime:MMM d, h:mm tt}.",
+            TextWrapping = TextWrapping.Wrap,
+        });
+
+        foreach (var (field, change) in edit.Request.Changes)
+        {
+            var label = string.Join(" ", field.Split('_').Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
+            var values = $"Original  {change.Before ?? "(blank)"}\nMy edit  {change.After ?? "(blank)"}";
+            if (edit.Current?.TryGetValue(field, out var serverValue) == true)
+                values += $"\nServer  {serverValue ?? "(blank)"}";
+            content.Children.Add(new TextBlock { Text = $"{label}\n{values}", TextWrapping = TextWrapping.Wrap });
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = edit.StudentName,
+            Content = new ScrollViewer { Content = content, MaxHeight = 280 },
+            PrimaryButtonText = edit.Current is { Count: > 0 } ? "Keep My Changes" : string.Empty,
+            SecondaryButtonText = edit.ReviewMessage is not null ? "Discard Queued Edit" : string.Empty,
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        var selection = await dialog.ShowAsync();
+        if (selection == ContentDialogResult.None) return;
+
+        try
+        {
+            if (_offlineSync.Resolve(scope, edit, keepMyChanges: selection == ContentDialogResult.Primary)
+                && selection == ContentDialogResult.Primary)
+                await _offlineSync.SyncPendingAsync();
+            RefreshOfflineEdits();
+        }
+        catch (Exception ex) when (OfflineStudentSyncService.IsStorageError(ex))
+        {
+            OfflineEditsSummary.Text = "The local queue is busy or unavailable. Try again shortly.";
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────

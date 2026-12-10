@@ -84,7 +84,7 @@ public sealed class LocalResilienceStore
 
     private bool UseDpapi => _profileService.Preferences.EncryptLocalCacheWithDpapi;
 
-    public async Task SaveCacheAsync<T>(string serverId, string key, T payload, JsonTypeInfo<T> typeInfo)
+    public async Task SaveCacheAsync<T>(string serverId, string key, T payload, JsonTypeInfo<T> typeInfo, bool requireEncryption = false)
     {
         if (string.IsNullOrWhiteSpace(serverId) || string.IsNullOrWhiteSpace(key))
         {
@@ -99,13 +99,28 @@ public sealed class LocalResilienceStore
             var tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
 
             var json = JsonSerializer.Serialize(payload, typeInfo);
-            var bytes = WindowsDpapiHelper.ProtectText(json, UseDpapi);
+            var bytes = WindowsDpapiHelper.ProtectText(json, requireEncryption || UseDpapi);
+            if (requireEncryption && !WindowsDpapiHelper.IsProtectedPayload(bytes)) return;
             await File.WriteAllBytesAsync(tempPath, bytes);
             File.Move(tempPath, targetPath, overwrite: true);
         }
         catch
         {
             // Caching is strictly best-effort and must never break live operations.
+        }
+    }
+
+    public void RemoveCache(string serverId, string key)
+    {
+        try
+        {
+            File.Delete(Path.Combine(_cacheRootDir, SanitizeSegment(serverId), $"{SanitizeSegment(key)}.json"));
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 

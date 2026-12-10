@@ -95,16 +95,26 @@ public sealed class StudentManagementService
         _previewArchivedIds.Add("7"); // One trashed record in preview so Trashed triage queue is populated
     }
 
-    private string CacheScopeId => _session.ActiveServer?.Id ?? "default";
-    private string SchoolScopeSuffix => _session.Context?.CurrentSchoolId?.ToString(CultureInfo.InvariantCulture) ?? "0";
-
     private bool IsOfflinePreview =>
         _session.IsDemoPreview
         || _session.ActiveServer is null
         || string.IsNullOrWhiteSpace(_session.AccessToken);
 
     private string HostKey => _session.ActiveServer?.BaseUrl.TrimEnd('/') ?? "preview";
-    private string ScopeKey => $"{HostKey}|{_session.Context?.CurrentSchoolId?.ToString(CultureInfo.InvariantCulture) ?? "0"}";
+    private string ScopeKey => OfflineAccountScope.Capture(_session)?.Key ?? "preview";
+
+    internal static string StudentSnapshotKey(OfflineAccountScope scope, string studentId) =>
+        $"student_{scope.Key[..24]}_{OfflineAccountScope.Hash(studentId)[..24]}";
+
+    internal static void InvalidateSyncedStudent(OfflineAccountScope scope, string studentId)
+    {
+        DetailCache.TryRemove($"{scope.Key}|detail|{studentId}", out _);
+        var prefix = $"{scope.Key}|";
+        foreach (var key in DirectoryCache.Keys)
+        {
+            if (key.StartsWith(prefix, StringComparison.Ordinal)) DirectoryCache.TryRemove(key, out _);
+        }
+    }
 
     public void InvalidateCaches(bool includeOptions = false)
     {
@@ -194,13 +204,28 @@ public sealed class StudentManagementService
             return ApiResult<StudentOptionsDto>.Success(fallback);
         }
 
+        var scope = OfflineAccountScope.Capture(_session);
         var res = await SendGetAsync("/api/v1/admin/students/options", StudentManagementJsonContext.Default.StudentOptionsEnvelope, ct);
+        if (scope != OfflineAccountScope.Capture(_session))
+            return ApiResult<StudentOptionsDto>.Failure("The account or campus changed while loading student options.");
+
+        var snapshotKey = $"student_options_{scope?.Key[..24]}";
         if (res.IsSuccess && res.Data?.Data is not null)
         {
             SupportsOptionsByHost[HostKey] = true;
             var enriched = EnrichOptionsDefaults(res.Data.Data);
             OptionsCache[ScopeKey] = (enriched, DateTimeOffset.UtcNow.Add(OptionsTtl));
+            if (scope is not null)
+                await _cacheStore.SaveCacheAsync(scope.ProfileId, snapshotKey, enriched, StudentManagementJsonContext.Default.StudentOptionsDto, requireEncryption: true);
             return ApiResult<StudentOptionsDto>.Success(enriched);
+        }
+
+        if (scope is not null && IsOfflineReadFailure(res) && !ct.IsCancellationRequested)
+        {
+            MarkStudentReadsOffline();
+            var (options, _) = await _cacheStore.TryLoadCacheAsync(scope.ProfileId, snapshotKey, StudentManagementJsonContext.Default.StudentOptionsDto, ct);
+            if (options is not null && scope == OfflineAccountScope.Capture(_session))
+                return ApiResult<StudentOptionsDto>.Success(options);
         }
 
         if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
@@ -354,6 +379,7 @@ public sealed class StudentManagementService
                     sort, direction, page, perPage));
         }
 
+        var scope = OfflineAccountScope.Capture(_session);
         var cacheKey = BuildDirectoryCacheKey(query, triage, status, courseId, studentType, yearLevel, clearance, currentEnrollment, scholarshipType, isIndigenous, sort, direction, page, perPage);
         if (!bypassCache && DirectoryCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
         {
@@ -381,7 +407,7 @@ public sealed class StudentManagementService
 
         // Direct call to KoAkademy's GET /api/v1/admin/students endpoint (zero 404/405 probe penalty)
         var legacy = await SendGetAsync($"/api/v1/admin/students{qs}", AdminWorkspaceJsonContext.Default.ListEnvelopeStudentItemDto, ct);
-        if (ct.IsCancellationRequested)
+        if (ct.IsCancellationRequested || scope != OfflineAccountScope.Capture(_session))
         {
             return ApiResult<StudentDirectoryWorkspaceDto>.Failure("Cancelled.");
         }
@@ -389,6 +415,8 @@ public sealed class StudentManagementService
         List<StudentItemDto>? rawStudents = null;
         PaginationMetaDto? rawMeta = null;
         var appliedServerQuery = false;
+        var directorySnapshotKey = $"student_directory_{scope?.Key[..24]}";
+        var canUseDirectorySnapshot = scope is not null && triage == "all";
 
         if (legacy.IsSuccess)
         {
@@ -396,14 +424,19 @@ public sealed class StudentManagementService
             rawMeta = legacy.Data?.Meta;
             appliedServerQuery = true;
 
-            if (string.IsNullOrWhiteSpace(query) && page == 1 && triage == "all")
+            if (canUseDirectorySnapshot && string.IsNullOrWhiteSpace(query) && page == 1
+                && new[] { status, courseId, studentType, yearLevel, clearance, currentEnrollment, scholarshipType, isIndigenous }
+                    .All(value => string.IsNullOrEmpty(value) || value == "all"))
             {
-                _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"students_{SchoolScopeSuffix}", rawStudents, AdminWorkspaceJsonContext.Default.ListStudentItemDto);
+                await _cacheStore.SaveCacheAsync(scope!.ProfileId, directorySnapshotKey, rawStudents, AdminWorkspaceJsonContext.Default.ListStudentItemDto, requireEncryption: true);
             }
         }
-        else if (legacy.StatusCode is null)
+        else if (canUseDirectorySnapshot && IsOfflineReadFailure(legacy))
         {
-            var (diskCached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"students_{SchoolScopeSuffix}", AdminWorkspaceJsonContext.Default.ListStudentItemDto, ct);
+            MarkStudentReadsOffline();
+            var (diskCached, cachedAt) = await _cacheStore.TryLoadCacheAsync(scope!.ProfileId, directorySnapshotKey, AdminWorkspaceJsonContext.Default.ListStudentItemDto, ct);
+            if (scope != OfflineAccountScope.Capture(_session))
+                return ApiResult<StudentDirectoryWorkspaceDto>.Failure("The account or campus changed while loading students.");
             if (diskCached is not null)
             {
                 rawStudents = diskCached;
@@ -560,6 +593,7 @@ public sealed class StudentManagementService
             });
         }
 
+        var scope = OfflineAccountScope.Capture(_session);
         var cacheKey = $"{ScopeKey}|detail|{studentId}";
         if (!bypassCache && DetailCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
         {
@@ -573,7 +607,7 @@ public sealed class StudentManagementService
             StudentManagementJsonContext.Default.StudentDetailEnvelope,
             ct);
 
-        if (ct.IsCancellationRequested)
+        if (ct.IsCancellationRequested || scope != OfflineAccountScope.Capture(_session))
         {
             return ApiResult<StudentDetailDto>.Failure("Cancelled.");
         }
@@ -585,6 +619,12 @@ public sealed class StudentManagementService
             {
                 enriched = await HydrateLiveChecklistAsync(enriched, ct);
             }
+            if (ct.IsCancellationRequested || scope != OfflineAccountScope.Capture(_session))
+                return ApiResult<StudentDetailDto>.Failure("The account or campus changed while loading the student.");
+
+            if (scope is not null)
+                await _cacheStore.SaveCacheAsync(scope.ProfileId, StudentSnapshotKey(scope, studentId), enriched,
+                    StudentManagementJsonContext.Default.StudentDetailDto, requireEncryption: true);
             if (DetailCache.Count > 48)
             {
                 DetailCache.Clear();
@@ -593,7 +633,16 @@ public sealed class StudentManagementService
             return ApiResult<StudentDetailDto>.Success(enriched);
         }
 
-        return ApiResult<StudentDetailDto>.Failure(res.ErrorMessage ?? "Could not load student profile.", status: res.StatusCode);
+        if (scope is not null && IsOfflineReadFailure(res))
+        {
+            MarkStudentReadsOffline();
+            var (detail, cachedAt) = await _cacheStore.TryLoadCacheAsync(scope.ProfileId, StudentSnapshotKey(scope, studentId),
+                StudentManagementJsonContext.Default.StudentDetailDto, ct);
+            if (detail is not null && scope == OfflineAccountScope.Capture(_session))
+                return ApiResult<StudentDetailDto>.Success(detail with { CachedAtUtc = cachedAt });
+        }
+
+        return ApiResult<StudentDetailDto>.Failure(res.ErrorMessage ?? "Could not load student profile.", res.ErrorCode, res.StatusCode);
     }
 
     private static StudentDetailDto NormalizeStudentDetail(StudentDetailDto d)
@@ -2038,6 +2087,10 @@ public sealed class StudentManagementService
     {
         return await UpdateStudentAsync(id, new UpdateStudentRequest(Status: status, AcademicYear: academicYear), ct);
     }
+
+    public Task<ApiResult<string>> UpdateChangedStudentFieldsAsync(string id, Dictionary<string, JsonElement> edits) =>
+        SendMutationAsync(HttpMethod.Patch, $"/api/v1/admin/records/students/{Uri.EscapeDataString(id)}",
+            edits, StudentManagementJsonContext.Default.DictionaryStringJsonElement, CancellationToken.None);
 
     // ========================================================================
     // Student Actions (Status, ID Update/Undo, Course Shift, Retry Enrollment)
@@ -5463,6 +5516,15 @@ public sealed class StudentManagementService
     // HTTP Helpers
     // ========================================================================
 
+    private static bool IsOfflineReadFailure<T>(ApiResult<T> result) =>
+        result.ErrorCode == "OFFLINE" || OfflineStudentSyncService.IsTemporaryUnavailable(result.StatusCode);
+
+    private void MarkStudentReadsOffline()
+    {
+        _session.StatusMessage = "KoAkademy is offline. Previously loaded student profiles may be available on this PC.";
+        _session.ConnectionState = ConnectionState.Offline;
+    }
+
     private async Task<ApiResult<T>> SendGetAsync<T>(string relativePath, JsonTypeInfo<T> typeInfo, CancellationToken ct)
     {
         if (_session.ActiveServer is null || string.IsNullOrWhiteSpace(_session.AccessToken))
@@ -5483,9 +5545,17 @@ public sealed class StudentManagementService
             var data = await JsonSerializer.DeserializeAsync(stream, typeInfo, ct);
             return data is not null ? ApiResult<T>.Success(data, response.StatusCode) : ApiResult<T>.Failure("Empty response.");
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             return ApiResult<T>.Failure("Cancelled.");
+        }
+        catch (OperationCanceledException)
+        {
+            return ApiResult<T>.Failure("KoAkademy did not respond in time.", "OFFLINE");
+        }
+        catch (HttpRequestException ex) when (OfflineStudentSyncService.IsConnectionFailure(ex))
+        {
+            return ApiResult<T>.Failure("KoAkademy is unreachable.", "OFFLINE");
         }
         catch (Exception ex)
         {

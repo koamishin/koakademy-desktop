@@ -1,6 +1,10 @@
 using System.Globalization;
+using System.Net;
+using System.Text.Json;
+using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Enrollments;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,9 +24,13 @@ namespace KoAkademyDesktop.Views.Students;
 public sealed partial class StudentFormPage : Page
 {
     private readonly StudentManagementService _studentService;
+    private readonly AppSessionContext _session;
+    private readonly OfflineStudentSyncService _offlineSync;
     private StudentOptionsDto? _options;
     private List<CourseOptionDto> _allCourses = [];
     private StudentDetailDto? _editingDetail;
+    private OfflineAccountScope? _editScope;
+    private JsonElement _initialEditRequest;
     private StudentDraftStorageModel? _loadedDraft;
 
     private bool _isReady;
@@ -53,6 +61,8 @@ public sealed partial class StudentFormPage : Page
     {
         InitializeComponent();
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
+        _session = App.Services.GetRequiredService<AppSessionContext>();
+        _offlineSync = App.Services.GetRequiredService<OfflineStudentSyncService>();
         _isReady = true;
 
         ActualThemeChanged += (_, _) =>
@@ -67,6 +77,8 @@ public sealed partial class StudentFormPage : Page
     protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
+        _editScope = OfflineAccountScope.Capture(_session);
+        _editingDetail = null;
 
         if (e.Parameter is StudentFormNavArgs args)
         {
@@ -121,12 +133,22 @@ public sealed partial class StudentFormPage : Page
 
             if (_isEdit && !string.IsNullOrWhiteSpace(_editStudentId))
             {
-                var detRes = await _studentService.GetStudentDetailAsync(_editStudentId);
+                var detRes = await _studentService.GetStudentDetailAsync(_editStudentId, bypassCache: true, hydrateChecklist: false);
                 if (detRes.IsSuccess && detRes.Data is not null)
                 {
                     _editingDetail = detRes.Data;
                     HeaderTitleText.Text = $"Edit · {_editingDetail.FullName}";
                     PopulateFromDetail(_editingDetail);
+                    _initialEditRequest = JsonSerializer.SerializeToElement(BuildUpdateRequest(), StudentManagementJsonContext.Default.UpdateStudentRequest);
+                    if (_editScope is { } scope && _offlineSync.HasEdit(scope, _editingDetail.Id))
+                    {
+                        ShowBanner(InfoBarSeverity.Informational, "This student has a queued edit. Review it in Settings → Notifications & Cache.");
+                    }
+                    else if (_editingDetail.CachedAtUtc is { } cachedAt)
+                    {
+                        ShowBanner(InfoBarSeverity.Warning,
+                            $"Cached profile from {cachedAt.LocalDateTime:MMM d, h:mm tt}. Offline saves support name, email, gender and remarks.");
+                    }
                 }
                 else
                 {
@@ -1293,20 +1315,7 @@ public sealed partial class StudentFormPage : Page
         {
             if (_isEdit && !string.IsNullOrWhiteSpace(_editStudentId))
             {
-                var res = await _studentService.UpdateStudentAsync(_editStudentId, BuildUpdateRequest());
-                if (res.IsSuccess)
-                {
-                    if (_pendingPhotoBytes is not null && !string.IsNullOrWhiteSpace(_pendingPhotoFileName))
-                    {
-                        await _studentService.UploadFixedDocumentAsync(_editStudentId, "picture_1x1", _pendingPhotoFileName, _pendingPhotoBytes, _pendingPhotoContentType ?? "image/jpeg");
-                    }
-                    StudentPageFeedback.PendingResult = res;
-                    Frame.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs(_editStudentId));
-                }
-                else
-                {
-                    ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not save changes.");
-                }
+                await SaveStudentEditAsync(_editStudentId);
             }
             else
             {
@@ -1354,6 +1363,109 @@ public sealed partial class StudentFormPage : Page
             CreateAndEnrollButton.IsEnabled = true;
             SaveAndAddAnotherButton.IsEnabled = true;
         }
+    }
+
+    private async Task SaveStudentEditAsync(string studentId)
+    {
+        if (_editingDetail is not { } student || (!_session.IsDemoPreview
+            && (_editScope is null || _editScope != OfflineAccountScope.Capture(_session))))
+        {
+            ShowBanner(InfoBarSeverity.Warning, "Open the student again in the current account and campus before saving.");
+            return;
+        }
+        if (_editScope is { } account && _offlineSync.HasEdit(account, studentId))
+        {
+            ShowBanner(InfoBarSeverity.Warning, "This student has a queued edit. Review it in Settings → Notifications & Cache.");
+            return;
+        }
+
+        var request = BuildUpdateRequest();
+        var hasPhoto = _pendingPhotoBytes is not null && !string.IsNullOrWhiteSpace(_pendingPhotoFileName);
+        var offline = student.CachedAtUtc.HasValue || _session.ConnectionState == ConnectionState.Offline;
+        ApiResult<string> result;
+        if (_editScope is { } scope && student.OfflineProfile is { } profile)
+        {
+            var edited = JsonSerializer.SerializeToElement(request, StudentManagementJsonContext.Default.UpdateStudentRequest);
+            var changedFields = GetChangedFields(_initialEditRequest, edited);
+            if (changedFields.Count == 0 && !hasPhoto)
+            {
+                ShowBanner(InfoBarSeverity.Informational, "There are no profile changes to save.");
+                return;
+            }
+
+            if (changedFields.Count > 0 && !hasPhoto && changedFields.All(pair =>
+                profile.Values.ContainsKey(pair.Key) && pair.Value.ValueKind is JsonValueKind.String or JsonValueKind.Null))
+            {
+                var syncChanges = changedFields.ToDictionary(pair => pair.Key, pair =>
+                    new StudentProfileFieldChange(profile.Values[pair.Key], pair.Value.GetString()));
+                result = await _offlineSync.SubmitAsync(scope, student, syncChanges);
+            }
+            else if (offline)
+            {
+                ShowBanner(InfoBarSeverity.Warning, "Connect to KoAkademy and reopen this profile to save photos or changes outside name, email, gender and remarks.");
+                return;
+            }
+            else
+            {
+                var liveFields = changedFields.Where(pair => pair.Value.ValueKind != JsonValueKind.Null || profile.Values.ContainsKey(pair.Key))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value);
+                result = liveFields.Count == 0
+                    ? ApiResult<string>.Success("Student profile is up to date.")
+                    : await _studentService.UpdateChangedStudentFieldsAsync(studentId, liveFields);
+            }
+        }
+        else if (offline)
+        {
+            ShowBanner(InfoBarSeverity.Warning, "Offline editing requires a student profile loaded from a KoAkademy server with offline sync enabled.");
+            return;
+        }
+        else
+        {
+            result = await _studentService.UpdateStudentAsync(studentId, request);
+        }
+
+        if (_editScope is not null && _editScope != OfflineAccountScope.Capture(_session)) return;
+        if (result.StatusCode == HttpStatusCode.Accepted)
+        {
+            ShowBanner(InfoBarSeverity.Informational, result.Data ?? "Saved on this PC for sync.");
+            return;
+        }
+        if (!result.IsSuccess)
+        {
+            ShowBanner(InfoBarSeverity.Error, result.ErrorMessage ?? "Could not save changes.");
+            return;
+        }
+        if (hasPhoto)
+        {
+            var upload = await _studentService.UploadFixedDocumentAsync(studentId, "picture_1x1", _pendingPhotoFileName!,
+                _pendingPhotoBytes!, _pendingPhotoContentType ?? "image/jpeg");
+            if (!upload.IsSuccess)
+            {
+                ShowBanner(InfoBarSeverity.Warning, upload.ErrorMessage ?? "Could not upload the photo.");
+                return;
+            }
+        }
+        StudentPageFeedback.PendingResult = result;
+        Frame.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs(studentId));
+    }
+
+    private static Dictionary<string, JsonElement> GetChangedFields(JsonElement initial, JsonElement edited)
+    {
+        var fields = initial.EnumerateObject().Select(p => p.Name)
+            .Union(edited.EnumerateObject().Select(p => p.Name));
+        var changes = new Dictionary<string, JsonElement>();
+        foreach (var field in fields)
+        {
+            var before = initial.TryGetProperty(field, out var original) ? original : default;
+            var after = edited.TryGetProperty(field, out var current) ? current : default;
+            var beforeJson = before.ValueKind == JsonValueKind.Undefined ? "null" : before.GetRawText();
+            var afterJson = after.ValueKind == JsonValueKind.Undefined ? "null" : after.GetRawText();
+            if (!string.Equals(beforeJson, afterJson, StringComparison.Ordinal))
+                changes[field] = after.ValueKind == JsonValueKind.Undefined
+                    ? JsonElement.Parse("null")
+                    : after;
+        }
+        return changes;
     }
 
     private void ResetForNextStudent()
