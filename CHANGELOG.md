@@ -4,6 +4,27 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-10
+
+### Added
+- **Global In-App Notification System, Live Action Progress & Standardized Modals (`AppFeedbackService`, `InAppNotificationHost`, `ActionModalHelper`, `ApiErrorParser`):**
+  - Added a floating Fluent 2 toast notification stack embedded in both `MainWindow` and `SecondaryWorkspaceWindow` with semantic color accents, live progress pills that transition in-place to success/error, action CTAs, sound cues, hover-to-pause auto-dismiss, reduced-motion support, and optional native Windows toast escalation.
+  - Added `ActionModalHelper` for consistent Fluent 2 confirmation modals, inline-validated reason prompts (preventing silent dialog closes on blank/invalid input), structured batch/error outcome modals, and tactile button busy spinners (`RunButtonBusyAsync`).
+  - Added `ApiErrorParser` across all 5 API services (`EnrollmentManagementService`, `StudentManagementService`, `AdminWorkspaceService`, `ClassManagementService`, `ProfileAccountService`) to surface full Laravel `errors` validation messages, actionable HTTP status messages, and transport/timeout descriptions, plus consistent post-mutation cache invalidation.
+- **Local Enrollment Assessment PDF Generator (`EnrollmentAssessmentPdf`, `DesktopDocumentService`):**
+  - Renders enrollment assessment forms natively in the desktop app from the loaded enrollment record (subjects, schedules, fees, payments, balances, and installments) for preview, print, and direct save to Downloads without fetching rendered PDFs from the server.
+- **Configurable Assessment PDF Layout Settings (`SettingsPage` → `Printers & Hardware` → `Enrollment Assessment PDF`):**
+  - Choose between the **Standard** layout and the **Institutional weekly timetable** layout (subjects and weekly schedule grid on the left; fee breakdown, payment summary, and signature block on the right) per campus/server profile on the workstation.
+  - Configure landscape paper size (**A4**, **Letter**, or **Long bond**), custom institution heading, institution logo toggle, signature lines toggle, and live **Preview Sample** before saving.
+
+### Changed
+- Upgraded action feedback, busy states, inline modal validation, and confirmation prompts across all **Enrollments**, **Students**, **Classes & Academics**, **Finance**, **Administration**, **Profile**, **Settings**, **Dashboard**, and **Shell** workspaces.
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.18.0` to `0.19.0`.
+
+### Fixed
+- Fixed wiped `InfoBar` banners after post-action reloads, scrolled-off feedback banners on `AcademicsPage` / `ClassDetailPage` (pinned outside `ScrollViewer`s), nested dialog crashes, school-wide document reminder fallback risks, `Save & Enroll` student navigation, and the Default Finance Tab settings tag mismatch.
+
+---
 ## [0.18.0] - 2026-12-10
 
 ### Changed
