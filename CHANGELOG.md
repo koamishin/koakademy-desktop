@@ -4,6 +4,21 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-10
+
+### Added
+- **KoAkademy Classes Studio, Expandable Ledger & Full Class Dossier (`AcademicsPage`, `ClassDetailPage`, `ClassManagementService`):**
+  - Unified command header with **Classes | Faculty** mode switcher, proportional campus capacity fill bar (`College` / `SHS` breakdown), clickable triage queue pills (**Needs Faculty**, **No Schedule**, **Over Cap**, **Conflicts**), and keyboard shortcuts (`J`/`K` step, `E` enroll, `S` schedule, `/` search, `Esc` close, `F5` refresh).
+  - Live multi-page class hydration combining `/api/v1/admin/classes`, `/api/v1/admin/records/room-schedules`, `/api/v1/admin/records/faculty`, `/api/class-enrollments/*`, `/api/class-posts/*`, `/api/v1/admin/grade-releases/*`, and `/api/v1/admin/records/schedules*`, with automatic room/faculty double-booking and room overcrowding detection, compact grouped schedule chips, weekly hours calculation, and DPAPI offline caching.
+  - **3-Way View Switcher (`Ledger` | `Cards` | `Section Studio`)**: Expandable Ledger rows with inline roster, live Prelim/Midterm/Finals editing, Finalize/Verify governance, sibling transfer, drop/restore, and CSV export; responsive **Dual-Mode Class Studio** (side-by-side dock on wide windows, right overlay on narrow viewports) for **Enroll & Cohort** (live search + batch IDs) and **Schedule & Rooms** CRUD; visual **Class Cards** grid; and **Parallel Section Rebalancer Studio** with staged transfers.
+  - **Floating Multi-Class Bulk Action Dock** (`Enroll Cohort`, `Batch Pattern`, `Publish Grades`, `Compare`, `Export CSV`), **Side-by-Side Class Roster Compare Dialog**, **Campus Weekly Schedule Planner** with room availability toggling, and upgraded **Teaching Faculty** directory with status controls and **View Classes** filter jump.
+  - **Full Class Dossier Page (`ClassDetailPage`)**: Opens in its own tab (and directly from `Ctrl+K` Quick Search) with Sibling Section Switcher pills, 4-Card Operational Health Strip, 5 operational tabs (**Roster**, **Schedule & Timetable**, **Grades & Verify**, **Class Posts**, **Grade Analytics**), and Right Operational Rail.
+
+### Changed
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.16.0` to `0.17.0`.
+
+---
+
 ## [0.16.0] - 2026-12-10
 
 ### Added
