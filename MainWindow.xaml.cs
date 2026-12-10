@@ -2141,8 +2141,9 @@ public sealed partial class MainWindow : Window
         ShiftLockUserNameText.Text = user?.Name ?? "Administrator";
         ShiftLockMetaText.Text = $"{user?.RoleLabel ?? "Staff"} · Locked at {DateTime.Now:h:mm tt} · Open tabs preserved";
         ShiftUnlockPasswordBox.Password = string.Empty;
-        ShiftLockErrorText.Visibility = Visibility.Collapsed;
+        ShiftLockErrorBanner.Visibility = Visibility.Collapsed;
         ShiftLockOverlay.Visibility = Visibility.Visible;
+        AnimateShiftLockEntrance();
         TitleBarSearchBox.Visibility = Visibility.Collapsed;
         TitleBarRightControls.Visibility = Visibility.Collapsed;
         AppTitleBar.IsPaneToggleButtonVisible = false;
@@ -2157,7 +2158,7 @@ public sealed partial class MainWindow : Window
         _idleLockService.SetLockedState(false);
         ShiftLockOverlay.Visibility = Visibility.Collapsed;
         ShiftUnlockPasswordBox.Password = string.Empty;
-        ShiftLockErrorText.Visibility = Visibility.Collapsed;
+        ShiftLockErrorBanner.Visibility = Visibility.Collapsed;
 
         if (_session.IsAuthenticated && !_idMakerStandalone)
         {
@@ -2278,7 +2279,7 @@ public sealed partial class MainWindow : Window
     {
         ShiftUnlockPasswordButton.IsEnabled = false;
         ShiftUnlockHelloButton.IsEnabled = false;
-        ShiftLockErrorText.Visibility = Visibility.Collapsed;
+        ShiftLockErrorBanner.Visibility = Visibility.Collapsed;
 
         var (verified, message) = await _authService.VerifyShiftUnlockWithPasswordAsync(ShiftUnlockPasswordBox.Password);
 
@@ -2292,7 +2293,8 @@ public sealed partial class MainWindow : Window
         else
         {
             ShiftLockErrorText.Text = message ?? "Could not verify password.";
-            ShiftLockErrorText.Visibility = Visibility.Visible;
+            ShiftLockErrorBanner.Visibility = Visibility.Visible;
+            PlayShiftLockErrorShake();
             ShiftUnlockPasswordBox.SelectAll();
             ShiftUnlockPasswordBox.Focus(FocusState.Programmatic);
         }
@@ -2302,7 +2304,7 @@ public sealed partial class MainWindow : Window
     {
         ShiftUnlockPasswordButton.IsEnabled = false;
         ShiftUnlockHelloButton.IsEnabled = false;
-        ShiftLockErrorText.Visibility = Visibility.Collapsed;
+        ShiftLockErrorBanner.Visibility = Visibility.Collapsed;
 
         var (verified, _, message) = await _authService.VerifyShiftUnlockWithHelloAsync(
             $"Unlock {_brandingService.CurrentAppName} workstation");
@@ -2317,8 +2319,54 @@ public sealed partial class MainWindow : Window
         else
         {
             ShiftLockErrorText.Text = message ?? "Windows Hello verification failed.";
-            ShiftLockErrorText.Visibility = Visibility.Visible;
+            ShiftLockErrorBanner.Visibility = Visibility.Visible;
+            PlayShiftLockErrorShake();
         }
+    }
+
+    private void AnimateShiftLockEntrance()
+    {
+        if (EnterpriseVisualHelper.ReduceAnimations)
+        {
+            ShiftLockCard.Opacity = 1;
+            ShiftLockCardTransform.Y = 0;
+            return;
+        }
+
+        ShiftLockCard.Opacity = 0;
+        ShiftLockCardTransform.Y = 14;
+        var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut };
+        var fade = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation { From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(200), EasingFunction = ease };
+        var slide = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation { From = 14, To = 0, Duration = TimeSpan.FromMilliseconds(200), EasingFunction = ease };
+        var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(fade, ShiftLockCard);
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(fade, "Opacity");
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(slide, ShiftLockCardTransform);
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(slide, "Y");
+        sb.Children.Add(fade);
+        sb.Children.Add(slide);
+        sb.Begin();
+    }
+
+    private void PlayShiftLockErrorShake()
+    {
+        if (EnterpriseVisualHelper.ReduceAnimations)
+        {
+            return;
+        }
+
+        var anim = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimationUsingKeyFrames();
+        anim.KeyFrames.Add(new Microsoft.UI.Xaml.Media.Animation.DiscreteDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(0), Value = 0 });
+        anim.KeyFrames.Add(new Microsoft.UI.Xaml.Media.Animation.LinearDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(45), Value = -8 });
+        anim.KeyFrames.Add(new Microsoft.UI.Xaml.Media.Animation.LinearDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(95), Value = 8 });
+        anim.KeyFrames.Add(new Microsoft.UI.Xaml.Media.Animation.LinearDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(145), Value = -5 });
+        anim.KeyFrames.Add(new Microsoft.UI.Xaml.Media.Animation.LinearDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(195), Value = 5 });
+        anim.KeyFrames.Add(new Microsoft.UI.Xaml.Media.Animation.LinearDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(240), Value = 0 });
+        var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(anim, ShiftLockCardTransform);
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(anim, "X");
+        sb.Children.Add(anim);
+        sb.Begin();
     }
 
     private async void ShiftSwitchOperatorButton_Click(object sender, RoutedEventArgs e)

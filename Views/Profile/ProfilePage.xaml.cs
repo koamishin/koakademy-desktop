@@ -461,15 +461,29 @@ public sealed partial class ProfilePage : Page
             PasswordStrengthBar.Value = 0;
             PasswordStrengthLabelText.Text = string.Empty;
             PasswordStrengthHintText.Text = "Use 8+ chars with upper, number, and symbol.";
+            UpdatePasswordRuleBadge(PwRuleLenBadge, PwRuleLenIcon, PwRuleLenText, met: false);
+            UpdatePasswordRuleBadge(PwRuleUpperBadge, PwRuleUpperIcon, PwRuleUpperText, met: false);
+            UpdatePasswordRuleBadge(PwRuleDigitBadge, PwRuleDigitIcon, PwRuleDigitText, met: false);
+            UpdatePasswordRuleBadge(PwRuleSymBadge, PwRuleSymIcon, PwRuleSymText, met: false);
         }
         else
         {
+            var hasLen = pw.Length >= 8;
+            var hasUpper = pw.Any(char.IsUpper);
+            var hasDigit = pw.Any(char.IsDigit);
+            var hasSym = pw.Any(c => !char.IsLetterOrDigit(c));
+
+            UpdatePasswordRuleBadge(PwRuleLenBadge, PwRuleLenIcon, PwRuleLenText, hasLen);
+            UpdatePasswordRuleBadge(PwRuleUpperBadge, PwRuleUpperIcon, PwRuleUpperText, hasUpper);
+            UpdatePasswordRuleBadge(PwRuleDigitBadge, PwRuleDigitIcon, PwRuleDigitText, hasDigit);
+            UpdatePasswordRuleBadge(PwRuleSymBadge, PwRuleSymIcon, PwRuleSymText, hasSym);
+
             var score = 0;
-            if (pw.Length >= 8) score += 25;
+            if (hasLen) score += 25;
             if (pw.Length >= 12) score += 15;
-            if (pw.Any(char.IsUpper)) score += 20;
-            if (pw.Any(char.IsDigit)) score += 20;
-            if (pw.Any(c => !char.IsLetterOrDigit(c))) score += 20;
+            if (hasUpper) score += 20;
+            if (hasDigit) score += 20;
+            if (hasSym) score += 20;
 
             PasswordStrengthBar.Value = score;
             var (label, brushKey) = score switch
@@ -482,12 +496,13 @@ public sealed partial class ProfilePage : Page
 
             PasswordStrengthLabelText.Text = label;
             PasswordStrengthLabelText.Foreground = BrushOf(brushKey);
+            PasswordStrengthBar.Foreground = BrushOf(brushKey);
 
             var missing = new List<string>();
-            if (pw.Length < 8) missing.Add("8+ chars");
-            if (!pw.Any(char.IsUpper)) missing.Add("uppercase");
-            if (!pw.Any(char.IsDigit)) missing.Add("number");
-            if (!pw.Any(c => !char.IsLetterOrDigit(c))) missing.Add("symbol");
+            if (!hasLen) missing.Add("8+ chars");
+            if (!hasUpper) missing.Add("uppercase");
+            if (!hasDigit) missing.Add("number");
+            if (!hasSym) missing.Add("symbol");
 
             PasswordStrengthHintText.Text = missing.Count == 0
                 ? "Great password — meets all security guidelines."
@@ -505,6 +520,15 @@ public sealed partial class ProfilePage : Page
         {
             PasswordMatchHintText.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private void UpdatePasswordRuleBadge(Border badge, FontIcon icon, TextBlock text, bool met)
+    {
+        badge.Background = BrushOf(met ? "KoSuccessSoftBrush" : "KoSurfaceCardBrush");
+        badge.BorderBrush = BrushOf(met ? "KoSuccessBrush" : "KoHairlineBorderBrush");
+        icon.Glyph = met ? "\uE73E" : "\uE91F";
+        icon.Foreground = BrushOf(met ? "KoSuccessBrush" : "TextFillColorTertiaryBrush");
+        text.Foreground = BrushOf(met ? "KoSuccessBrush" : "TextFillColorSecondaryBrush");
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -803,9 +827,10 @@ public sealed partial class ProfilePage : Page
 
         _activeTotpSetup = res.Data;
         TotpSecretText.Text = res.Data.Secret;
-        TotpVerifyCodeBox.Text = string.Empty;
+        TotpVerifyCodeInput.Clear();
         TotpSetupContainer.Visibility = Visibility.Visible;
         await LoadQrDataUriAsync(res.Data.QrCode);
+        TotpVerifyCodeInput.FocusFirst();
     }
 
     private async Task LoadQrDataUriAsync(string? dataUri)
@@ -835,13 +860,24 @@ public sealed partial class ProfilePage : Page
         }
     }
 
+    private async void TotpVerifyCodeInput_EnterPressed(object? sender, EventArgs e)
+    {
+        await ExecuteConfirmTotpAsync();
+    }
+
     private async void ConfirmTotpButton_Click(object sender, RoutedEventArgs e)
     {
+        await ExecuteConfirmTotpAsync();
+    }
+
+    private async Task ExecuteConfirmTotpAsync()
+    {
         if (_activeTotpSetup is null) return;
-        var code = TotpVerifyCodeBox.Text.Trim();
+        var code = TotpVerifyCodeInput.Code.Trim();
         if (code.Length < 6)
         {
-            ShowFeedback(InfoBarSeverity.Warning, "Enter the 6-digit code from your authenticator app.");
+            TotpVerifyCodeInput.PlayErrorShake();
+            ShowFeedback(InfoBarSeverity.Warning, "Enter all 6 digits from your authenticator app.");
             return;
         }
 
@@ -852,6 +888,7 @@ public sealed partial class ProfilePage : Page
         if (res.IsSuccess && res.Data is not null)
         {
             _activeTotpSetup = null;
+            TotpVerifyCodeInput.Clear();
             TotpSetupContainer.Visibility = Visibility.Collapsed;
             ApplyMfaSummary(res.Data.Data);
             ShowRecoveryCodes(res.Data.RecoveryCodes);
@@ -859,6 +896,7 @@ public sealed partial class ProfilePage : Page
         }
         else
         {
+            TotpVerifyCodeInput.PlayErrorShake();
             ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Invalid verification code.");
         }
     }
@@ -926,7 +964,43 @@ public sealed partial class ProfilePage : Page
     private void ShowRecoveryCodes(List<string>? codes)
     {
         if (codes is not { Count: > 0 }) return;
-        RecoveryCodesText.Text = string.Join("   ·   ", codes);
+        RecoveryCodesText.Text = string.Join(Environment.NewLine, codes);
+        RecoveryCodesGrid.Children.Clear();
+        RecoveryCodesGrid.ColumnDefinitions.Clear();
+        RecoveryCodesGrid.RowDefinitions.Clear();
+        RecoveryCodesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        RecoveryCodesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var rows = (codes.Count + 1) / 2;
+        for (var r = 0; r < rows; r++)
+        {
+            RecoveryCodesGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        }
+
+        for (var i = 0; i < codes.Count; i++)
+        {
+            var chip = new Border
+            {
+                Padding = new Thickness(10, 6, 10, 6),
+                Background = BrushOf("KoSurfaceCardBrush"),
+                BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Child = new TextBlock
+                {
+                    Text = codes[i],
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    IsTextSelectionEnabled = true,
+                },
+            };
+            Grid.SetRow(chip, i / 2);
+            Grid.SetColumn(chip, i % 2);
+            RecoveryCodesGrid.Children.Add(chip);
+        }
+
         RecoveryCodesContainer.Visibility = Visibility.Visible;
     }
 

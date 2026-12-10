@@ -3,6 +3,7 @@
     x:Class="KoAkademyDesktop.Views.Profile.ProfilePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:authControls="using:KoAkademyDesktop.Views.Auth.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
@@ -477,8 +478,12 @@
                             <Button
                                 x:Name="SaveCounterIdentityButton"
                                 HorizontalAlignment="Stretch"
-                                Click="SaveCounterIdentityButton_Click"
-                                Content="Save Counter Identity" />
+                                Click="SaveCounterIdentityButton_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon FontSize="12" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE74E;" />
+                                    <TextBlock Text="Save Counter Identity" />
+                                </StackPanel>
+                            </Button>
                         </StackPanel>
                     </Border>
 
@@ -520,51 +525,111 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Left Column: Change Password with Live Strength Meter -->
-                <Border Grid.Column="0" Padding="22,18" VerticalAlignment="Top" Style="{StaticResource KoCardBorderStyle}">
+                <!-- Left Column: Change Password with Live Visual Strength Meter & Requirement Chips -->
+                <Border Grid.Column="0" Padding="22,20" VerticalAlignment="Top" Style="{StaticResource KoCardBorderStyle}">
                     <StackPanel Spacing="14">
-                        <StackPanel Spacing="2">
-                            <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Change Password" />
-                            <TextBlock
-                                Style="{StaticResource KoCaptionMutedStyle}"
-                                Text="Updating your password signs out all other active devices and API tokens."
-                                TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Border
+                                Width="38"
+                                Height="38"
+                                Background="{ThemeResource KoInfoSoftBrush}"
+                                CornerRadius="9"
+                                VerticalAlignment="Center">
+                                <FontIcon
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    FontSize="16"
+                                    Foreground="{ThemeResource KoIconIndigoBrush}"
+                                    Glyph="&#xE72E;" />
+                            </Border>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Change Password" />
+                                <TextBlock
+                                    Style="{StaticResource KoCaptionMutedStyle}"
+                                    Text="Updating your password signs out all other active devices and API tokens."
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
                         </StackPanel>
 
                         <PasswordBox
                             x:Name="CurrentPasswordBox"
+                            CornerRadius="7"
                             Header="Current Password"
+                            PasswordRevealMode="Peek"
                             PlaceholderText="Enter current password..." />
 
                         <PasswordBox
                             x:Name="NewPasswordBox"
+                            CornerRadius="7"
                             Header="New Password"
                             PasswordChanged="PasswordInputs_PasswordChanged"
+                            PasswordRevealMode="Peek"
                             PlaceholderText="Minimum 8 characters..." />
 
-                        <!-- Live Password Strength Meter -->
-                        <StackPanel Spacing="5">
-                            <Grid>
-                                <TextBlock
-                                    x:Name="PasswordStrengthHintText"
-                                    FontSize="11.5"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="Use 8+ chars with upper, number, and symbol." />
-                                <TextBlock
-                                    x:Name="PasswordStrengthLabelText"
-                                    HorizontalAlignment="Right"
-                                    FontSize="11.5"
-                                    FontWeight="SemiBold"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="" />
-                            </Grid>
-                            <ProgressBar x:Name="PasswordStrengthBar" Maximum="100" Value="0" />
-                        </StackPanel>
+                        <!-- Live Password Strength Meter + Requirement Chips -->
+                        <Border
+                            Padding="12,10"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <StackPanel Spacing="8">
+                                <Grid>
+                                    <TextBlock
+                                        x:Name="PasswordStrengthHintText"
+                                        FontSize="11.5"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="Use 8+ chars with upper, number, and symbol." />
+                                    <TextBlock
+                                        x:Name="PasswordStrengthLabelText"
+                                        HorizontalAlignment="Right"
+                                        FontSize="11.5"
+                                        FontWeight="SemiBold"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="" />
+                                </Grid>
+                                <ProgressBar x:Name="PasswordStrengthBar" Height="5" CornerRadius="3" Maximum="100" Value="0" />
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="PwRuleLenBadge" Grid.Column="0" Padding="6,3" Background="{ThemeResource KoSurfaceCardBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="5">
+                                        <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="4">
+                                            <FontIcon x:Name="PwRuleLenIcon" FontSize="9.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE91F;" />
+                                            <TextBlock x:Name="PwRuleLenText" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="8+ chars" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border x:Name="PwRuleUpperBadge" Grid.Column="1" Padding="6,3" Background="{ThemeResource KoSurfaceCardBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="5">
+                                        <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="4">
+                                            <FontIcon x:Name="PwRuleUpperIcon" FontSize="9.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE91F;" />
+                                            <TextBlock x:Name="PwRuleUpperText" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Upper" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border x:Name="PwRuleDigitBadge" Grid.Column="2" Padding="6,3" Background="{ThemeResource KoSurfaceCardBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="5">
+                                        <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="4">
+                                            <FontIcon x:Name="PwRuleDigitIcon" FontSize="9.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE91F;" />
+                                            <TextBlock x:Name="PwRuleDigitText" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Number" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border x:Name="PwRuleSymBadge" Grid.Column="3" Padding="6,3" Background="{ThemeResource KoSurfaceCardBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="5">
+                                        <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="4">
+                                            <FontIcon x:Name="PwRuleSymIcon" FontSize="9.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE91F;" />
+                                            <TextBlock x:Name="PwRuleSymText" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Symbol" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
 
                         <PasswordBox
                             x:Name="ConfirmPasswordBox"
+                            CornerRadius="7"
                             Header="Confirm New Password"
                             PasswordChanged="PasswordInputs_PasswordChanged"
+                            PasswordRevealMode="Peek"
                             PlaceholderText="Re-enter new password..." />
 
                         <TextBlock
@@ -575,22 +640,44 @@
 
                         <Button
                             x:Name="ChangePasswordButton"
+                            Height="38"
+                            Padding="16,0"
                             HorizontalAlignment="Left"
                             Click="ChangePasswordButton_Click"
-                            Content="Update Password"
-                            Style="{StaticResource AccentButtonStyle}" />
+                            CornerRadius="7"
+                            Style="{StaticResource KoPrimaryButtonStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <FontIcon FontSize="12" Glyph="&#xE72E;" />
+                                <TextBlock FontWeight="SemiBold" Text="Update Password" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Border>
 
-                <!-- Right Column: Two-Factor Authentication (MFA) -->
-                <Border Grid.Column="1" Padding="22,18" VerticalAlignment="Top" Style="{StaticResource KoCardBorderStyle}">
-                    <StackPanel Spacing="16">
+                <!-- Right Column: Visual Two-Factor Authentication (MFA) Studio -->
+                <Border Grid.Column="1" Padding="22,20" VerticalAlignment="Top" Style="{StaticResource KoCardBorderStyle}">
+                    <StackPanel Spacing="14">
                         <Grid ColumnSpacing="10">
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Spacing="2">
+                            <Border
+                                Grid.Column="0"
+                                Width="38"
+                                Height="38"
+                                Background="{ThemeResource KoSuccessSoftBrush}"
+                                CornerRadius="9"
+                                VerticalAlignment="Center">
+                                <FontIcon
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    FontSize="16"
+                                    Foreground="{ThemeResource KoIconEmeraldBrush}"
+                                    Glyph="&#xEA18;" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Two-Factor Authentication" />
                                 <TextBlock
                                     x:Name="MfaOverviewStatusText"
@@ -600,7 +687,7 @@
                             </StackPanel>
                             <Border
                                 x:Name="MfaStatePill"
-                                Grid.Column="1"
+                                Grid.Column="2"
                                 VerticalAlignment="Center"
                                 Background="{ThemeResource KoSurfaceSubtleBrush}"
                                 Style="{StaticResource KoPillBadgeStyle}">
@@ -608,149 +695,284 @@
                             </Border>
                         </Grid>
 
-                        <Grid ColumnSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock FontSize="13" FontWeight="SemiBold" Text="Require 2FA Challenge on Sign-In" />
-                                <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Prompt for a second factor when signing in on a new PC." TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch
-                                x:Name="MfaProtectionToggle"
-                                Grid.Column="1"
-                                MinWidth="0"
-                                OffContent="Paused"
-                                OnContent="Active"
-                                Toggled="MfaProtectionToggle_Toggled" />
-                        </Grid>
+                        <!-- Method Tile 1: Require 2FA Challenge -->
+                        <Border
+                            Padding="13,11"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="32" Height="32" Background="{ThemeResource KoSurfaceCardBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="7" VerticalAlignment="Center">
+                                    <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13.5" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE8D7;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Require 2FA Challenge on Sign-In" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Prompt for a second factor when signing in on a new PC." TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="MfaProtectionToggle"
+                                    Grid.Column="2"
+                                    MinWidth="0"
+                                    OffContent="Paused"
+                                    OnContent="Active"
+                                    Toggled="MfaProtectionToggle_Toggled" />
+                            </Grid>
+                        </Border>
 
-                        <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+                        <!-- Method Tile 2: Email One-Time Codes -->
+                        <Border
+                            Padding="13,11"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="32" Height="32" Background="{ThemeResource KoSurfaceCardBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="7" VerticalAlignment="Center">
+                                    <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13.5" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE715;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Email One-Time Codes" />
+                                    <TextBlock x:Name="MfaEmailSubtitleText" Style="{StaticResource KoCaptionMutedStyle}" Text="Send 6-digit verification codes to your email." TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="MfaEmailToggle"
+                                    Grid.Column="2"
+                                    MinWidth="0"
+                                    OffContent="Off"
+                                    OnContent="On"
+                                    Toggled="MfaEmailToggle_Toggled" />
+                            </Grid>
+                        </Border>
 
-                        <Grid ColumnSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock FontSize="13" FontWeight="SemiBold" Text="Email One-Time Codes" />
-                                <TextBlock x:Name="MfaEmailSubtitleText" Style="{StaticResource KoCaptionMutedStyle}" Text="Send 6-digit verification codes to your email." TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch
-                                x:Name="MfaEmailToggle"
-                                Grid.Column="1"
-                                MinWidth="0"
-                                OffContent="Off"
-                                OnContent="On"
-                                Toggled="MfaEmailToggle_Toggled" />
-                        </Grid>
-
-                        <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
-
-                        <!-- Authenticator App (TOTP) -->
-                        <StackPanel Spacing="10">
-                            <StackPanel Spacing="2">
-                                <TextBlock FontSize="13" FontWeight="SemiBold" Text="Authenticator App (TOTP)" />
-                                <TextBlock
-                                    x:Name="MfaAppSubtitleText"
-                                    Style="{StaticResource KoCaptionMutedStyle}"
-                                    Text="Use Google Authenticator, Microsoft Authenticator, or 1Password."
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button
-                                    x:Name="BeginTotpSetupButton"
-                                    Click="BeginTotpSetupButton_Click"
-                                    Content="Set Up App"
-                                    Style="{StaticResource AccentButtonStyle}" />
-                                <Button
-                                    x:Name="RegenerateRecoveryButton"
-                                    Click="RegenerateRecoveryButton_Click"
-                                    Content="Regenerate Codes"
-                                    Visibility="Collapsed" />
-                                <Button
-                                    x:Name="DisableTotpButton"
-                                    Click="DisableTotpButton_Click"
-                                    Content="Disable App"
-                                    Visibility="Collapsed" />
-                            </StackPanel>
-
-                            <!-- Inline TOTP QR Setup Box -->
-                            <Border
-                                x:Name="TotpSetupContainer"
-                                Padding="14"
-                                Background="{ThemeResource KoSurfaceSubtleBrush}"
-                                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Visibility="Collapsed">
-                                <StackPanel Spacing="12">
-                                    <Border
-                                        Width="156"
-                                        Height="156"
-                                        HorizontalAlignment="Center"
-                                        Padding="8"
-                                        Background="White"
-                                        CornerRadius="8">
-                                        <Image x:Name="TotpQrImage" Stretch="Uniform" />
+                        <!-- Method Tile 3: Authenticator App (TOTP) -->
+                        <Border
+                            Padding="13,12"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <StackPanel Spacing="12">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="32" Height="32" Background="{ThemeResource KoSurfaceCardBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="7" VerticalAlignment="Top">
+                                        <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13.5" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8EA;" />
                                     </Border>
+                                    <StackPanel Grid.Column="1" Spacing="2">
+                                        <TextBlock FontSize="13" FontWeight="SemiBold" Text="Authenticator App (TOTP)" />
+                                        <TextBlock
+                                            x:Name="MfaAppSubtitleText"
+                                            Style="{StaticResource KoCaptionMutedStyle}"
+                                            Text="Use Google Authenticator, Microsoft Authenticator, or 1Password."
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Grid>
 
-                                    <StackPanel Spacing="4">
-                                        <TextBlock FontSize="12" FontWeight="SemiBold" Text="Scan QR code or enter manual setup key:" />
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <TextBlock
-                                                x:Name="TotpSecretText"
-                                                VerticalAlignment="Center"
-                                                FontFamily="Cascadia Mono, Consolas"
-                                                FontSize="12"
-                                                FontWeight="SemiBold"
-                                                IsTextSelectionEnabled="True"
-                                                Text="" />
-                                            <Button Height="26" Padding="8,0" Click="CopyTotpSecretButton_Click" Content="Copy" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button
+                                        x:Name="BeginTotpSetupButton"
+                                        Height="34"
+                                        Padding="13,0"
+                                        Click="BeginTotpSetupButton_Click"
+                                        CornerRadius="7"
+                                        Style="{StaticResource KoPrimaryButtonStyle}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="12" Glyph="&#xED14;" />
+                                            <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Set Up App" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button
+                                        x:Name="RegenerateRecoveryButton"
+                                        Height="34"
+                                        Padding="11,0"
+                                        Click="RegenerateRecoveryButton_Click"
+                                        CornerRadius="7"
+                                        Visibility="Collapsed">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE72C;" />
+                                            <TextBlock FontSize="12.5" Text="Regenerate Codes" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button
+                                        x:Name="DisableTotpButton"
+                                        Height="34"
+                                        Padding="11,0"
+                                        Click="DisableTotpButton_Click"
+                                        CornerRadius="7"
+                                        Visibility="Collapsed">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE711;" />
+                                            <TextBlock FontSize="12.5" Text="Disable App" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+
+                                <!-- Visual 3-Step Inline TOTP QR Setup Stepper -->
+                                <Border
+                                    x:Name="TotpSetupContainer"
+                                    Padding="16"
+                                    Background="{ThemeResource KoSurfaceCardBrush}"
+                                    BorderBrush="{ThemeResource KoBrandAccentBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Visibility="Collapsed">
+                                    <StackPanel Spacing="14">
+                                        <!-- Step 1: Scan QR Code -->
+                                        <StackPanel Spacing="8">
+                                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                                <Border Width="20" Height="20" Background="{ThemeResource KoBrandAccentSoftBrush}" CornerRadius="10">
+                                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" FontWeight="Bold" Foreground="{ThemeResource KoBrandAccentTextBrush}" Text="1" />
+                                                </Border>
+                                                <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Scan QR code in your authenticator app" />
+                                            </StackPanel>
+
+                                            <Border
+                                                Width="166"
+                                                Height="166"
+                                                HorizontalAlignment="Center"
+                                                Padding="9"
+                                                Background="White"
+                                                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="10">
+                                                <Image x:Name="TotpQrImage" Stretch="Uniform" />
+                                            </Border>
+                                        </StackPanel>
+
+                                        <!-- Step 2: Manual Secret Key -->
+                                        <StackPanel Spacing="6">
+                                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                                <Border Width="20" Height="20" Background="{ThemeResource KoBrandAccentSoftBrush}" CornerRadius="10">
+                                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" FontWeight="Bold" Foreground="{ThemeResource KoBrandAccentTextBrush}" Text="2" />
+                                                </Border>
+                                                <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Or enter this setup key manually" />
+                                            </StackPanel>
+
+                                            <Border
+                                                Padding="10,7"
+                                                Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="7">
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock
+                                                        x:Name="TotpSecretText"
+                                                        Grid.Column="0"
+                                                        VerticalAlignment="Center"
+                                                        FontFamily="Cascadia Mono, Consolas"
+                                                        FontSize="12"
+                                                        FontWeight="SemiBold"
+                                                        IsTextSelectionEnabled="True"
+                                                        Text=""
+                                                        TextWrapping="Wrap" />
+                                                    <Button
+                                                        Grid.Column="1"
+                                                        Height="26"
+                                                        Padding="8,0"
+                                                        Click="CopyTotpSecretButton_Click"
+                                                        CornerRadius="5">
+                                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                                            <FontIcon FontSize="10.5" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE8C8;" />
+                                                            <TextBlock FontSize="11.5" Text="Copy" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                </Grid>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <!-- Step 3: Verify 6-Digit Segmented Code -->
+                                        <StackPanel Spacing="8">
+                                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                                <Border Width="20" Height="20" Background="{ThemeResource KoBrandAccentSoftBrush}" CornerRadius="10">
+                                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" FontWeight="Bold" Foreground="{ThemeResource KoBrandAccentTextBrush}" Text="3" />
+                                                </Border>
+                                                <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Enter the 6-digit code to activate" />
+                                            </StackPanel>
+
+                                            <authControls:OtpCodeInput
+                                                x:Name="TotpVerifyCodeInput"
+                                                EnterPressed="TotpVerifyCodeInput_EnterPressed" />
+
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <Button
+                                                    x:Name="ConfirmTotpButton"
+                                                    Height="34"
+                                                    Padding="14,0"
+                                                    Click="ConfirmTotpButton_Click"
+                                                    CornerRadius="7"
+                                                    Style="{StaticResource KoPrimaryButtonStyle}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <FontIcon FontSize="11.5" Glyph="&#xE73E;" />
+                                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Verify &amp; Enable" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button
+                                                    Height="34"
+                                                    Padding="12,0"
+                                                    Click="CancelTotpSetupButton_Click"
+                                                    CornerRadius="7">
+                                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE711;" />
+                                                        <TextBlock FontSize="12.5" Text="Cancel" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </StackPanel>
                                         </StackPanel>
                                     </StackPanel>
+                                </Border>
 
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBox
-                                            x:Name="TotpVerifyCodeBox"
-                                            Width="140"
-                                            FontFamily="Cascadia Mono, Consolas"
-                                            PlaceholderText="6-digit code" />
-                                        <Button
-                                            x:Name="ConfirmTotpButton"
-                                            Click="ConfirmTotpButton_Click"
-                                            Content="Verify"
-                                            Style="{StaticResource AccentButtonStyle}" />
-                                        <Button Click="CancelTotpSetupButton_Click" Content="Cancel" />
+                                <!-- Visual One-Time Recovery Codes Vault -->
+                                <Border
+                                    x:Name="RecoveryCodesContainer"
+                                    Padding="14"
+                                    Background="{ThemeResource KoWarningSoftBrush}"
+                                    BorderBrush="{ThemeResource KoWarningBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="9"
+                                    Visibility="Collapsed">
+                                    <StackPanel Spacing="10">
+                                        <Grid>
+                                            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                                <FontIcon FontSize="13.5" Foreground="{ThemeResource KoWarningBrush}" Glyph="&#xE7BA;" />
+                                                <TextBlock FontWeight="SemiBold" Foreground="{ThemeResource KoWarningBrush}" Text="Save Your One-Time Recovery Codes" />
+                                            </StackPanel>
+                                            <Button
+                                                HorizontalAlignment="Right"
+                                                Height="26"
+                                                Padding="9,0"
+                                                Click="CopyRecoveryCodesButton_Click"
+                                                CornerRadius="5">
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <FontIcon FontSize="10.5" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE8C8;" />
+                                                    <TextBlock FontSize="11.5" Text="Copy All" />
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
+                                        <Grid x:Name="RecoveryCodesGrid" ColumnSpacing="8" RowSpacing="6" />
+                                        <TextBlock
+                                            x:Name="RecoveryCodesText"
+                                            Visibility="Collapsed" />
                                     </StackPanel>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- One-Time Recovery Codes Vault -->
-                            <Border
-                                x:Name="RecoveryCodesContainer"
-                                Padding="14"
-                                Background="{ThemeResource KoWarningSoftBrush}"
-                                BorderBrush="{ThemeResource KoWarningBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Visibility="Collapsed">
-                                <StackPanel Spacing="8">
-                                    <Grid>
-                                        <TextBlock FontWeight="SemiBold" Foreground="{ThemeResource KoWarningBrush}" Text="Save Your One-Time Recovery Codes" />
-                                        <Button HorizontalAlignment="Right" Height="26" Padding="8,0" Click="CopyRecoveryCodesButton_Click" Content="Copy" />
-                                    </Grid>
-                                    <TextBlock
-                                        x:Name="RecoveryCodesText"
-                                        FontFamily="Cascadia Mono, Consolas"
-                                        FontSize="12"
-                                        IsTextSelectionEnabled="True"
-                                        TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </Border>
             </Grid>
@@ -777,8 +999,12 @@
                                 x:Name="SignOutAllDevicesButton"
                                 Grid.Column="1"
                                 VerticalAlignment="Center"
-                                Click="SignOutAllDevicesButton_Click"
-                                Content="Sign Out All Devices" />
+                                Click="SignOutAllDevicesButton_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon FontSize="12" Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xF3B1;" />
+                                    <TextBlock Text="Sign Out All Devices" />
+                                </StackPanel>
+                            </Button>
                         </Grid>
 
                         <!-- Highlighted Current Workstation Section -->

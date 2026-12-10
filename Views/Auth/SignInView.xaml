@@ -3,299 +3,695 @@
     x:Class="KoAkademyDesktop.Views.Auth.SignInView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:authControls="using:KoAkademyDesktop.Views.Auth.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <Border
-            x:Name="SignInCard"
-            Width="400"
-            Padding="32,30,32,26"
-            Background="{ThemeResource KoSurfaceCardBrush}"
-            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
-            BorderThickness="1"
-            CornerRadius="14">
-            <StackPanel Spacing="18">
-                <!-- Minimal Brand Header -->
-                <StackPanel Spacing="10">
-                    <Grid HorizontalAlignment="Left">
-                        <Border
-                            x:Name="BrandFallbackBadge"
-                            Width="40"
-                            Height="40"
-                            HorizontalAlignment="Left"
-                            Background="#F59E0B"
-                            CornerRadius="10">
-                            <TextBlock
-                                x:Name="BrandFallbackGlyph"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                FontSize="20"
-                                FontWeight="Bold"
-                                Foreground="#18181B"
-                                Text="K" />
-                        </Border>
-                        <Border
-                            x:Name="BrandLogoContainer"
-                            Width="44"
-                            Height="44"
-                            HorizontalAlignment="Left"
-                            CornerRadius="10"
-                            Visibility="Collapsed">
-                            <Image
-                                x:Name="BrandLogoImage"
-                                Width="40"
-                                Height="40"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Stretch="Uniform" />
-                        </Border>
-                    </Grid>
-                    <StackPanel Spacing="3">
-                        <TextBlock
-                            x:Name="FormHeading"
-                            FontSize="20"
-                            FontWeight="SemiBold"
-                            MaxLines="2"
-                            Text="KoAkademy"
-                            TextTrimming="CharacterEllipsis"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            x:Name="FormSubheading"
-                            Style="{StaticResource KoCaptionMutedStyle}"
-                            Text="Sign in to Administration" />
-                    </StackPanel>
-                </StackPanel>
+    <Grid>
+        <!-- Subtle Ambient Depth Backdrop (Clean, non-intrusive Fluent 2 glow) -->
+        <Grid IsHitTestVisible="False">
+            <Ellipse
+                Width="520"
+                Height="520"
+                Margin="-180,-140,0,0"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Fill="{ThemeResource KoBrandAccentSoftBrush}"
+                Opacity="0.55" />
+            <Ellipse
+                Width="460"
+                Height="460"
+                Margin="0,0,-160,-140"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Fill="{ThemeResource KoInfoSoftBrush}"
+                Opacity="0.5" />
+        </Grid>
 
-                <!-- Inline Feedback (Hidden unless needed) -->
-                <InfoBar
-                    x:Name="AuthInfoBar"
-                    IsClosable="True"
-                    IsOpen="False"
-                    Severity="Error" />
-
-                <!-- Step 1: Credentials + Enabled Social Providers -->
-                <StackPanel x:Name="CredentialsPanel" Spacing="14">
-                    <TextBox
-                        x:Name="EmailTextBox"
-                        AutomationProperties.Name="Staff Email Address"
-                        Header="Email"
-                        InputScope="EmailSmtpAddress"
-                        KeyDown="CredentialInput_KeyDown"
-                        PlaceholderText="admin@school.edu" />
-
-                    <PasswordBox
-                        x:Name="PasswordInput"
-                        AutomationProperties.Name="Password"
-                        Header="Password"
-                        KeyDown="CredentialInput_KeyDown"
-                        PlaceholderText="Enter your password" />
-
-                    <CheckBox
-                        x:Name="KeepSignedInCheckBox"
-                        AutomationProperties.Name="Keep me signed in on this PC"
-                        Content="Keep me signed in on this PC"
-                        IsChecked="True" />
-
-                    <Button
-                        x:Name="SignInButton"
-                        Height="40"
-                        Margin="0,4,0,0"
-                        HorizontalAlignment="Stretch"
-                        AutomationProperties.Name="Sign In"
-                        Click="SignInButton_Click"
-                        Style="{StaticResource KoPrimaryButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <ProgressRing
-                                x:Name="SignInSpinner"
-                                Width="15"
-                                Height="15"
-                                IsActive="False"
-                                Visibility="Collapsed" />
-                            <TextBlock
-                                x:Name="SignInButtonLabel"
-                                FontWeight="SemiBold"
-                                Text="Sign In" />
-                        </StackPanel>
-                    </Button>
-
-                    <!-- Dynamic Social Login Section (Shown only when server has enabled providers) -->
-                    <StackPanel x:Name="SocialLoginSection" Spacing="10" Visibility="Collapsed">
-                        <Grid Margin="0,2,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Height="1" VerticalAlignment="Center" Background="{ThemeResource KoHairlineBorderBrush}" />
-                            <TextBlock Grid.Column="1" Margin="10,0" Style="{StaticResource KoCaptionMutedStyle}" Text="or continue with" />
-                            <Border Grid.Column="2" Height="1" VerticalAlignment="Center" Background="{ThemeResource KoHairlineBorderBrush}" />
-                        </Grid>
-
-                        <StackPanel x:Name="SocialProvidersPanel" Spacing="8" />
-                    </StackPanel>
-                </StackPanel>
-
-                <!-- Waiting for Browser OAuth Overlay -->
-                <StackPanel x:Name="SocialWaitingPanel" Spacing="14" Visibility="Collapsed">
-                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                        <ProgressRing Width="18" Height="18" IsActive="True" />
-                        <TextBlock
-                            x:Name="SocialWaitingLabel"
-                            FontSize="13.5"
-                            Text="Continue sign-in in your browser..."
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                    <TextBlock
-                        Style="{StaticResource KoCaptionMutedStyle}"
-                        Text="You will return here automatically once verification finishes."
-                        TextWrapping="Wrap" />
-                    <Button
-                        x:Name="CancelSocialButton"
-                        HorizontalAlignment="Left"
-                        AutomationProperties.Name="Cancel Social Sign In"
-                        Click="CancelSocialButton_Click"
-                        Content="Cancel" />
-                </StackPanel>
-
-                <!-- Step 2: Two-Factor Verification (Supports TOTP, Email OTP, Recovery Code) -->
-                <StackPanel x:Name="MfaPanel" Spacing="14" Visibility="Collapsed">
-                    <!-- Clean Method Switcher (Only shown when multiple MFA methods exist) -->
-                    <StackPanel
-                        x:Name="MfaMethodTabsPanel"
-                        Orientation="Horizontal"
-                        Spacing="6"
-                        Visibility="Collapsed" />
-
-                    <TextBlock
-                        x:Name="MfaMethodDescription"
-                        Style="{StaticResource KoCaptionMutedStyle}"
-                        Text="Enter the 6-digit code from your authenticator app."
-                        TextWrapping="Wrap" />
-
-                    <TextBox
-                        x:Name="MfaCodeTextBox"
-                        AutomationProperties.Name="Two-Factor Verification Code"
-                        FontFamily="Cascadia Mono, Consolas"
-                        FontSize="18"
-                        Header="Verification Code"
-                        KeyDown="MfaInput_KeyDown"
-                        PlaceholderText="000000" />
-
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button
-                            x:Name="VerifyMfaButton"
-                            Height="36"
-                            AutomationProperties.Name="Verify and Sign In"
-                            Click="VerifyMfaButton_Click"
-                            Style="{StaticResource AccentButtonStyle}">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <ProgressRing
-                                    x:Name="MfaSpinner"
-                                    Width="14"
-                                    Height="14"
-                                    IsActive="False"
-                                    Visibility="Collapsed" />
-                                <TextBlock FontWeight="SemiBold" Text="Verify" />
-                            </StackPanel>
-                        </Button>
-
-                        <Button
-                            x:Name="SendEmailCodeButton"
-                            Height="36"
-                            AutomationProperties.Name="Send Email Verification Code"
-                            Click="SendEmailCodeButton_Click"
-                            Content="Send code"
-                            Visibility="Collapsed" />
-
-                        <Button
-                            x:Name="BackToLoginButton"
-                            Height="36"
-                            AutomationProperties.Name="Back to Sign In"
-                            Click="BackToLoginButton_Click"
-                            Content="Back" />
-                    </StackPanel>
-                </StackPanel>
-
-                <!-- Quiet Footer: Server Selector Pill & Offline Preview -->
+        <ScrollViewer
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <Grid Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <!-- Compact Enterprise Workspace Card -->
                 <Border
-                    Margin="0,2,0,0"
-                    Padding="0,14,0,0"
-                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
-                    BorderThickness="0,1,0,0">
-                    <Grid>
-                        <Button
-                            x:Name="ServerPickerButton"
-                            Padding="8,5"
-                            HorizontalAlignment="Left"
-                            AutomationProperties.Name="Select Institution Server"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            CornerRadius="6">
-                            <Button.Flyout>
-                                <MenuFlyout x:Name="ServerPickerFlyout" />
-                            </Button.Flyout>
-                            <StackPanel Orientation="Horizontal" Spacing="7">
-                                <Ellipse
-                                    x:Name="ServerStatusDot"
-                                    Width="7"
-                                    Height="7"
-                                    VerticalAlignment="Center"
-                                    Fill="#A1A1AA" />
-                                <TextBlock
-                                    x:Name="ServerStatusLabel"
-                                    MaxWidth="210"
-                                    FontSize="12"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="Local Development"
-                                    TextTrimming="CharacterEllipsis" />
-                                <FontIcon
-                                    FontSize="9"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Glyph="&#xE70D;" />
-                            </StackPanel>
-                        </Button>
+                    x:Name="SignInCard"
+                    Width="440"
+                    Padding="0"
+                    Background="{ThemeResource KoSurfaceCardBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16">
+                    <Border.RenderTransform>
+                        <TranslateTransform x:Name="CardEntranceTransform" Y="0" />
+                    </Border.RenderTransform>
 
-                        <StackPanel
-                            x:Name="LockedServerIndicator"
-                            Padding="4,5"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Locked Default Server"
-                            Orientation="Horizontal"
-                            Spacing="7"
-                            Visibility="Collapsed">
-                            <FontIcon
-                                FontSize="10.5"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Glyph="&#xE72E;" />
-                            <Ellipse
-                                x:Name="LockedServerStatusDot"
-                                Width="7"
-                                Height="7"
-                                VerticalAlignment="Center"
-                                Fill="#A1A1AA" />
-                            <TextBlock
-                                x:Name="LockedServerLabel"
-                                MaxWidth="200"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="Default Server"
-                                TextTrimming="CharacterEllipsis" />
+                    <StackPanel Spacing="0">
+                        <!-- 1. Top Visual Server & Security Status Strip -->
+                        <Border
+                            Padding="18,10,16,10"
+                            Background="{ThemeResource KoToolbarSurfaceBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="0,0,0,1"
+                            CornerRadius="16,16,0,0">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Server Picker Pill -->
+                                <Button
+                                    x:Name="ServerPickerButton"
+                                    Grid.Column="0"
+                                    Padding="8,4,8,4"
+                                    HorizontalAlignment="Left"
+                                    AutomationProperties.Name="Select Institution Server"
+                                    Background="{ThemeResource KoSurfaceCardBrush}"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6">
+                                    <Button.Flyout>
+                                        <MenuFlyout x:Name="ServerPickerFlyout" Placement="BottomEdgeAlignedLeft" />
+                                    </Button.Flyout>
+                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                        <Ellipse
+                                            x:Name="ServerStatusDot"
+                                            Width="7.5"
+                                            Height="7.5"
+                                            VerticalAlignment="Center"
+                                            Fill="#A1A1AA" />
+                                        <FontIcon
+                                            FontSize="11"
+                                            Foreground="{ThemeResource KoIconCyanBrush}"
+                                            Glyph="&#xE774;" />
+                                        <TextBlock
+                                            x:Name="ServerStatusLabel"
+                                            MaxWidth="195"
+                                            FontSize="11.5"
+                                            FontWeight="SemiBold"
+                                            Text="Local Development"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <FontIcon
+                                            FontSize="8.5"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Glyph="&#xE70D;" />
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- Locked Default Server Pill -->
+                                <Border
+                                    x:Name="LockedServerIndicator"
+                                    Grid.Column="0"
+                                    Padding="8,4,10,4"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="Locked Default Server"
+                                    Background="{ThemeResource KoSurfaceCardBrush}"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                        <Ellipse
+                                            x:Name="LockedServerStatusDot"
+                                            Width="7.5"
+                                            Height="7.5"
+                                            VerticalAlignment="Center"
+                                            Fill="#A1A1AA" />
+                                        <FontIcon
+                                            FontSize="10.5"
+                                            Foreground="{ThemeResource KoIconAmberBrush}"
+                                            Glyph="&#xE72E;" />
+                                        <TextBlock
+                                            x:Name="LockedServerLabel"
+                                            MaxWidth="195"
+                                            FontSize="11.5"
+                                            FontWeight="SemiBold"
+                                            Text="Default Server"
+                                            TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Step / Security Status Badge -->
+                                <Border
+                                    x:Name="AuthStepBadge"
+                                    Grid.Column="1"
+                                    Padding="8,3,8,3"
+                                    VerticalAlignment="Center"
+                                    Background="{ThemeResource KoSuccessSoftBrush}"
+                                    CornerRadius="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon
+                                            x:Name="AuthStepBadgeIcon"
+                                            FontSize="10.5"
+                                            Foreground="{ThemeResource KoSuccessBrush}"
+                                            Glyph="&#xEA18;" />
+                                        <TextBlock
+                                            x:Name="AuthStepBadgeText"
+                                            FontSize="11"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource KoSuccessBrush}"
+                                            Text="TLS Encrypted" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- 2. Main Card Content Body -->
+                        <StackPanel Padding="28,24,28,22" Spacing="18">
+                            <!-- Brand / Step Identity Header -->
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Brand Logo / Step Visual Tile -->
+                                <Grid Grid.Column="0" VerticalAlignment="Center">
+                                    <Border
+                                        x:Name="BrandFallbackBadge"
+                                        Width="46"
+                                        Height="46"
+                                        Background="#F59E0B"
+                                        CornerRadius="12">
+                                        <TextBlock
+                                            x:Name="BrandFallbackGlyph"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            FontSize="22"
+                                            FontWeight="Bold"
+                                            Foreground="#18181B"
+                                            Text="K" />
+                                    </Border>
+                                    <Border
+                                        x:Name="BrandLogoContainer"
+                                        Width="48"
+                                        Height="48"
+                                        Padding="4"
+                                        Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                        BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="12"
+                                        Visibility="Collapsed">
+                                        <Image
+                                            x:Name="BrandLogoImage"
+                                            Width="38"
+                                            Height="38"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Stretch="Uniform" />
+                                    </Border>
+                                    <!-- Active MFA Hero Icon Tile (Shown during Step 2) -->
+                                    <Border
+                                        x:Name="MfaHeroTile"
+                                        Width="46"
+                                        Height="46"
+                                        Background="{ThemeResource KoInfoSoftBrush}"
+                                        BorderBrush="{ThemeResource KoIconIndigoBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="12"
+                                        Visibility="Collapsed">
+                                        <FontIcon
+                                            x:Name="MfaHeroIcon"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            FontSize="20"
+                                            Foreground="{ThemeResource KoIconIndigoBrush}"
+                                            Glyph="&#xEA18;" />
+                                    </Border>
+                                </Grid>
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock
+                                        x:Name="FormHeading"
+                                        FontSize="20"
+                                        FontWeight="SemiBold"
+                                        MaxLines="2"
+                                        Text="KoAkademy"
+                                        TextTrimming="CharacterEllipsis"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        x:Name="FormSubheading"
+                                        FontSize="12.5"
+                                        Style="{StaticResource KoCaptionMutedStyle}"
+                                        Text="Sign in to Administration Workspace"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Inline Feedback Banner -->
+                            <InfoBar
+                                x:Name="AuthInfoBar"
+                                IsClosable="True"
+                                IsOpen="False"
+                                Severity="Error" />
+
+                            <!-- ═══════════════════════════════════════════════════════ -->
+                            <!-- STEP 1: CREDENTIALS + SOCIAL OAUTH                      -->
+                            <!-- ═══════════════════════════════════════════════════════ -->
+                            <StackPanel x:Name="CredentialsPanel" Spacing="14">
+                                <StackPanel.RenderTransform>
+                                    <TranslateTransform x:Name="CredentialsTransform" Y="0" />
+                                </StackPanel.RenderTransform>
+
+                                <!-- Email Field with Semantic Icon Label -->
+                                <StackPanel Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon
+                                            FontSize="11.5"
+                                            Foreground="{ThemeResource KoIconTealBrush}"
+                                            Glyph="&#xE715;" />
+                                        <TextBlock
+                                            FontSize="12.5"
+                                            FontWeight="SemiBold"
+                                            Text="Staff Email Address" />
+                                    </StackPanel>
+                                    <TextBox
+                                        x:Name="EmailTextBox"
+                                        Height="38"
+                                        AutomationProperties.Name="Staff Email Address"
+                                        CornerRadius="7"
+                                        InputScope="EmailSmtpAddress"
+                                        KeyDown="CredentialInput_KeyDown"
+                                        PlaceholderText="admin@school.edu" />
+                                </StackPanel>
+
+                                <!-- Password Field with Semantic Icon Label -->
+                                <StackPanel Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon
+                                            FontSize="11.5"
+                                            Foreground="{ThemeResource KoIconIndigoBrush}"
+                                            Glyph="&#xE72E;" />
+                                        <TextBlock
+                                            FontSize="12.5"
+                                            FontWeight="SemiBold"
+                                            Text="Password" />
+                                    </StackPanel>
+                                    <PasswordBox
+                                        x:Name="PasswordInput"
+                                        Height="38"
+                                        AutomationProperties.Name="Password"
+                                        CornerRadius="7"
+                                        KeyDown="CredentialInput_KeyDown"
+                                        PasswordRevealMode="Peek"
+                                        PlaceholderText="Enter your password" />
+                                </StackPanel>
+
+                                <!-- Compact DPAPI Keep-Signed-In Strip -->
+                                <Border
+                                    Padding="11,7,11,7"
+                                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox
+                                            x:Name="KeepSignedInCheckBox"
+                                            Grid.Column="0"
+                                            MinWidth="0"
+                                            MinHeight="0"
+                                            Padding="7,0,0,0"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.Name="Keep me signed in on this PC"
+                                            Content="Keep me signed in on this PC"
+                                            FontSize="12.5"
+                                            IsChecked="True" />
+                                        <StackPanel
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Orientation="Horizontal"
+                                            Spacing="4"
+                                            ToolTipService.ToolTip="Session tokens are encrypted per-user with Windows DPAPI">
+                                            <FontIcon
+                                                FontSize="10.5"
+                                                Foreground="{ThemeResource KoIconEmeraldBrush}"
+                                                Glyph="&#xE8D7;" />
+                                            <TextBlock
+                                                FontSize="10.5"
+                                                FontWeight="SemiBold"
+                                                Foreground="{ThemeResource KoSuccessBrush}"
+                                                Text="DPAPI" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Primary Sign-In CTA -->
+                                <Button
+                                    x:Name="SignInButton"
+                                    Height="42"
+                                    Margin="0,2,0,0"
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.Name="Sign In"
+                                    Click="SignInButton_Click"
+                                    CornerRadius="8"
+                                    Style="{StaticResource KoPrimaryButtonStyle}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <ProgressRing
+                                            x:Name="SignInSpinner"
+                                            Width="15"
+                                            Height="15"
+                                            IsActive="False"
+                                            Visibility="Collapsed" />
+                                        <FontIcon
+                                            x:Name="SignInArrowIcon"
+                                            FontSize="13"
+                                            Glyph="&#xE8D7;" />
+                                        <TextBlock
+                                            x:Name="SignInButtonLabel"
+                                            FontSize="13.5"
+                                            FontWeight="SemiBold"
+                                            Text="Sign In to Workspace" />
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- Dynamic Social OAuth Providers -->
+                                <StackPanel x:Name="SocialLoginSection" Spacing="10" Visibility="Collapsed">
+                                    <Grid Margin="0,2,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Height="1" VerticalAlignment="Center" Background="{ThemeResource KoHairlineBorderBrush}" />
+                                        <TextBlock Grid.Column="1" Margin="10,0" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="or continue with" />
+                                        <Border Grid.Column="2" Height="1" VerticalAlignment="Center" Background="{ThemeResource KoHairlineBorderBrush}" />
+                                    </Grid>
+
+                                    <StackPanel x:Name="SocialProvidersPanel" Spacing="8" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- ═══════════════════════════════════════════════════════ -->
+                            <!-- BROWSER OAUTH WAITING STATE                             -->
+                            <!-- ═══════════════════════════════════════════════════════ -->
+                            <StackPanel x:Name="SocialWaitingPanel" Spacing="16" Visibility="Collapsed">
+                                <StackPanel.RenderTransform>
+                                    <TranslateTransform x:Name="SocialWaitingTransform" Y="0" />
+                                </StackPanel.RenderTransform>
+
+                                <Border
+                                    Padding="18,18"
+                                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10">
+                                    <StackPanel HorizontalAlignment="Center" Spacing="12">
+                                        <Grid HorizontalAlignment="Center">
+                                            <Border
+                                                Width="52"
+                                                Height="52"
+                                                Background="{ThemeResource KoInfoSoftBrush}"
+                                                CornerRadius="26" />
+                                            <ProgressRing Width="52" Height="52" IsActive="True" />
+                                            <FontIcon
+                                                x:Name="SocialWaitingIcon"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                FontSize="18"
+                                                Foreground="{ThemeResource KoIconBlueBrush}"
+                                                Glyph="&#xE774;" />
+                                        </Grid>
+
+                                        <StackPanel HorizontalAlignment="Center" Spacing="4">
+                                            <TextBlock
+                                                x:Name="SocialWaitingLabel"
+                                                HorizontalAlignment="Center"
+                                                FontSize="14"
+                                                FontWeight="SemiBold"
+                                                Text="Continue sign-in in your browser..."
+                                                TextAlignment="Center"
+                                                TextWrapping="Wrap" />
+                                            <TextBlock
+                                                HorizontalAlignment="Center"
+                                                FontSize="12"
+                                                Style="{StaticResource KoCaptionMutedStyle}"
+                                                Text="KoAkademy will unlock automatically as soon as your browser completes verification."
+                                                TextAlignment="Center"
+                                                TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Button
+                                    x:Name="CancelSocialButton"
+                                    Height="36"
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.Name="Cancel Social Sign In"
+                                    Click="CancelSocialButton_Click"
+                                    CornerRadius="7">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xE711;" />
+                                        <TextBlock FontSize="12.5" Text="Cancel Browser Sign-In" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- ═══════════════════════════════════════════════════════ -->
+                            <!-- STEP 2: VISUAL TWO-FACTOR VERIFICATION (MFA)            -->
+                            <!-- ═══════════════════════════════════════════════════════ -->
+                            <StackPanel x:Name="MfaPanel" Spacing="15" Visibility="Collapsed">
+                                <StackPanel.RenderTransform>
+                                    <TranslateTransform x:Name="MfaTransform" Y="0" />
+                                </StackPanel.RenderTransform>
+
+                                <!-- Visual 2-Step Verification Progress Indicator -->
+                                <Border
+                                    Padding="12,8"
+                                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                            <Border Width="18" Height="18" Background="{ThemeResource KoSuccessSoftBrush}" CornerRadius="9">
+                                                <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="9.5" Foreground="{ThemeResource KoSuccessBrush}" Glyph="&#xE73E;" />
+                                            </Border>
+                                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Text="Credentials" />
+                                        </StackPanel>
+
+                                        <Border Grid.Column="1" Height="1.5" VerticalAlignment="Center" Background="{ThemeResource KoBrandAccentBrush}" CornerRadius="1" Opacity="0.55" />
+
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                            <Border Width="18" Height="18" Background="{ThemeResource KoBrandAccentSoftBrush}" CornerRadius="9">
+                                                <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="9.5" Foreground="{ThemeResource KoBrandAccentTextBrush}" Glyph="&#xEA18;" />
+                                            </Border>
+                                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="2FA Verification" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Segmented Visual Method Switcher -->
+                                <Border
+                                    x:Name="MfaMethodSwitcherHost"
+                                    Padding="3"
+                                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Visibility="Collapsed">
+                                    <Grid x:Name="MfaMethodTabsPanel" ColumnSpacing="3" />
+                                </Border>
+
+                                <!-- Visual Method Guidance Strip + 1-Click Paste -->
+                                <Border
+                                    Padding="12,9"
+                                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8">
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <FontIcon
+                                            x:Name="MfaMethodHintIcon"
+                                            Grid.Column="0"
+                                            Margin="0,1,0,0"
+                                            VerticalAlignment="Top"
+                                            FontSize="14"
+                                            Foreground="{ThemeResource KoIconIndigoBrush}"
+                                            Glyph="&#xEA18;" />
+
+                                        <TextBlock
+                                            x:Name="MfaMethodDescription"
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            FontSize="12"
+                                            Style="{StaticResource KoCaptionMutedStyle}"
+                                            Text="Enter the 6-digit code from your authenticator app."
+                                            TextWrapping="Wrap" />
+
+                                        <Button
+                                            x:Name="PasteMfaCodeButton"
+                                            Grid.Column="2"
+                                            Height="26"
+                                            Padding="8,0"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.Name="Paste Verification Code from Clipboard"
+                                            Click="PasteMfaCodeButton_Click"
+                                            CornerRadius="5"
+                                            ToolTipService.ToolTip="Paste 6-digit code from clipboard">
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <FontIcon FontSize="10.5" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE77F;" />
+                                                <TextBlock FontSize="11" Text="Paste" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+                                </Border>
+
+                                <!-- 6-Digit Segmented OTP Input (Authenticator & Email Modes) -->
+                                <StackPanel x:Name="MfaOtpSection" Spacing="6">
+                                    <Grid>
+                                        <TextBlock
+                                            x:Name="MfaOtpLabel"
+                                            FontSize="12"
+                                            FontWeight="SemiBold"
+                                            Text="6-Digit Verification Code" />
+                                        <TextBlock
+                                            x:Name="MfaOtpProgressText"
+                                            HorizontalAlignment="Right"
+                                            Style="{StaticResource KoMonoTextStyle}"
+                                            FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="0 / 6 digits" />
+                                    </Grid>
+                                    <authControls:OtpCodeInput
+                                        x:Name="MfaOtpInput"
+                                        CodeChanged="MfaOtpInput_CodeChanged"
+                                        CodeCompleted="MfaOtpInput_CodeCompleted"
+                                        EnterPressed="MfaOtpInput_EnterPressed" />
+                                </StackPanel>
+
+                                <!-- Recovery Code Text Input (Recovery Mode Only) -->
+                                <StackPanel x:Name="MfaRecoverySection" Spacing="6" Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE72E;" />
+                                        <TextBlock FontSize="12" FontWeight="SemiBold" Text="Single-Use Recovery Code" />
+                                    </StackPanel>
+                                    <TextBox
+                                        x:Name="MfaCodeTextBox"
+                                        Height="42"
+                                        AutomationProperties.Name="Two-Factor Recovery Code"
+                                        CornerRadius="8"
+                                        FontFamily="Cascadia Mono, Consolas"
+                                        FontSize="16"
+                                        KeyDown="MfaInput_KeyDown"
+                                        PlaceholderText="xxxx-xxxx-xxxx" />
+                                </StackPanel>
+
+                                <!-- Verify Primary CTA -->
+                                <Button
+                                    x:Name="VerifyMfaButton"
+                                    Height="42"
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.Name="Verify and Sign In"
+                                    Click="VerifyMfaButton_Click"
+                                    CornerRadius="8"
+                                    Style="{StaticResource KoPrimaryButtonStyle}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <ProgressRing
+                                            x:Name="MfaSpinner"
+                                            Width="15"
+                                            Height="15"
+                                            IsActive="False"
+                                            Visibility="Collapsed" />
+                                        <FontIcon x:Name="VerifyMfaIcon" FontSize="12.5" Glyph="&#xE73E;" />
+                                        <TextBlock x:Name="VerifyMfaLabel" FontSize="13.5" FontWeight="SemiBold" Text="Verify &amp; Sign In" />
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- Secondary MFA Actions Row -->
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Button
+                                        x:Name="SendEmailCodeButton"
+                                        Grid.Column="0"
+                                        Height="34"
+                                        HorizontalAlignment="Stretch"
+                                        AutomationProperties.Name="Send Email Verification Code"
+                                        Click="SendEmailCodeButton_Click"
+                                        CornerRadius="7"
+                                        Visibility="Collapsed">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE715;" />
+                                            <TextBlock x:Name="SendEmailCodeLabel" FontSize="12" Text="Send Email Code" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button
+                                        x:Name="BackToLoginButton"
+                                        Grid.Column="1"
+                                        Height="34"
+                                        Padding="12,0"
+                                        HorizontalAlignment="Right"
+                                        AutomationProperties.Name="Back to Sign In"
+                                        Click="BackToLoginButton_Click"
+                                        CornerRadius="7">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE72B;" />
+                                            <TextBlock FontSize="12" Text="Back to Sign In" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
                         </StackPanel>
 
-                        <HyperlinkButton
-                            x:Name="PreviewWorkspaceButton"
-                            Padding="6,4"
-                            HorizontalAlignment="Right"
-                            AutomationProperties.Name="Open Offline Preview"
-                            Click="PreviewWorkspaceButton_Click"
-                            Content="Preview"
-                            FontSize="12" />
-                    </Grid>
+                        <!-- 3. Quiet Compact Footer -->
+                        <Border
+                            Padding="18,10,16,10"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="0,1,0,0"
+                            CornerRadius="0,0,16,16">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <FontIcon FontSize="11" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xEA18;" />
+                                    <TextBlock
+                                        FontSize="11.5"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="Secured desktop workspace" />
+                                </StackPanel>
+
+                                <Button
+                                    x:Name="PreviewWorkspaceButton"
+                                    Height="26"
+                                    Padding="8,0"
+                                    HorizontalAlignment="Right"
+                                    AutomationProperties.Name="Open Offline Preview"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Click="PreviewWorkspaceButton_Click"
+                                    CornerRadius="5"
+                                    ToolTipService.ToolTip="Explore workspace in offline demo preview mode">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE7B3;" />
+                                        <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Offline Preview" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
                 </Border>
-            </StackPanel>
-        </Border>
+            </Grid>
+        </ScrollViewer>
     </Grid>
 </UserControl>

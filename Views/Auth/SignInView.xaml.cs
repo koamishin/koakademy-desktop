@@ -4,11 +4,13 @@ using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Theming;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
 using Windows.UI;
@@ -26,6 +28,8 @@ public sealed partial class SignInView : UserControl
     private MfaChallengeData? _activeChallenge;
     private string _selectedMfaMode = "authenticator";
     private CancellationTokenSource? _socialCts;
+    private DispatcherTimer? _emailCooldownTimer;
+    private int _emailCooldownSeconds;
     private bool _isBusy;
 
     public SignInView()
@@ -51,6 +55,8 @@ public sealed partial class SignInView : UserControl
         KeepSignedInCheckBox.IsChecked = _profileService.Preferences.KeepSessionSignedIn;
         ApplyBrandingToSignIn();
         LoadServerMenu();
+        AnimateElementEntrance(SignInCard, CardEntranceTransform, offsetY: 14, durationMs: 240);
+
         var pendingNotice = _authService.ConsumeSignOutNotice();
         if (!string.IsNullOrWhiteSpace(pendingNotice))
         {
@@ -63,6 +69,7 @@ public sealed partial class SignInView : UserControl
     {
         _brandingService.BrandingChanged -= BrandingService_BrandingChanged;
         _profileService.ProfilesChanged -= ProfileService_ProfilesChanged;
+        StopEmailCooldown();
     }
 
     private void BrandingService_BrandingChanged(object? sender, EventArgs e)
@@ -83,12 +90,17 @@ public sealed partial class SignInView : UserControl
     {
         _activeChallenge = null;
         _socialCts?.Cancel();
+        StopEmailCooldown();
         MfaPanel.Visibility = Visibility.Collapsed;
+        MfaHeroTile.Visibility = Visibility.Collapsed;
         SocialWaitingPanel.Visibility = Visibility.Collapsed;
         CredentialsPanel.Visibility = Visibility.Visible;
         PasswordInput.Password = string.Empty;
         MfaCodeTextBox.Text = string.Empty;
+        MfaOtpInput.Clear();
+        MfaOtpProgressText.Text = "0 / 6 digits";
         KeepSignedInCheckBox.IsChecked = _profileService.Preferences.KeepSessionSignedIn;
+        UpdateTopStepBadge("TLS Encrypted", "\uEA18", "KoSuccessSoftBrush", "KoSuccessBrush");
         HideBanner();
         SetBusy(false);
 
@@ -100,6 +112,7 @@ public sealed partial class SignInView : UserControl
 
         ApplyBrandingToSignIn();
         LoadServerMenu();
+        AnimateElementEntrance(CredentialsPanel, CredentialsTransform, offsetY: 10, durationMs: 190);
         _ = ProbeSelectedServerAsync();
     }
 
@@ -108,10 +121,18 @@ public sealed partial class SignInView : UserControl
         var appName = _brandingService.CurrentAppName;
         if (_activeChallenge is null)
         {
+            MfaHeroTile.Visibility = Visibility.Collapsed;
             FormHeading.Text = appName;
             FormSubheading.Text = BrandConfig.IsWhiteLabelBuild && !string.IsNullOrWhiteSpace(BrandConfig.Tagline)
                 ? BrandConfig.Tagline
-                : "Sign in to Administration";
+                : "Sign in to Administration Workspace";
+        }
+        else
+        {
+            BrandLogoContainer.Visibility = Visibility.Collapsed;
+            BrandFallbackBadge.Visibility = Visibility.Collapsed;
+            MfaHeroTile.Visibility = Visibility.Visible;
+            return;
         }
 
         if (_brandingService.HasCustomIcon && !string.IsNullOrWhiteSpace(_brandingService.CurrentIconPngPath))
@@ -200,11 +221,10 @@ public sealed partial class SignInView : UserControl
 
         ServerPickerFlyout.Items.Add(new MenuFlyoutSeparator());
 
-        var lockDefaultItem = new MenuFlyoutItem
-        {
-            Text = "Set Current as Default Server",
-            Icon = new FontIcon { Glyph = "\uE72E" },
-        };
+        var lockDefaultItem = SemanticIconHelper.CreateMenuItem(
+            "Set Current as Default Server",
+            "\uE72E",
+            SemanticIconTone.Amber);
         lockDefaultItem.Click += async (_, _) =>
         {
             if (_selectedServer is null)
@@ -221,11 +241,11 @@ public sealed partial class SignInView : UserControl
         };
         ServerPickerFlyout.Items.Add(lockDefaultItem);
 
-        var addItem = new MenuFlyoutItem { Text = "Add Server..." };
+        var addItem = SemanticIconHelper.CreateMenuItem("Add Server...", "\uE710", SemanticIconTone.Emerald);
         addItem.Click += async (_, _) => await ShowAddServerDialogAsync();
         ServerPickerFlyout.Items.Add(addItem);
 
-        var testItem = new MenuFlyoutItem { Text = "Refresh Server Icon & Name" };
+        var testItem = SemanticIconHelper.CreateMenuItem("Refresh Server Icon & Name", "\uE72C", SemanticIconTone.Cyan);
         testItem.Click += async (_, _) => await ProbeSelectedServerAsync(forceRefreshIcon: true, syncDisplayName: true);
         ServerPickerFlyout.Items.Add(testItem);
     }
@@ -301,11 +321,12 @@ public sealed partial class SignInView : UserControl
 
         foreach (var provider in providers)
         {
+            var (glyph, tone) = GetProviderVisual(provider.Key);
             var button = new Button
             {
-                Height = 36,
+                Height = 38,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(7),
             };
             AutomationProperties.SetName(button, $"Continue with {provider.Label}");
 
@@ -314,16 +335,14 @@ public sealed partial class SignInView : UserControl
                 Orientation = Orientation.Horizontal,
                 Spacing = 8,
                 HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
             };
-            content.Children.Add(new FontIcon
-            {
-                FontSize = 13,
-                Glyph = GetProviderGlyph(provider.Key),
-            });
+            content.Children.Add(SemanticIconHelper.CreateIcon(glyph, tone, 13.5));
             content.Children.Add(new TextBlock
             {
                 Text = $"Continue with {provider.Label}",
                 FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
             });
             button.Content = content;
 
@@ -337,14 +356,15 @@ public sealed partial class SignInView : UserControl
         SocialLoginSection.Visibility = Visibility.Visible;
     }
 
-    private static string GetProviderGlyph(string providerKey) =>
+    private static (string Glyph, SemanticIconTone Tone) GetProviderVisual(string providerKey) =>
         providerKey.ToLowerInvariant() switch
         {
-            "google" => "\uE774",
-            "github" => "\uE943",
-            "linkedin" => "\uE71B",
-            "facebook" => "\uE77B",
-            _ => "\uE8A7",
+            "google" => ("\uE774", SemanticIconTone.Blue),
+            "github" => ("\uE943", SemanticIconTone.Indigo),
+            "linkedin" => ("\uE71B", SemanticIconTone.Cyan),
+            "facebook" => ("\uE77B", SemanticIconTone.Blue),
+            "microsoft" => ("\uE774", SemanticIconTone.Teal),
+            _ => ("\uE8A7", SemanticIconTone.Orange),
         };
 
     private async Task ExecuteSocialSignInAsync(string providerKey, string providerLabel)
@@ -358,7 +378,12 @@ public sealed partial class SignInView : UserControl
         HideBanner();
         CredentialsPanel.Visibility = Visibility.Collapsed;
         SocialWaitingPanel.Visibility = Visibility.Visible;
+        var (glyph, tone) = GetProviderVisual(providerKey);
+        SocialWaitingIcon.Glyph = glyph;
+        SemanticIconHelper.ApplyTone(SocialWaitingIcon, tone);
         SocialWaitingLabel.Text = $"Waiting for {providerLabel} in your browser...";
+        UpdateTopStepBadge("Browser OAuth", "\uE774", "KoInfoSoftBrush", "KoInfoBrush");
+        AnimateElementEntrance(SocialWaitingPanel, SocialWaitingTransform, offsetY: 10, durationMs: 180);
 
         _socialCts?.Cancel();
         _socialCts?.Dispose();
@@ -385,6 +410,8 @@ public sealed partial class SignInView : UserControl
         if (!outcome.IsAuthenticated)
         {
             CredentialsPanel.Visibility = Visibility.Visible;
+            UpdateTopStepBadge("TLS Encrypted", "\uEA18", "KoSuccessSoftBrush", "KoSuccessBrush");
+            AnimateElementEntrance(CredentialsPanel, CredentialsTransform, offsetY: 8, durationMs: 180);
             if (!string.Equals(outcome.ErrorCode, "CANCELLED", StringComparison.OrdinalIgnoreCase))
             {
                 ShowBanner(outcome.Message ?? $"Could not sign in with {providerLabel}.", InfoBarSeverity.Error);
@@ -537,8 +564,15 @@ public sealed partial class SignInView : UserControl
         SocialWaitingPanel.Visibility = Visibility.Collapsed;
         MfaPanel.Visibility = Visibility.Visible;
 
-        FormHeading.Text = "Verification";
-        FormSubheading.Text = "Two-factor authentication";
+        BrandLogoContainer.Visibility = Visibility.Collapsed;
+        BrandFallbackBadge.Visibility = Visibility.Collapsed;
+        MfaHeroTile.Visibility = Visibility.Visible;
+
+        FormHeading.Text = "Two-Factor Verification";
+        FormSubheading.Text = !string.IsNullOrWhiteSpace(EmailTextBox.Text)
+            ? $"Verifying sign-in for {EmailTextBox.Text.Trim()}"
+            : "Confirm your second security factor";
+        UpdateTopStepBadge("Step 2 of 2 · MFA", "\uEA18", "KoInfoSoftBrush", "KoInfoBrush");
 
         var hasAuthApp = challenge.Methods.Contains("authenticator", StringComparer.OrdinalIgnoreCase);
         var hasEmail = challenge.Methods.Contains("email", StringComparer.OrdinalIgnoreCase);
@@ -549,54 +583,92 @@ public sealed partial class SignInView : UserControl
         BuildMfaMethodTabs(hasAuthApp, hasEmail, hasRecovery);
         ApplyMfaModeUi(challenge);
 
+        if (challenge.EmailCodeSent)
+        {
+            StartEmailCooldown(30);
+        }
+
         if (!string.IsNullOrWhiteSpace(message))
         {
             ShowBanner(message, InfoBarSeverity.Informational);
         }
 
         MfaCodeTextBox.Text = string.Empty;
-        MfaCodeTextBox.Focus(FocusState.Programmatic);
+        MfaOtpInput.Clear();
+        MfaOtpProgressText.Text = "0 / 6 digits";
+        AnimateElementEntrance(MfaPanel, MfaTransform, offsetY: 12, durationMs: 210);
+
+        if (_selectedMfaMode == "recovery_code")
+        {
+            MfaCodeTextBox.Focus(FocusState.Programmatic);
+        }
+        else
+        {
+            MfaOtpInput.FocusFirst();
+        }
     }
 
     private void BuildMfaMethodTabs(bool hasAuthApp, bool hasEmail, bool hasRecovery)
     {
         MfaMethodTabsPanel.Children.Clear();
-        var options = new List<(string Mode, string Label)>();
+        MfaMethodTabsPanel.ColumnDefinitions.Clear();
+
+        var options = new List<(string Mode, string Label, string Glyph, SemanticIconTone Tone)>();
         if (hasAuthApp)
         {
-            options.Add(("authenticator", "Authenticator"));
+            options.Add(("authenticator", "Authenticator", "\uEA18", SemanticIconTone.Indigo));
         }
 
         if (hasEmail)
         {
-            options.Add(("email", "Email Code"));
+            options.Add(("email", "Email Code", "\uE715", SemanticIconTone.Cyan));
         }
 
         if (hasRecovery)
         {
-            options.Add(("recovery_code", "Recovery"));
+            options.Add(("recovery_code", "Recovery", "\uE72E", SemanticIconTone.Orange));
         }
 
         if (options.Count <= 1)
         {
-            MfaMethodTabsPanel.Visibility = Visibility.Collapsed;
+            MfaMethodSwitcherHost.Visibility = Visibility.Collapsed;
             return;
         }
 
-        foreach (var (mode, label) in options)
+        for (var i = 0; i < options.Count; i++)
         {
+            MfaMethodTabsPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var (mode, label, glyph, tone) = options[i];
             var isSelected = mode == _selectedMfaMode;
+
             var btn = new Button
             {
-                Content = label,
-                Padding = new Thickness(10, 5, 10, 5),
-                FontSize = 12,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Height = 32,
+                Padding = new Thickness(8, 0, 8, 0),
                 CornerRadius = new CornerRadius(6),
-                Style = isSelected ? (Style)Application.Current.Resources["AccentButtonStyle"] : null,
+                BorderThickness = new Thickness(isSelected ? 1 : 0),
+                Background = isSelected
+                    ? ThemeBrushHelper.GetBrush(this, "KoSurfaceCardBrush")
+                    : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderBrush = isSelected
+                    ? ThemeBrushHelper.GetBrush(this, "KoBrandAccentBrush")
+                    : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                Content = SemanticIconHelper.CreateActionContent(
+                    label,
+                    glyph,
+                    tone,
+                    iconSize: 11.5,
+                    textSize: 12,
+                    fontWeight: isSelected ? FontWeights.SemiBold : FontWeights.Normal,
+                    spacing: 5),
             };
+            Grid.SetColumn(btn, i);
+
+            var capturedMode = mode;
             btn.Click += (_, _) =>
             {
-                _selectedMfaMode = mode;
+                _selectedMfaMode = capturedMode;
                 BuildMfaMethodTabs(hasAuthApp, hasEmail, hasRecovery);
                 if (_activeChallenge is not null)
                 {
@@ -606,34 +678,98 @@ public sealed partial class SignInView : UserControl
             MfaMethodTabsPanel.Children.Add(btn);
         }
 
-        MfaMethodTabsPanel.Visibility = Visibility.Visible;
+        MfaMethodSwitcherHost.Visibility = Visibility.Visible;
     }
 
     private void ApplyMfaModeUi(MfaChallengeData challenge)
     {
+        MfaOtpInput.SetErrorState(false);
+
         if (_selectedMfaMode == "recovery_code")
         {
-            MfaCodeTextBox.Header = "Recovery Code";
-            MfaCodeTextBox.PlaceholderText = "xxxx-xxxx-xxxx";
-            MfaMethodDescription.Text = "Enter one of your saved single-use recovery codes.";
+            MfaHeroIcon.Glyph = "\uE72E";
+            SemanticIconHelper.ApplyTone(MfaHeroIcon, SemanticIconTone.Orange);
+            MfaHeroTile.Background = ThemeBrushHelper.GetBrush(this, "KoWarningSoftBrush");
+            MfaHeroTile.BorderBrush = ThemeBrushHelper.GetBrush(this, "KoIconOrangeBrush");
+
+            MfaMethodHintIcon.Glyph = "\uE72E";
+            SemanticIconHelper.ApplyTone(MfaMethodHintIcon, SemanticIconTone.Orange);
+            MfaMethodDescription.Text = "Enter one of your saved single-use recovery codes (e.g. xxxx-xxxx-xxxx).";
+
+            MfaOtpSection.Visibility = Visibility.Collapsed;
+            MfaRecoverySection.Visibility = Visibility.Visible;
+            PasteMfaCodeButton.Visibility = Visibility.Collapsed;
             SendEmailCodeButton.Visibility = Visibility.Collapsed;
+            MfaCodeTextBox.Focus(FocusState.Programmatic);
         }
         else if (_selectedMfaMode == "email")
         {
-            MfaCodeTextBox.Header = "Email Verification Code";
-            MfaCodeTextBox.PlaceholderText = "000000";
+            MfaHeroIcon.Glyph = "\uE715";
+            SemanticIconHelper.ApplyTone(MfaHeroIcon, SemanticIconTone.Cyan);
+            MfaHeroTile.Background = ThemeBrushHelper.GetBrush(this, "KoInfoSoftBrush");
+            MfaHeroTile.BorderBrush = ThemeBrushHelper.GetBrush(this, "KoIconCyanBrush");
+
+            MfaMethodHintIcon.Glyph = "\uE715";
+            SemanticIconHelper.ApplyTone(MfaMethodHintIcon, SemanticIconTone.Cyan);
+            MfaOtpLabel.Text = "Email Verification Code";
             MfaMethodDescription.Text = challenge.EmailCodeSent
-                ? "Enter the 6-digit code sent to your email."
-                : "Click Send code to receive a 6-digit code by email.";
-            SendEmailCodeButton.Content = challenge.EmailCodeSent ? "Resend code" : "Send code";
+                ? "Enter the 6-digit verification code sent to your staff email."
+                : "Click Send Email Code below to receive a 6-digit code in your inbox.";
+
+            MfaOtpSection.Visibility = Visibility.Visible;
+            MfaRecoverySection.Visibility = Visibility.Collapsed;
+            PasteMfaCodeButton.Visibility = Visibility.Visible;
             SendEmailCodeButton.Visibility = Visibility.Visible;
+            UpdateEmailCooldownLabel(challenge.EmailCodeSent);
+            MfaOtpInput.FocusFirst();
         }
         else
         {
-            MfaCodeTextBox.Header = "Authenticator Code";
-            MfaCodeTextBox.PlaceholderText = "000000";
-            MfaMethodDescription.Text = "Enter the 6-digit code from your authenticator app.";
+            MfaHeroIcon.Glyph = "\uEA18";
+            SemanticIconHelper.ApplyTone(MfaHeroIcon, SemanticIconTone.Indigo);
+            MfaHeroTile.Background = ThemeBrushHelper.GetBrush(this, "KoInfoSoftBrush");
+            MfaHeroTile.BorderBrush = ThemeBrushHelper.GetBrush(this, "KoIconIndigoBrush");
+
+            MfaMethodHintIcon.Glyph = "\uEA18";
+            SemanticIconHelper.ApplyTone(MfaMethodHintIcon, SemanticIconTone.Indigo);
+            MfaOtpLabel.Text = "Authenticator App Code";
+            MfaMethodDescription.Text = "Open your authenticator app (Google, Microsoft, or 1Password) and enter the 6-digit code.";
+
+            MfaOtpSection.Visibility = Visibility.Visible;
+            MfaRecoverySection.Visibility = Visibility.Collapsed;
+            PasteMfaCodeButton.Visibility = Visibility.Visible;
             SendEmailCodeButton.Visibility = Visibility.Collapsed;
+            MfaOtpInput.FocusFirst();
+        }
+    }
+
+    private void MfaOtpInput_CodeChanged(object? sender, string code)
+    {
+        MfaOtpProgressText.Text = $"{code.Length} / 6 digits";
+        MfaOtpProgressText.Foreground = ThemeBrushHelper.GetBrush(
+            this,
+            code.Length == 6 ? "KoSuccessBrush" : "TextFillColorSecondaryBrush");
+    }
+
+    private async void MfaOtpInput_CodeCompleted(object? sender, string code)
+    {
+        if (!_isBusy && _selectedMfaMode != "recovery_code")
+        {
+            await ExecuteVerifyMfaAsync();
+        }
+    }
+
+    private async void MfaOtpInput_EnterPressed(object? sender, EventArgs e)
+    {
+        await ExecuteVerifyMfaAsync();
+    }
+
+    private async void PasteMfaCodeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var pasted = await MfaOtpInput.PasteFromClipboardAsync();
+        if (!pasted)
+        {
+            ShowBanner("No 6-digit verification code was found on the clipboard.", InfoBarSeverity.Informational);
         }
     }
 
@@ -658,17 +794,23 @@ public sealed partial class SignInView : UserControl
             return;
         }
 
-        var input = MfaCodeTextBox.Text.Trim();
-        if (string.IsNullOrWhiteSpace(input))
+        var isRecovery = _selectedMfaMode == "recovery_code";
+        var input = isRecovery ? MfaCodeTextBox.Text.Trim() : MfaOtpInput.Code.Trim();
+        if (string.IsNullOrWhiteSpace(input) || (!isRecovery && input.Length < 6))
         {
-            ShowBanner("Enter your verification code.", InfoBarSeverity.Warning);
+            ShowBanner(
+                isRecovery ? "Enter your recovery code." : "Enter all 6 digits of your verification code.",
+                InfoBarSeverity.Warning);
+            if (!isRecovery)
+            {
+                MfaOtpInput.PlayErrorShake();
+            }
             return;
         }
 
         SetBusy(true);
         HideBanner();
 
-        var isRecovery = _selectedMfaMode == "recovery_code";
         var outcome = await _authService.CompleteMfaChallengeAsync(
             _selectedServer,
             string.IsNullOrWhiteSpace(EmailTextBox.Text) ? null : EmailTextBox.Text.Trim(),
@@ -681,45 +823,155 @@ public sealed partial class SignInView : UserControl
 
         if (!outcome.IsAuthenticated)
         {
+            if (!isRecovery)
+            {
+                MfaOtpInput.PlayErrorShake();
+            }
             ShowBanner(outcome.Message ?? "Invalid or expired verification code.", InfoBarSeverity.Error);
         }
     }
 
     private async void SendEmailCodeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBusy || _selectedServer is null || _activeChallenge is null)
+        if (_isBusy || _selectedServer is null || _activeChallenge is null || _emailCooldownSeconds > 0)
         {
             return;
         }
 
         SendEmailCodeButton.IsEnabled = false;
+        SendEmailCodeLabel.Text = "Sending...";
         var result = await _authService.SendEmailCodeAsync(_selectedServer, _activeChallenge.ChallengeId);
-        SendEmailCodeButton.IsEnabled = true;
 
         if (result.IsSuccess)
         {
-            ShowBanner("Verification code sent to your email.", InfoBarSeverity.Success);
-            SendEmailCodeButton.Content = "Resend code";
+            ShowBanner("Verification code sent to your staff email.", InfoBarSeverity.Success);
+            MfaMethodDescription.Text = "Enter the 6-digit verification code sent to your staff email.";
+            StartEmailCooldown(30);
+            MfaOtpInput.FocusFirst();
         }
         else
         {
+            SendEmailCodeButton.IsEnabled = true;
+            SendEmailCodeLabel.Text = "Resend Email Code";
             ShowBanner(result.ErrorMessage ?? "Could not send code.", InfoBarSeverity.Error);
+        }
+    }
+
+    private void StartEmailCooldown(int seconds)
+    {
+        StopEmailCooldown();
+        _emailCooldownSeconds = seconds;
+        SendEmailCodeButton.IsEnabled = false;
+        UpdateEmailCooldownLabel(emailCodeSent: true);
+
+        _emailCooldownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _emailCooldownTimer.Tick += (_, _) =>
+        {
+            _emailCooldownSeconds--;
+            if (_emailCooldownSeconds <= 0)
+            {
+                StopEmailCooldown();
+                SendEmailCodeButton.IsEnabled = !_isBusy;
+                UpdateEmailCooldownLabel(emailCodeSent: true);
+            }
+            else
+            {
+                UpdateEmailCooldownLabel(emailCodeSent: true);
+            }
+        };
+        _emailCooldownTimer.Start();
+    }
+
+    private void StopEmailCooldown()
+    {
+        if (_emailCooldownTimer is not null)
+        {
+            _emailCooldownTimer.Stop();
+            _emailCooldownTimer = null;
+        }
+        _emailCooldownSeconds = 0;
+    }
+
+    private void UpdateEmailCooldownLabel(bool emailCodeSent)
+    {
+        if (_emailCooldownSeconds > 0)
+        {
+            SendEmailCodeLabel.Text = $"Resend in {_emailCooldownSeconds}s";
+            SendEmailCodeButton.IsEnabled = false;
+        }
+        else
+        {
+            SendEmailCodeLabel.Text = emailCodeSent ? "Resend Email Code" : "Send Email Code";
+            SendEmailCodeButton.IsEnabled = !_isBusy;
         }
     }
 
     private void BackToLoginButton_Click(object sender, RoutedEventArgs e)
     {
         _activeChallenge = null;
+        StopEmailCooldown();
         MfaPanel.Visibility = Visibility.Collapsed;
+        MfaHeroTile.Visibility = Visibility.Collapsed;
         CredentialsPanel.Visibility = Visibility.Visible;
-        FormHeading.Text = _brandingService.CurrentAppName;
-        FormSubheading.Text = "Sign in to Administration";
+        MfaOtpInput.Clear();
+        MfaCodeTextBox.Text = string.Empty;
+        ApplyBrandingToSignIn();
+        UpdateTopStepBadge("TLS Encrypted", "\uEA18", "KoSuccessSoftBrush", "KoSuccessBrush");
         HideBanner();
+        AnimateElementEntrance(CredentialsPanel, CredentialsTransform, offsetY: 10, durationMs: 190);
     }
 
     private void PreviewWorkspaceButton_Click(object sender, RoutedEventArgs e)
     {
         _authService.EnterOfflinePreview();
+    }
+
+    private void UpdateTopStepBadge(string label, string glyph, string bgKey, string fgKey)
+    {
+        AuthStepBadge.Background = ThemeBrushHelper.GetBrush(this, bgKey);
+        var fg = ThemeBrushHelper.GetBrush(this, fgKey);
+        AuthStepBadgeIcon.Glyph = glyph;
+        AuthStepBadgeIcon.Foreground = fg;
+        AuthStepBadgeText.Text = label;
+        AuthStepBadgeText.Foreground = fg;
+    }
+
+    private static void AnimateElementEntrance(FrameworkElement element, TranslateTransform transform, double offsetY = 10, int durationMs = 200)
+    {
+        if (EnterpriseVisualHelper.ReduceAnimations)
+        {
+            element.Opacity = 1;
+            transform.Y = 0;
+            return;
+        }
+
+        element.Opacity = 0;
+        transform.Y = offsetY;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fade = new DoubleAnimation
+        {
+            From = 0,
+            To = 1,
+            Duration = TimeSpan.FromMilliseconds(durationMs),
+            EasingFunction = ease,
+        };
+        var slide = new DoubleAnimation
+        {
+            From = offsetY,
+            To = 0,
+            Duration = TimeSpan.FromMilliseconds(durationMs),
+            EasingFunction = ease,
+        };
+
+        var sb = new Storyboard();
+        Storyboard.SetTarget(fade, element);
+        Storyboard.SetTargetProperty(fade, "Opacity");
+        Storyboard.SetTarget(slide, transform);
+        Storyboard.SetTargetProperty(slide, "Y");
+        sb.Children.Add(fade);
+        sb.Children.Add(slide);
+        sb.Begin();
     }
 
     private void SetBusy(bool busy)
@@ -728,11 +980,23 @@ public sealed partial class SignInView : UserControl
         SignInButton.IsEnabled = !busy;
         VerifyMfaButton.IsEnabled = !busy;
         PreviewWorkspaceButton.IsEnabled = !busy;
+        MfaOtpInput.IsEnabled = !busy;
+        PasteMfaCodeButton.IsEnabled = !busy;
+        BackToLoginButton.IsEnabled = !busy;
+        if (_emailCooldownSeconds <= 0)
+        {
+            SendEmailCodeButton.IsEnabled = !busy;
+        }
+
         SignInSpinner.IsActive = busy;
         SignInSpinner.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-        SignInButtonLabel.Text = busy ? "Signing in..." : "Sign In";
+        SignInArrowIcon.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+        SignInButtonLabel.Text = busy ? "Signing in..." : "Sign In to Workspace";
+
         MfaSpinner.IsActive = busy;
         MfaSpinner.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        VerifyMfaIcon.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+        VerifyMfaLabel.Text = busy ? "Verifying..." : "Verify & Sign In";
     }
 
     private void ShowBanner(string message, InfoBarSeverity severity)
