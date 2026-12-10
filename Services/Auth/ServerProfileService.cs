@@ -1,4 +1,5 @@
 using System.Text.Json;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 
@@ -6,6 +7,7 @@ namespace KoAkademyDesktop.Services.Auth;
 
 public sealed class ServerProfileService
 {
+    private const string CompileTimeLockedProfileId = "brand-locked";
     private readonly string _storageDir;
     private readonly string _profilesPath;
     private readonly string _preferencesPath;
@@ -17,7 +19,7 @@ public sealed class ServerProfileService
     {
         _storageDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "KoAkademyDesktop");
+            BrandConfig.StorageFolder);
         _profilesPath = Path.Combine(_storageDir, "servers.json");
         _preferencesPath = Path.Combine(_storageDir, "preferences.json");
 
@@ -30,10 +32,13 @@ public sealed class ServerProfileService
 
     public event EventHandler? ProfilesChanged;
 
+    public bool IsCompileTimeLocked => BrandConfig.IsServerLocked;
+
     public bool IsDefaultServerLocked =>
-        _preferences.IsDefaultServerLocked
-        && !string.IsNullOrWhiteSpace(_preferences.DefaultServerProfileId)
-        && _profiles.Any(p => p.Id == _preferences.DefaultServerProfileId);
+        BrandConfig.IsServerLocked
+        || (_preferences.IsDefaultServerLocked
+            && !string.IsNullOrWhiteSpace(_preferences.DefaultServerProfileId)
+            && _profiles.Any(p => p.Id == _preferences.DefaultServerProfileId));
 
     public ServerProfile? GetDefaultProfile()
     {
@@ -42,11 +47,21 @@ public sealed class ServerProfileService
             return null;
         }
 
+        if (BrandConfig.IsServerLocked)
+        {
+            return ResolveLockedBrandProfile() ?? _profiles[0];
+        }
+
         return _profiles.FirstOrDefault(p => p.Id == _preferences.DefaultServerProfileId);
     }
 
     public ServerProfile GetActiveProfile()
     {
+        if (BrandConfig.IsServerLocked)
+        {
+            return ResolveLockedBrandProfile() ?? _profiles[0];
+        }
+
         if (IsDefaultServerLocked)
         {
             var locked = _profiles.FirstOrDefault(p => p.Id == _preferences.DefaultServerProfileId);
@@ -62,6 +77,11 @@ public sealed class ServerProfileService
 
     public void SetActiveProfile(string profileId, bool bypassDefaultLock = false)
     {
+        if (BrandConfig.IsServerLocked)
+        {
+            return;
+        }
+
         if (_profiles.All(p => p.Id != profileId))
         {
             return;
@@ -81,7 +101,7 @@ public sealed class ServerProfileService
 
     public void SetDefaultServer(string profileId, bool lockSelection = true)
     {
-        if (_profiles.All(p => p.Id != profileId))
+        if (BrandConfig.IsServerLocked || _profiles.All(p => p.Id != profileId))
         {
             return;
         }
@@ -98,6 +118,11 @@ public sealed class ServerProfileService
 
     public void UnlockDefaultServer()
     {
+        if (BrandConfig.IsServerLocked)
+        {
+            return;
+        }
+
         if (!_preferences.IsDefaultServerLocked && string.IsNullOrWhiteSpace(_preferences.DefaultServerProfileId))
         {
             return;
@@ -114,6 +139,10 @@ public sealed class ServerProfileService
 
     public ServerProfile UpsertProfile(ServerProfile profile)
     {
+        if (BrandConfig.IsServerLocked)
+        {
+            return GetActiveProfile();
+        }
         var normalized = profile with
         {
             Name = profile.Name.Trim(),
@@ -240,7 +269,7 @@ public sealed class ServerProfileService
 
     public bool DeleteProfile(string profileId)
     {
-        if (_profiles.Count <= 1)
+        if (BrandConfig.IsServerLocked || _profiles.Count <= 1)
         {
             return false;
         }
@@ -298,7 +327,7 @@ public sealed class ServerProfileService
             var imported = JsonSerializer.Deserialize(json, DesktopJsonContext.Default.AppPreferences);
             if (imported is null)
             {
-                return (false, "File does not contain a valid KoAkademy Desktop preferences profile.");
+                return (false, $"File does not contain a valid {BrandConfig.AppName} preferences profile.");
             }
 
             // Preserve this workstation's locked server identity and device ID.
@@ -385,7 +414,42 @@ public sealed class ServerProfileService
             // Fall back to clean defaults on corrupt settings file.
         }
 
-        if (_profiles.Count == 0)
+        if (BrandConfig.HasLockedServerUrl)
+        {
+            var normalizedLockedUrl = NormalizeBaseUrl(BrandConfig.LockedServerUrl);
+            var existingBrand = _profiles.FirstOrDefault(p =>
+                string.Equals(p.Id, CompileTimeLockedProfileId, StringComparison.Ordinal)
+                || string.Equals(NormalizeBaseUrl(p.BaseUrl), normalizedLockedUrl, StringComparison.OrdinalIgnoreCase));
+
+            if (existingBrand is null)
+            {
+                existingBrand = new ServerProfile
+                {
+                    Id = CompileTimeLockedProfileId,
+                    Name = BrandConfig.AppName,
+                    BaseUrl = normalizedLockedUrl,
+                    EnvironmentTag = GuessEnvironmentTag(normalizedLockedUrl),
+                    BrandingAppName = BrandConfig.AppName,
+                    BrandingShortName = BrandConfig.ShortName,
+                    BrandingThemeColor = BrandConfig.DefaultPrimaryHex,
+                };
+                _profiles.Insert(0, existingBrand);
+                SaveProfiles();
+            }
+
+            if (BrandConfig.IsServerLocked
+                || string.IsNullOrWhiteSpace(_preferences.ActiveServerProfileId))
+            {
+                _preferences = _preferences with
+                {
+                    ActiveServerProfileId = existingBrand.Id,
+                    DefaultServerProfileId = BrandConfig.IsServerLocked ? existingBrand.Id : _preferences.DefaultServerProfileId,
+                    IsDefaultServerLocked = BrandConfig.IsServerLocked || _preferences.IsDefaultServerLocked,
+                };
+                SavePreferences();
+            }
+        }
+        else if (_profiles.Count == 0)
         {
             var local = new ServerProfile
             {
@@ -405,6 +469,20 @@ public sealed class ServerProfileService
             _preferences = _preferences with { WorkstationDeviceId = Guid.NewGuid().ToString("N") };
             SavePreferences();
         }
+    }
+
+    private ServerProfile? ResolveLockedBrandProfile()
+    {
+        if (!BrandConfig.HasLockedServerUrl)
+        {
+            return null;
+        }
+
+        var normalizedLockedUrl = NormalizeBaseUrl(BrandConfig.LockedServerUrl);
+        return _profiles.FirstOrDefault(p =>
+                   string.Equals(p.Id, CompileTimeLockedProfileId, StringComparison.Ordinal)
+                   || string.Equals(NormalizeBaseUrl(p.BaseUrl), normalizedLockedUrl, StringComparison.OrdinalIgnoreCase))
+               ?? _profiles.FirstOrDefault();
     }
 
     private void SaveProfiles()

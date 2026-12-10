@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using KoAkademyDesktop.Core.Branding;
 
 namespace KoAkademyDesktop.Core.Models;
 
@@ -36,7 +37,7 @@ public sealed record ServerProfile
                 return Name.Trim();
             }
 
-            return "KoAkademy";
+            return BrandConfig.AppName;
         }
     }
 }
@@ -95,7 +96,7 @@ public sealed record AppPreferences
     public string? WorkstationDeviceId { get; init; }
     public string? CounterWindowLabel { get; init; }
     public string? ReceiptCashierDisplayName { get; init; }
-    public bool MatchInstitutionAccentColor { get; init; }
+    public bool MatchInstitutionAccentColor { get; init; } = BrandConfig.IsWhiteLabelBuild;
     public string BackdropMaterial { get; init; } = "Mica"; // "Mica" | "MicaAlt" | "Acrylic" | "Solid"
     public int TextScalePercent { get; init; } = 100; // 95 | 100 | 110 | 120
     public bool ReduceAnimations { get; init; }

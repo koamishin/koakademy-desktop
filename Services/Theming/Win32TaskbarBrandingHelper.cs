@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using KoAkademyDesktop.Core.Branding;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
+using Windows.ApplicationModel;
 using WinRT.Interop;
 
 namespace KoAkademyDesktop.Services.Theming;
@@ -62,13 +64,18 @@ internal sealed class Win32TaskbarBrandingHelper : IDisposable
             return;
         }
 
-        var aumid = BuildTaskbarAumid(profileId, resolvedIcoPath);
+        var defaultIconFullPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+        var isDefaultIcon = string.Equals(resolvedIcoPath, defaultIconFullPath, StringComparison.OrdinalIgnoreCase);
+        var aumid = BuildTaskbarAumid(profileId, resolvedIcoPath, isDefaultIcon);
         var identityChanged = !string.Equals(_lastAppliedIcoPath, resolvedIcoPath, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(_lastAppliedAumid, aumid, StringComparison.Ordinal);
 
         // 1. Update HWND shell property store so Windows 11 Taskbar renders this server's icon and name
         //    instead of forcing the static MSIX manifest Square44x44Logo tile.
-        TryApplyWindowPropertyStore(hwnd, aumid, appName, resolvedIcoPath);
+        if (!isDefaultIcon || !IsPackagedApp())
+        {
+            TryApplyWindowPropertyStore(hwnd, aumid, appName, resolvedIcoPath);
+        }
 
         // 2. Load real 48x48 and 16x16 Win32 HICONs and apply via WM_SETICON + AppWindow.SetIcon.
         var newBig = LoadImageW(0, resolvedIcoPath, IMAGE_ICON, 48, 48, LR_LOADFROMFILE);
@@ -373,12 +380,30 @@ internal sealed class Win32TaskbarBrandingHelper : IDisposable
         return Path.Combine(AppContext.BaseDirectory, icoPath.Replace('/', Path.DirectorySeparatorChar));
     }
 
-    private static string BuildTaskbarAumid(string profileId, string resolvedIcoPath)
+    private static string BuildTaskbarAumid(string profileId, string resolvedIcoPath, bool isDefaultIcon)
     {
+        if (isDefaultIcon)
+        {
+            return BrandConfig.Aumid;
+        }
+
         var profileToken = SanitizeAumidSegment(profileId, maxLen: 24);
         var iconToken = SanitizeAumidSegment(Path.GetFileNameWithoutExtension(resolvedIcoPath), maxLen: 24);
-        var aumid = $"Koamishin.KoAkademyDesktop.{profileToken}.{iconToken}";
+        var aumid = $"{BrandConfig.Aumid}.{profileToken}.{iconToken}";
         return aumid.Length <= 120 ? aumid : aumid[..120];
+    }
+
+    private static bool IsPackagedApp()
+    {
+        try
+        {
+            _ = Package.Current.Id;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string SanitizeAumidSegment(string? raw, int maxLen)

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using KoAkademyDesktop.Core.Branding;
 
 namespace KoAkademyDesktop.Services.Shell;
 
@@ -51,7 +52,7 @@ public sealed class SystemTrayService : IDisposable
     private const nuint CMD_LOCK = 1006;
     private const nuint CMD_SIGNOUT = 1007;
 
-    private const string WindowClassName = "KoAkademyDesktopTrayHostWindow";
+    private const string WindowClassName = $"{BrandConfig.StorageFolder}TrayHostWindow";
 
     private static SystemTrayService? _activeInstance;
 
@@ -62,7 +63,7 @@ public sealed class SystemTrayService : IDisposable
     private bool _iconAdded;
     private bool _classRegistered;
     private bool _disposed;
-    private string _appName = "KoAkademy";
+    private string _appName = BrandConfig.AppName;
     private string? _lastBalloonRouteTag;
     private string? _lastBalloonNotificationId;
 
@@ -80,7 +81,7 @@ public sealed class SystemTrayService : IDisposable
             return;
         }
 
-        _appName = string.IsNullOrWhiteSpace(appName) ? "KoAkademy" : appName.Trim();
+        _appName = string.IsNullOrWhiteSpace(appName) ? BrandConfig.AppName : appName.Trim();
         _activeInstance = this;
 
         var hInstance = GetModuleHandleW(null);
@@ -131,7 +132,7 @@ public sealed class SystemTrayService : IDisposable
             return;
         }
 
-        _appName = string.IsNullOrWhiteSpace(appName) ? "KoAkademy" : appName.Trim();
+        _appName = string.IsNullOrWhiteSpace(appName) ? BrandConfig.AppName : appName.Trim();
         if (_msgHwnd == 0)
         {
             return;

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using KoAkademyDesktop.Core.Branding;
 
 namespace KoAkademyDesktop.Services.Security;
 
@@ -94,7 +95,7 @@ public static class WindowsDpapiHelper
                 PbData = inPtr,
             };
 
-            if (!CryptProtectData(ref inBlob, "KoAkademyDesktop", 0, 0, 0, CRYPTPROTECT_UI_FORBIDDEN, out outBlob))
+            if (!CryptProtectData(ref inBlob, BrandConfig.StorageFolder, 0, 0, 0, CRYPTPROTECT_UI_FORBIDDEN, out outBlob))
             {
                 return false;
             }

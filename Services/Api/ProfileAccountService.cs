@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using Windows.Storage;
@@ -42,8 +43,8 @@ public sealed class ProfileAccountService
 
     private readonly List<ActiveTokenDto> _previewTokens =
     [
-        new(901, $"{Environment.MachineName} · KoAkademy Desktop", ["mobile:read", "mobile:write"], DateTimeOffset.Now.AddMinutes(-1).ToString("O"), DateTimeOffset.Now.AddDays(30).ToString("O"), DateTimeOffset.Now.AddDays(-2).ToString("O")),
-        new(902, "Registrar-Window-2 · KoAkademy Desktop", ["mobile:read", "mobile:write"], DateTimeOffset.Now.AddHours(-3).ToString("O"), DateTimeOffset.Now.AddDays(28).ToString("O"), DateTimeOffset.Now.AddDays(-5).ToString("O")),
+        new(901, $"{Environment.MachineName} · {BrandConfig.AppName}", ["mobile:read", "mobile:write"], DateTimeOffset.Now.AddMinutes(-1).ToString("O"), DateTimeOffset.Now.AddDays(30).ToString("O"), DateTimeOffset.Now.AddDays(-2).ToString("O")),
+        new(902, $"Registrar-Window-2 · {BrandConfig.AppName}", ["mobile:read", "mobile:write"], DateTimeOffset.Now.AddHours(-3).ToString("O"), DateTimeOffset.Now.AddDays(28).ToString("O"), DateTimeOffset.Now.AddDays(-5).ToString("O")),
         new(903, "iPhone 15 Pro · KoAkademy Mobile", ["mobile:read", "mobile:write"], DateTimeOffset.Now.AddDays(-1).ToString("O"), DateTimeOffset.Now.AddDays(20).ToString("O"), DateTimeOffset.Now.AddDays(-10).ToString("O")),
     ];
 

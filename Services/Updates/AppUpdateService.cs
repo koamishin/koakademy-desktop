@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Auth;
 using Windows.ApplicationModel;
@@ -58,10 +59,26 @@ public sealed record UpdateInstallResult(
 
 public sealed class AppUpdateService
 {
-    public const string RepositoryOwner = "koamishin";
-    public const string RepositoryName = "koakademy-desktop";
-    public const string ReleasesPageUrl = "https://github.com/koamishin/koakademy-desktop/releases";
-    private const string LatestReleaseApiUrl = "https://api.github.com/repos/koamishin/koakademy-desktop/releases/latest";
+    public static readonly string RepositoryOwner = ResolveRepoOwner();
+    public static readonly string RepositoryName = ResolveRepoName();
+    public static readonly string UpdateRepoSlug = $"{RepositoryOwner}/{RepositoryName}";
+    public static readonly string ReleasesPageUrl = $"https://github.com/{UpdateRepoSlug}/releases";
+    private static readonly string LatestReleaseApiUrl = $"https://api.github.com/repos/{UpdateRepoSlug}/releases/latest";
+
+    private static (string Owner, string Name) ParseUpdateRepo()
+    {
+        var raw = BrandConfig.UpdateRepo?.Trim().Trim('/') ?? string.Empty;
+        var parts = raw.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 2 && !string.IsNullOrWhiteSpace(parts[0]) && !string.IsNullOrWhiteSpace(parts[1]))
+        {
+            return (parts[0], parts[1]);
+        }
+
+        return ("koamishin", "koakademy-desktop");
+    }
+
+    private static string ResolveRepoOwner() => ParseUpdateRepo().Owner;
+    private static string ResolveRepoName() => ParseUpdateRepo().Name;
 
     private static readonly string[] AllowedDownloadHostSuffixes =
     [
@@ -183,7 +200,7 @@ public sealed class AppUpdateService
                     IsUpdateAvailable: false,
                     CurrentVersion: currentDisplay,
                     LatestRelease: null,
-                    Message: $"KoAkademy Desktop v{currentDisplay} is up to date."));
+                    Message: $"{BrandConfig.AppName} v{currentDisplay} is up to date."));
             }
 
             if (!TryParseSemVer(release.TagName, out var latestVersion))
@@ -208,7 +225,7 @@ public sealed class AppUpdateService
                 TagName: release.TagName,
                 VersionString: latestDisplay,
                 ParsedVersion: latestVersion,
-                Title: string.IsNullOrWhiteSpace(release.Name) ? $"KoAkademy Desktop v{latestDisplay}" : release.Name.Trim(),
+                Title: string.IsNullOrWhiteSpace(release.Name) ? $"{BrandConfig.AppName} v{latestDisplay}" : release.Name.Trim(),
                 ReleaseNotes: string.IsNullOrWhiteSpace(release.Body)
                     ? "Includes stability, security, and performance improvements."
                     : release.Body.Trim(),
@@ -232,8 +249,8 @@ public sealed class AppUpdateService
                 && string.Equals(skippedVersion.TrimStart('v', 'V'), latestDisplay, StringComparison.OrdinalIgnoreCase);
 
             var message = isNewer
-                ? $"KoAkademy Desktop v{latestDisplay} is available."
-                : $"KoAkademy Desktop v{currentDisplay} is up to date.";
+                ? $"{BrandConfig.AppName} v{latestDisplay} is available."
+                : $"{BrandConfig.AppName} v{currentDisplay} is up to date.";
 
             return PublishResult(new UpdateCheckResult(
                 IsSuccess: true,
@@ -298,7 +315,7 @@ public sealed class AppUpdateService
         CleanupStaleUpdateDownloads(keepVersion: release.VersionString);
         var updatesDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "KoAkademyDesktop",
+            BrandConfig.StorageFolder,
             "Updates",
             release.VersionString);
         Directory.CreateDirectory(updatesDir);
@@ -406,7 +423,7 @@ public sealed class AppUpdateService
                         return new UpdateInstallResult(
                             IsSuccess: true,
                             RequiresManualInstallerCompletion: false,
-                            Message: $"KoAkademy Desktop v{release.VersionString} installed successfully.",
+                            Message: $"{BrandConfig.AppName} v{release.VersionString} installed successfully.",
                             DownloadedFilePath: localPath);
                     }
                 }
@@ -423,7 +440,7 @@ public sealed class AppUpdateService
 
             if (isMsi)
             {
-                progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Installing update silently — KoAkademy Desktop will restart..."));
+                progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, $"Installing update silently — {BrandConfig.AppName} will restart..."));
                 try
                 {
                     var psi = new ProcessStartInfo("msiexec.exe", $"/i \"{localPath}\" /passive /norestart RELAUNCHAPP=1")
@@ -445,14 +462,14 @@ public sealed class AppUpdateService
                 return new UpdateInstallResult(
                     IsSuccess: true,
                     RequiresManualInstallerCompletion: false,
-                    Message: $"Updating seamlessly to v{release.VersionString}. KoAkademy Desktop will reopen automatically in a few seconds.",
+                    Message: $"Updating seamlessly to v{release.VersionString}. {BrandConfig.AppName} will reopen automatically in a few seconds.",
                     DownloadedFilePath: localPath,
                     ShouldExitApp: true);
             }
 
             if (isExe)
             {
-                progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Installing update silently — KoAkademy Desktop will restart..."));
+                progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, $"Installing update silently — {BrandConfig.AppName} will restart..."));
 
                 var installDir = GetRealInstallDirectory();
                 var requiresElevation = !string.IsNullOrWhiteSpace(installDir) && !IsDirectoryUserWritable(installDir);
@@ -483,7 +500,7 @@ public sealed class AppUpdateService
                 return new UpdateInstallResult(
                     IsSuccess: true,
                     RequiresManualInstallerCompletion: false,
-                    Message: $"Updating seamlessly to v{release.VersionString}. KoAkademy Desktop will reopen automatically in a few seconds.",
+                    Message: $"Updating seamlessly to v{release.VersionString}. {BrandConfig.AppName} will reopen automatically in a few seconds.",
                     DownloadedFilePath: localPath,
                     ShouldExitApp: true);
             }
@@ -520,7 +537,7 @@ public sealed class AppUpdateService
         client.Timeout = TimeSpan.FromMinutes(timeoutMinutes);
         if (client.DefaultRequestHeaders.UserAgent.Count == 0)
         {
-            client.DefaultRequestHeaders.UserAgent.ParseAdd($"KoAkademyDesktop/{CurrentVersionDisplay}");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd($"{BrandConfig.StorageFolder}/{CurrentVersionDisplay}");
         }
 
         return client;
@@ -722,7 +739,7 @@ public sealed class AppUpdateService
         {
             var updatesRoot = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "KoAkademyDesktop",
+                BrandConfig.StorageFolder,
                 "Updates");
 
             if (!Directory.Exists(updatesRoot))

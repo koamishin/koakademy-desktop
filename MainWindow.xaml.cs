@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Pages;
@@ -189,7 +190,7 @@ public sealed partial class MainWindow : Window
         var captureDir = Environment.GetEnvironmentVariable("KOAKADEMY_CAPTURE_DIR");
         var triggerPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "KoAkademyDesktop",
+            BrandConfig.StorageFolder,
             "capture_dir.txt");
         if (string.IsNullOrWhiteSpace(captureDir) && File.Exists(triggerPath))
         {
@@ -242,7 +243,7 @@ public sealed partial class MainWindow : Window
             {
                 _pendingUpdateRelease = result.LatestRelease;
                 UpdateInfoBar.Title = $"Update Available · v{result.LatestRelease.VersionString}";
-                UpdateInfoBar.Message = $"A new version of KoAkademy Desktop is ready (you have v{result.CurrentVersion}).";
+                UpdateInfoBar.Message = $"A new version of {BrandConfig.AppName} is ready (you have v{result.CurrentVersion}).";
                 UpdateInfoBar.IsOpen = true;
             }
             else if (result.IsSuccess && !result.IsUpdateAvailable)
@@ -770,7 +771,7 @@ public sealed partial class MainWindow : Window
     private void ApplyBrandingChrome()
     {
         var appName = _brandingService.CurrentAppName;
-        var windowTitle = _idMakerStandalone ? "KoAkademy ID Maker" : appName;
+        var windowTitle = _idMakerStandalone ? $"{appName} ID Maker" : appName;
         Title = windowTitle;
         TitleBarBrandText.Text = windowTitle;
         ToolTipService.SetToolTip(TitleBarBrandText, windowTitle);
@@ -991,8 +992,8 @@ public sealed partial class MainWindow : Window
         var allowed = CanOpenIdMaker;
         _idMakerContext.Text = isAuth ? $"{_session.ActiveSchoolDisplay} | {_session.User?.Name}" : "";
         _idMakerAccess.Message = _session.IsDemoPreview
-            ? "Sign in to your KoAkademy server to use standalone ID Maker."
-            : "ID Maker requires a KoAkademy administrator account.";
+            ? $"Sign in to your {_brandingService.CurrentAppName} server to use standalone ID Maker."
+            : $"ID Maker requires a {_brandingService.CurrentAppName} administrator account.";
         _idMakerAccess.IsOpen = isAuth && !allowed;
         if (allowed)
         {
@@ -1135,7 +1136,7 @@ public sealed partial class MainWindow : Window
             if (summary.Length > 0) StatusSyncText.Text = summary;
 
             OfflineSyncInfoBar.Severity = review > 0 || offline ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
-            OfflineSyncInfoBar.Title = offline ? "KoAkademy is offline" : "Offline student edits";
+            OfflineSyncInfoBar.Title = offline ? $"{_brandingService.CurrentAppName} is offline" : "Offline student edits";
             OfflineSyncInfoBar.Message = edits.Count > 0 ? summary : _session.StatusMessage;
             OfflineSyncInfoBar.IsOpen = offline || edits.Count > 0;
         }
@@ -2661,7 +2662,12 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var window = new Window { Title = "KoAkademy ID Maker" };
+        var window = new Window { Title = $"{_brandingService.CurrentAppName} ID Maker" };
+        var icoPath = _brandingService.CurrentIconIcoPath ?? Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+        if (File.Exists(icoPath))
+        {
+            try { window.AppWindow.SetIcon(icoPath); } catch { }
+        }
         var maker = new IdMakerPage { PickerOwner = window };
         window.Content = maker;
         window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1240, 780));
@@ -2974,7 +2980,7 @@ public sealed partial class MainWindow : Window
     {
         var list = new List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)>
         {
-            ("Action", "\uE710", "New Term Enrollment", "Open 4-step KoAkademy guided enrollment workbench", "Ctrl+Shift+N", () => NavigateToTag("enrollments.create")),
+            ("Action", "\uE710", "New Term Enrollment", $"Open 4-step {_brandingService.CurrentAppName} guided enrollment workbench", "Ctrl+Shift+N", () => NavigateToTag("enrollments.create")),
             ("Action", "\uE8C7", "Open Cashier POS", "Collect walk-up payments & print thermal OR", "Ctrl+Shift+P", () => NavigateToCashierPos()),
             ("Action", "\uED14", "Walk-Up ID / QR Lookup", "Verify student clearance or simulate barcode scan", "Ctrl+Shift+S", () => _ = OpenWalkUpScanDialogAsync(null)),
             ("Action", "\uE8E5", "Document OCR & Receipt Scanner", "Drop or paste a receipt/ID/PDF to extract amount, ref # & student ID locally", "Ctrl+Shift+R", () => _ = OpenDocumentOcrDialogAsync(null)),
@@ -2994,7 +3000,7 @@ public sealed partial class MainWindow : Window
             }),
             ("Action", "\uE749", "Printers & Counter Hardware", "Configure thermal receipt printer, PDF printer & cash drawer", null, () => NavigateToTag("settings")),
             ("Action", "\uE8EF", "Shift X-Reading & Cashier Totals", "Open Cashier POS shift summary & drawer tools", null, () => NavigateToCashierPos()),
-            ("Action", "\uE896", "Check for App Updates", "Check GitHub Releases for newer KoAkademy Desktop builds", null, () => _ = TriggerManualUpdateCheckAsync()),
+            ("Action", "\uE896", "Check for App Updates", $"Check GitHub Releases for newer {BrandConfig.AppName} builds", null, () => _ = TriggerManualUpdateCheckAsync()),
             ("Page", "\uE80F", "Dashboard", "Daily overview, priority queue & command center", null, () => NavigateToTag("overview")),
             ("Page", "\uE7BE", "Enrollments", "Review, verify, and advance student enrollments", null, () => NavigateToTag("enrollments")),
             ("Page", "\uE8FD", "Bulk Enrollment", "Enroll eligible student cohorts into block sections", null, () => NavigateToTag("enrollments.batch")),
@@ -3070,7 +3076,7 @@ public sealed partial class MainWindow : Window
         else if (result.IsSuccess)
         {
             ShellInfoBar.Severity = InfoBarSeverity.Success;
-            ShellInfoBar.Message = $"KoAkademy Desktop v{result.CurrentVersion} is up to date.";
+            ShellInfoBar.Message = $"{BrandConfig.AppName} v{result.CurrentVersion} is up to date.";
             ShellInfoBar.IsOpen = true;
         }
     }

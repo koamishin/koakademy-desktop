@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Resilience;
@@ -1273,7 +1274,7 @@ public sealed class ClassManagementService
         var res = await SendMutationAsync(
             HttpMethod.Post,
             $"/api/v1/admin/grade-releases/{classId}/publish",
-            new PublishClassGradesRequest(true, string.IsNullOrWhiteSpace(reason) ? "Published from KoAkademy Desktop" : reason.Trim()),
+            new PublishClassGradesRequest(true, string.IsNullOrWhiteSpace(reason) ? $"Published from {BrandConfig.AppName}" : reason.Trim()),
             ClassManagementJsonContext.Default.PublishClassGradesRequest,
             ct);
         if (res.IsSuccess) InvalidateCaches(classId);

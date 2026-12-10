@@ -1,3 +1,4 @@
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
@@ -108,7 +109,9 @@ public sealed partial class SignInView : UserControl
         if (_activeChallenge is null)
         {
             FormHeading.Text = appName;
-            FormSubheading.Text = "Sign in to Administration";
+            FormSubheading.Text = BrandConfig.IsWhiteLabelBuild && !string.IsNullOrWhiteSpace(BrandConfig.Tagline)
+                ? BrandConfig.Tagline
+                : "Sign in to Administration";
         }
 
         if (_brandingService.HasCustomIcon && !string.IsNullOrWhiteSpace(_brandingService.CurrentIconPngPath))
@@ -158,9 +161,10 @@ public sealed partial class SignInView : UserControl
         {
             ServerPickerButton.Visibility = Visibility.Collapsed;
             LockedServerIndicator.Visibility = Visibility.Visible;
-            ToolTipService.SetToolTip(
-                LockedServerIndicator,
-                $"Default server is locked ({_selectedServer.BaseUrl}). Change it in Application Settings.");
+            var lockTip = _profileService.IsCompileTimeLocked
+                ? $"Connected to {_selectedServer.EffectiveAppName} ({_selectedServer.BaseUrl})."
+                : $"Default server is locked ({_selectedServer.BaseUrl}). Change it in Application Settings.";
+            ToolTipService.SetToolTip(LockedServerIndicator, lockTip);
             return;
         }
 
@@ -441,7 +445,7 @@ public sealed partial class SignInView : UserControl
             var customName = nameBox.Text.Trim();
             var fallbackName = !string.IsNullOrWhiteSpace(customName)
                 ? customName
-                : (Uri.TryCreate(normalizedUrl, UriKind.Absolute, out var uri) ? uri.Host : "KoAkademy");
+                : (Uri.TryCreate(normalizedUrl, UriKind.Absolute, out var uri) ? uri.Host : BrandConfig.AppName);
 
             var profile = new ServerProfile
             {

@@ -1,13 +1,22 @@
 <Project Sdk="WixToolset.Sdk/5.0.2">
+  <Import Project="..\..\build\BrandConfig.props" />
+
   <PropertyGroup>
     <OutputType>Package</OutputType>
     <InstallerPlatform>x64</InstallerPlatform>
-    <OutputName Condition="'$(OutputName)' == ''">KoAkademyDesktop</OutputName>
-    <ProductVersion Condition="'$(ProductVersion)' == ''">0.17.1.0</ProductVersion>
+    <OutputName Condition="'$(OutputName)' == ''">KoAkademy</OutputName>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">0.18.0.0</ProductVersion>
     <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildThisFileDirectory)..\..\bin\x64\Release\publish\win-x64</PublishDir>
     <_NormalizedPublishDir>$([MSBuild]::EnsureTrailingSlash('$([System.IO.Path]::GetFullPath('$(PublishDir)'))'))</_NormalizedPublishDir>
     <_RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</_RepoRoot>
-    <DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(_NormalizedPublishDir);RepoRoot=$(_RepoRoot)</DefineConstants>
+    <_EffectiveAppIcon>$(ResolvedBrandAssetsDir)\AppIcon.ico</_EffectiveAppIcon>
+    <_EffectiveAppIcon Condition="!Exists('$(_EffectiveAppIcon)')">$(_RepoRoot)\Assets\AppIcon.ico</_EffectiveAppIcon>
+    <_EffectiveWixBanner>$(ResolvedBrandAssetsDir)\Installer\WixBanner.bmp</_EffectiveWixBanner>
+    <_EffectiveWixBanner Condition="!Exists('$(_EffectiveWixBanner)')">$(_RepoRoot)\Assets\Installer\WixBanner.bmp</_EffectiveWixBanner>
+    <_EffectiveWixDialog>$(ResolvedBrandAssetsDir)\Installer\WixDialog.bmp</_EffectiveWixDialog>
+    <_EffectiveWixDialog Condition="!Exists('$(_EffectiveWixDialog)')">$(_RepoRoot)\Assets\Installer\WixDialog.bmp</_EffectiveWixDialog>
+
+    <DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(_NormalizedPublishDir);RepoRoot=$(_RepoRoot);AppName=$(BrandAppName);AppPublisher=$(BrandPublisher);AppDescription=$(BrandDescription);AppWebsiteUrl=$(BrandWebsiteUrl);AppSupportUrl=$(BrandSupportUrl);AppUpgradeCode=$(BrandUpgradeCode);AppAumid=$(BrandAumid);AppStorageFolder=$(BrandStorageFolder);AppIconFile=$(_EffectiveAppIcon);WixBannerBmp=$(_EffectiveWixBanner);WixDialogBmp=$(_EffectiveWixDialog)</DefineConstants>
     <!-- ICE03: Windows App SDK (e.g. Microsoft.ui.xaml.dll & .mui files) includes modern LCIDs not in legacy MSI darice.cub validation. -->
     <!-- ICE61: MajorUpgrade intentionally sets AllowSameVersionUpgrades="yes" for clean in-place reinstalls. -->
     <SuppressIces>ICE03;ICE61</SuppressIces>
@@ -17,4 +26,22 @@
     <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
     <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
   </ItemGroup>
+
+  <Import Project="..\..\build\BrandGuids.targets" />
+
+  <Target Name="ResolveBrandMsiGuids" BeforeTargets="BeforeCompile;CoreCompile;Compile">
+    <ResolveDeterministicBrandGuids AppId="$(BrandAppId)"
+                                    RequestedUpgradeCode="$(BrandUpgradeCode)"
+                                    IsWhiteLabel="$(BrandIsWhiteLabel)">
+      <Output TaskParameter="UpgradeCode" PropertyName="_ResolvedUpgradeCode" />
+      <Output TaskParameter="StartMenuShortcutGuid" PropertyName="_ResolvedStartMenuGuid" />
+      <Output TaskParameter="DesktopShortcutGuid" PropertyName="_ResolvedDesktopGuid" />
+    </ResolveDeterministicBrandGuids>
+
+    <PropertyGroup>
+      <StartMenuShortcutGuid Condition="'$(StartMenuShortcutGuid)' == ''">$(_ResolvedStartMenuGuid)</StartMenuShortcutGuid>
+      <DesktopShortcutGuid Condition="'$(DesktopShortcutGuid)' == ''">$(_ResolvedDesktopGuid)</DesktopShortcutGuid>
+      <DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(_NormalizedPublishDir);RepoRoot=$(_RepoRoot);AppName=$(BrandAppName);AppPublisher=$(BrandPublisher);AppDescription=$(BrandDescription);AppWebsiteUrl=$(BrandWebsiteUrl);AppSupportUrl=$(BrandSupportUrl);AppUpgradeCode=$(_ResolvedUpgradeCode);AppAumid=$(BrandAumid);AppStorageFolder=$(BrandStorageFolder);AppIconFile=$(_EffectiveAppIcon);WixBannerBmp=$(_EffectiveWixBanner);WixDialogBmp=$(_EffectiveWixDialog);StartMenuShortcutGuid=$(StartMenuShortcutGuid);DesktopShortcutGuid=$(DesktopShortcutGuid)</DefineConstants>
+    </PropertyGroup>
+  </Target>
 </Project>

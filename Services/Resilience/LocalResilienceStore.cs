@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Security;
 
@@ -77,7 +78,7 @@ public sealed class LocalResilienceStore
         _profileService = profileService;
         var appRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "KoAkademyDesktop");
+            BrandConfig.StorageFolder);
         _cacheRootDir = Path.Combine(appRoot, "Cache");
         _draftsRootDir = Path.Combine(appRoot, "Drafts");
     }

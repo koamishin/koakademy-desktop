@@ -1,4 +1,5 @@
 using System.Text.Json;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Security;
 using Windows.Security.Credentials;
@@ -14,7 +15,7 @@ namespace KoAkademyDesktop.Services.Auth;
 /// </summary>
 public sealed class CredentialVaultService
 {
-    private const string ResourcePrefix = "KoAkademyDesktop:Token:";
+    private const string ResourcePrefix = $"{BrandConfig.StorageFolder}:Token:";
 
     private readonly string _sessionDir;
     private readonly string _vaultFilePath;
@@ -24,7 +25,7 @@ public sealed class CredentialVaultService
     {
         _sessionDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "KoAkademyDesktop",
+            BrandConfig.StorageFolder,
             "Session");
         _vaultFilePath = Path.Combine(_sessionDir, "vault.dat");
     }

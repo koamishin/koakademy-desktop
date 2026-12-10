@@ -33,10 +33,13 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
-      - name: Verify toolchain
+      - name: Verify toolchain & resolve brand metadata
+        id: brand
         run: |
           $ErrorActionPreference = 'Stop'
           dotnet --version
+          python scripts/resolve_brand.py --base-file brand.properties --github-output "$env:GITHUB_OUTPUT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Test Student Checklist GWA
         run: dotnet run --project tests/ChecklistGwa/ChecklistGwa.Tests.csproj
@@ -79,17 +82,24 @@ jobs:
             throw "Expected published executable not found at $exePath."
           }
 
-          $iconPath = Join-Path $publishDir "Assets\AppIcon.ico"
-          if (-not (Test-Path $iconPath)) {
-            throw "Expected application icon not found at $iconPath."
+          foreach ($asset in @("Assets\AppIcon.ico", "Assets\BrandLogo.png")) {
+            $assetPath = Join-Path $publishDir $asset
+            if (-not (Test-Path $assetPath)) {
+              throw "Expected brand asset not found at $assetPath."
+            }
           }
 
-          Write-Host "Published unpackaged app to: $publishDir"
+          $fvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exePath)
+          Write-Host "Published EXE ProductName    : $($fvi.ProductName)"
+          Write-Host "Published EXE FileDescription: $($fvi.FileDescription)"
+          Write-Host "Published EXE CompanyName    : $($fvi.CompanyName)"
+
           "publish_dir=$publishDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Verify MSI packaging (WiX)
         env:
           PUBLISH_DIR: ${{ steps.publish.outputs.publish_dir }}
+          APP_SLUG: ${{ steps.brand.outputs.app_slug }}
         run: |
           $ErrorActionPreference = 'Stop'
           $msiOutDir = Join-Path $env:RUNNER_TEMP "ci-installers\msi"
@@ -97,15 +107,16 @@ jobs:
             Remove-Item -Path $msiOutDir -Recurse -Force
           }
 
+          $msiName = "$($env:APP_SLUG)-ci-win-x64"
           dotnet build installer\msi\KoAkademyDesktop.Installer.wixproj `
             -c Release `
             -p:ProductVersion=0.0.1.0 `
             -p:PublishDir="$($env:PUBLISH_DIR)" `
-            -p:OutputName=KoAkademyDesktop-ci-win-x64 `
+            -p:OutputName="$msiName" `
             -p:OutputPath="$msiOutDir"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $msiPath = Join-Path $msiOutDir "KoAkademyDesktop-ci-win-x64.msi"
+          $msiPath = Join-Path $msiOutDir "$msiName.msi"
           if (-not (Test-Path $msiPath)) {
             throw "Expected MSI package was not created at $msiPath."
           }
@@ -157,22 +168,44 @@ jobs:
         env:
           PUBLISH_DIR: ${{ steps.publish.outputs.publish_dir }}
           ISCC_PATH: ${{ steps.inno.outputs.iscc_path }}
+          APP_ID: ${{ steps.brand.outputs.upgrade_code }}
+          APP_NAME: ${{ steps.brand.outputs.app_name }}
+          APP_SLUG: ${{ steps.brand.outputs.app_slug }}
+          APP_PUBLISHER: ${{ steps.brand.outputs.publisher }}
+          APP_DESCRIPTION: ${{ steps.brand.outputs.description }}
+          APP_COPYRIGHT: ${{ steps.brand.outputs.copyright }}
+          APP_URL: ${{ steps.brand.outputs.website_url }}
+          APP_SUPPORT_URL: ${{ steps.brand.outputs.support_url }}
+          APP_UPDATES_URL: ${{ steps.brand.outputs.updates_url }}
+          APP_AUMID: ${{ steps.brand.outputs.aumid }}
         run: |
           $ErrorActionPreference = 'Stop'
           $exeOutDir = Join-Path $env:RUNNER_TEMP "ci-installers\exe"
           New-Item -ItemType Directory -Path $exeOutDir -Force | Out-Null
 
+          $exeName = "$($env:APP_SLUG)-ci-win-x64-setup"
           & $env:ISCC_PATH `
             "/DMyAppVersion=0.0.1" `
             "/DMyFileVersion=0.0.1.0" `
             "/DMyPublishDir=$($env:PUBLISH_DIR)" `
             "/DMyRepoRoot=$PWD" `
+            "/DMyAssetsDir=$PWD\Assets" `
+            "/DMyInstallerAssetsDir=$PWD\Assets\Installer" `
+            "/DMyAppId=$($env:APP_ID)" `
+            "/DMyAppName=$($env:APP_NAME)" `
+            "/DMyAppPublisher=$($env:APP_PUBLISHER)" `
+            "/DMyAppDescription=$($env:APP_DESCRIPTION)" `
+            "/DMyAppCopyright=$($env:APP_COPYRIGHT)" `
+            "/DMyAppURL=$($env:APP_URL)" `
+            "/DMyAppSupportURL=$($env:APP_SUPPORT_URL)" `
+            "/DMyAppUpdatesURL=$($env:APP_UPDATES_URL)" `
+            "/DMyAppAumid=$($env:APP_AUMID)" `
             "/DMyOutputDir=$exeOutDir" `
-            "/DMyOutputBaseFilename=KoAkademyDesktop-ci-win-x64-setup" `
+            "/DMyOutputBaseFilename=$exeName" `
             "installer\inno\KoAkademyDesktop.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $setupExePath = Join-Path $exeOutDir "KoAkademyDesktop-ci-win-x64-setup.exe"
+          $setupExePath = Join-Path $exeOutDir "$exeName.exe"
           if (-not (Test-Path $setupExePath)) {
             throw "Expected EXE setup installer was not created at $setupExePath."
           }

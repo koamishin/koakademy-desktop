@@ -172,7 +172,7 @@
                         <Border Padding="14,12" Style="{StaticResource KoCardBorderStyle}">
                             <StackPanel Spacing="8">
                                 <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="OPERATIONAL GUIDANCE" />
-                                <TextBlock Style="{StaticResource KoCaptionMutedStyle}" TextWrapping="Wrap" Text="Changes take effect immediately across both the KoAkademy Web Portal and KoAkademy Desktop intake workbenches." />
+                                <TextBlock Style="{StaticResource KoCaptionMutedStyle}" TextWrapping="Wrap" Text="Changes take effect immediately across both the Web Portal and Desktop intake workbenches." />
                                 <TextBlock Style="{StaticResource KoCaptionMutedStyle}" TextWrapping="Wrap" Text="Authorized administrators can still override a closed window on individual intake records with full audit logging." />
                             </StackPanel>
                         </Border>

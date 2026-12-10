@@ -27,7 +27,7 @@
                         x:Name="ReleaseTitleText"
                         FontSize="14.5"
                         FontWeight="SemiBold"
-                        Text="KoAkademy Desktop" />
+                        Text="KoAkademy" />
                     <TextBlock
                         x:Name="VersionSummaryText"
                         Style="{StaticResource KoCaptionMutedStyle}"

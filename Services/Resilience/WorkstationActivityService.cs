@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
@@ -49,7 +50,7 @@ public sealed class WorkstationActivityService
         _profileService = profileService;
         _activityDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "KoAkademyDesktop",
+            BrandConfig.StorageFolder,
             "Activity");
         _loadedDateKey = GetTodayKey();
         LoadTodayFromDisk();

@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
@@ -45,7 +46,7 @@ public sealed class OfflineStudentSyncService(
 {
     private readonly string _root = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "KoAkademyDesktop", "PendingStudentEdits");
+        BrandConfig.StorageFolder, "PendingStudentEdits");
     private bool _syncing;
 
     public event EventHandler? Changed;
