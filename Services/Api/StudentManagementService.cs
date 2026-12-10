@@ -763,7 +763,14 @@ public sealed class StudentManagementService
         string? SubjectTitle,
         double Units,
         string? Section,
-        string? FacultyName);
+        string? FacultyName,
+        string? Grade = null,
+        string? GradeSymbol = null,
+        string? GradeOutcome = null,
+        string? GradeQualityPoints = null,
+        string? Remarks = null,
+        string? Classification = null,
+        bool IsCredited = false);
 
     private sealed record LiveTermEnrollmentRow(
         string Id,
@@ -811,12 +818,14 @@ public sealed class StudentManagementService
                 ct)
             : Task.FromResult(ApiResult<IntakeSubjectsEnvelope>.Failure("No course assigned."));
 
-        var termEnrollmentsTask = SendGetJsonAsync(
+        var termEnrollmentsTask = FetchAllPaginatedAsync(
             $"/api/enrollments?student_id={encodedStudentId}&per_page=100",
+            ParseLiveTermEnrollments,
             ct);
 
-        var classEnrollmentsTask = SendGetJsonAsync(
+        var classEnrollmentsTask = FetchAllPaginatedAsync(
             $"/api/class-enrollments?student_id={encodedStudentId}&per_page=100",
+            ParseLiveClassEnrollments,
             ct);
 
         await Task.WhenAll(intakeTask, termEnrollmentsTask, classEnrollmentsTask);
@@ -825,17 +834,8 @@ public sealed class StudentManagementService
             ? fetchedIntake
             : [];
 
-        List<LiveTermEnrollmentRow> termEnrollments;
-        using (var termDoc = termEnrollmentsTask.Result)
-        {
-            termEnrollments = ParseLiveTermEnrollments(termDoc);
-        }
-
-        List<LiveClassEnrollmentRow> classEnrollments;
-        using (var classDoc = classEnrollmentsTask.Result)
-        {
-            classEnrollments = ParseLiveClassEnrollments(classDoc);
-        }
+        var termEnrollments = termEnrollmentsTask.Result;
+        var classEnrollments = classEnrollmentsTask.Result;
 
         // If the student detail omitted CourseId but a term enrollment has one, fetch the curriculum now.
         if (intakeSubjects.Count == 0 && string.IsNullOrWhiteSpace(detail.CourseId))
@@ -1017,7 +1017,11 @@ public sealed class StudentManagementService
                 matchedClassEnrollments: matchedCe,
                 activeClass: activeClass,
                 detail: detail,
-                hasBlockingHold: hasBlockingHold);
+                hasBlockingHold: hasBlockingHold,
+                intakeGrade: item.Grade,
+                intakeGradeSymbol: item.GradeSymbol,
+                intakeGradeOutcome: item.GradeOutcome,
+                intakeGradeQualityPoints: item.GradeQualityPoints);
 
             builtSubjects.Add((year, sem, subjDto));
         }
@@ -1197,7 +1201,11 @@ public sealed class StudentManagementService
         List<LiveClassEnrollmentRow> matchedClassEnrollments,
         StudentEnrolledClassDto? activeClass,
         StudentDetailDto detail,
-        bool hasBlockingHold)
+        bool hasBlockingHold,
+        string? intakeGrade = null,
+        string? intakeGradeSymbol = null,
+        string? intakeGradeOutcome = null,
+        string? intakeGradeQualityPoints = null)
     {
         var bestCe = matchedClassEnrollments
             .OrderByDescending(c => !string.IsNullOrWhiteSpace(ResolveClassEnrollmentGrade(c)))
@@ -1207,19 +1215,43 @@ public sealed class StudentManagementService
             .FirstOrDefault();
 
         var latestSe = matchedSubjectEnrollments
-            .OrderByDescending(s => s.SchoolYear ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(s => !string.IsNullOrWhiteSpace(ResolveSubjectEnrollmentGrade(s)))
+            .ThenByDescending(s => s.SchoolYear ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .ThenByDescending(s => s.Semester ?? 0)
             .ThenByDescending(s => int.TryParse(s.Id, out var sid) ? sid : 0)
             .FirstOrDefault();
 
+        var subjectGrade = latestSe is not null ? ResolveSubjectEnrollmentGrade(latestSe) : null;
         var classGrade = bestCe is not null ? ResolveClassEnrollmentGrade(bestCe) : null;
-        var finalGrade = !string.IsNullOrWhiteSpace(classGrade)
-            ? classGrade
-            : alreadyPassed
-                ? "Passed"
-                : isFailedRetake
-                    ? "Failed"
-                    : null;
+        var resolvedIntakeGrade = ChecklistGwa.ResolveLiveGrade(intakeGradeSymbol, intakeGrade, intakeGradeQualityPoints);
+
+        var finalGrade = !string.IsNullOrWhiteSpace(subjectGrade)
+            ? subjectGrade
+            : !string.IsNullOrWhiteSpace(classGrade)
+                ? classGrade
+                : !string.IsNullOrWhiteSpace(resolvedIntakeGrade)
+                    ? resolvedIntakeGrade
+                    : alreadyPassed
+                        ? "Passed"
+                        : isFailedRetake
+                            ? "Failed"
+                            : null;
+
+        var resolvedSymbol = !string.IsNullOrWhiteSpace(latestSe?.GradeSymbol)
+            ? latestSe.GradeSymbol
+            : !string.IsNullOrWhiteSpace(bestCe?.GradeSymbol)
+                ? bestCe.GradeSymbol
+                : intakeGradeSymbol;
+        var resolvedQualityPoints = !string.IsNullOrWhiteSpace(latestSe?.GradeQualityPoints)
+            ? latestSe.GradeQualityPoints
+            : !string.IsNullOrWhiteSpace(bestCe?.GradeQualityPoints)
+                ? bestCe.GradeQualityPoints
+                : intakeGradeQualityPoints;
+        var rawOutcome = !string.IsNullOrWhiteSpace(latestSe?.GradeOutcome)
+            ? latestSe.GradeOutcome
+            : !string.IsNullOrWhiteSpace(bestCe?.GradeOutcome)
+                ? bestCe.GradeOutcome
+                : intakeGradeOutcome;
 
         var isEnrolled = alreadyPassed
             || isFailedRetake
@@ -1227,27 +1259,45 @@ public sealed class StudentManagementService
             || matchedClassEnrollments.Count > 0
             || activeClass is not null;
 
+        var policy = ToChecklistPolicy(detail.GradingConfig);
+        var evaluatedOutcome = ChecklistGwa.ResolveOutcome(
+            finalGrade,
+            resolvedSymbol,
+            rawOutcome,
+            classification: latestSe?.Classification ?? "internal",
+            policy: policy);
+
         var isPassed = alreadyPassed
+            || latestSe?.IsCredited == true
             || bestCe?.IsPassing == true
-            || string.Equals(bestCe?.GradeOutcome, "pass", StringComparison.OrdinalIgnoreCase)
-            || (!string.IsNullOrWhiteSpace(finalGrade) && IsPassingGrade(finalGrade));
+            || evaluatedOutcome == "pass";
 
         var isFailed = !isPassed && (
             isFailedRetake
             || bestCe?.IsPassing == false
-            || string.Equals(bestCe?.GradeOutcome, "fail", StringComparison.OrdinalIgnoreCase)
-            || (!string.IsNullOrWhiteSpace(finalGrade) && !IsPassingGrade(finalGrade)));
+            || evaluatedOutcome == "fail");
 
-        var status = isPassed
-            ? "Completed"
-            : isFailed
-                ? "Failed"
-                : isEnrolled
-                    ? "In Progress"
-                    : "Not Completed";
+        var isDropped = !isPassed && !isFailed && evaluatedOutcome == "dropped";
+        var isIncomplete = !isPassed && !isFailed && !isDropped && evaluatedOutcome == "incomplete";
 
-        string? remarks = !string.IsNullOrWhiteSpace(bestCe?.Remarks) ? bestCe.Remarks.Trim() : null;
-        if (string.IsNullOrWhiteSpace(remarks) && bestCe is not null && string.IsNullOrWhiteSpace(classGrade))
+        var status = isDropped
+            ? "Dropped"
+            : isIncomplete
+                ? "Incomplete"
+                : isPassed
+                    ? "Completed"
+                    : isFailed
+                        ? "Failed"
+                        : isEnrolled
+                            ? "In Progress"
+                            : "Not Completed";
+
+        string? remarks = !string.IsNullOrWhiteSpace(latestSe?.Remarks)
+            ? latestSe.Remarks.Trim()
+            : !string.IsNullOrWhiteSpace(bestCe?.Remarks)
+                ? bestCe.Remarks.Trim()
+                : null;
+        if (string.IsNullOrWhiteSpace(remarks) && bestCe is not null && string.IsNullOrWhiteSpace(classGrade) && string.IsNullOrWhiteSpace(subjectGrade))
         {
             var partials = new List<string>();
             if (!string.IsNullOrWhiteSpace(bestCe.PrelimGrade)) partials.Add($"Prelim {bestCe.PrelimGrade}");
@@ -1285,13 +1335,17 @@ public sealed class StudentManagementService
             }
         }
 
-        var resolvedOutcome = !string.IsNullOrWhiteSpace(bestCe?.GradeOutcome)
-            ? bestCe.GradeOutcome.Trim().ToLowerInvariant()
-            : isPassed
-                ? "pass"
-                : isFailed
-                    ? "fail"
-                    : null;
+        var resolvedOutcome = !string.IsNullOrWhiteSpace(rawOutcome)
+            ? rawOutcome.Trim().ToLowerInvariant()
+            : isDropped
+                ? "dropped"
+                : isIncomplete
+                    ? "incomplete"
+                    : isPassed
+                        ? "pass"
+                        : isFailed
+                            ? "fail"
+                            : null;
 
         StudentSubjectVisibilityDto visibility;
         if (!string.IsNullOrWhiteSpace(finalGrade))
@@ -1331,7 +1385,7 @@ public sealed class StudentManagementService
                     finalGrade,
                     remarks,
                     "Failed grade visible on student checklist — retake required.",
-                    bestCe?.GradeSymbol,
+                    resolvedSymbol,
                     resolvedOutcome);
             }
             else
@@ -1342,7 +1396,7 @@ public sealed class StudentManagementService
                     finalGrade,
                     remarks,
                     "Completed and visible on the student checklist.",
-                    bestCe?.GradeSymbol,
+                    resolvedSymbol,
                     resolvedOutcome);
             }
         }
@@ -1373,12 +1427,14 @@ public sealed class StudentManagementService
                 var ceForTake = !string.IsNullOrWhiteSpace(se.ClassId)
                     ? matchedClassEnrollments.FirstOrDefault(c => string.Equals(c.ClassId, se.ClassId, StringComparison.OrdinalIgnoreCase))
                     : null;
-                var takeGrade = ceForTake is not null ? ResolveClassEnrollmentGrade(ceForTake) : (matchedSubjectEnrollments.Count == 1 ? finalGrade : null);
+                var takeGrade = ResolveSubjectEnrollmentGrade(se)
+                    ?? (ceForTake is not null ? ResolveClassEnrollmentGrade(ceForTake) : null)
+                    ?? (matchedSubjectEnrollments.Count == 1 ? finalGrade : null);
                 history.Add(new StudentChecklistHistoryDto(
                     Id: se.Id,
                     Grade: takeGrade,
-                    Remarks: ceForTake?.Remarks ?? remarks,
-                    Classification: "internal",
+                    Remarks: se.Remarks ?? ceForTake?.Remarks ?? remarks,
+                    Classification: string.IsNullOrWhiteSpace(se.Classification) ? "internal" : se.Classification,
                     SchoolName: null,
                     ExternalSubjectCode: null,
                     ExternalSubjectTitle: null,
@@ -1387,8 +1443,9 @@ public sealed class StudentManagementService
                     Semester: se.Semester ?? semester,
                     AcademicYear: se.AcademicYear ?? year,
                     Visibility: visibility,
-                    GradeSymbol: ceForTake?.GradeSymbol,
-                    GradeOutcome: ceForTake?.GradeOutcome));
+                    GradeSymbol: se.GradeSymbol ?? ceForTake?.GradeSymbol,
+                    GradeOutcome: se.GradeOutcome ?? ceForTake?.GradeOutcome,
+                    GradeQualityPoints: se.GradeQualityPoints ?? ceForTake?.GradeQualityPoints));
             }
         }
         else if (matchedClassEnrollments.Count > 0)
@@ -1436,7 +1493,7 @@ public sealed class StudentManagementService
             Code: code,
             Title: title,
             Units: ChecklistGwa.ValidUnits(units) is not null ? units : bestCe?.SubjectUnits ?? 0,
-            Classification: isEnrolled ? "internal" : null,
+            Classification: isEnrolled ? (string.IsNullOrWhiteSpace(latestSe?.Classification) ? "internal" : latestSe.Classification) : null,
             Status: status,
             Grade: finalGrade,
             Remarks: remarks,
@@ -1445,8 +1502,9 @@ public sealed class StudentManagementService
             SchoolYear: latestSe?.SchoolYear ?? (activeClass is not null ? detail.CurrentSchoolYear : null),
             Semester: latestSe?.Semester ?? semester,
             AcademicYear: latestSe?.AcademicYear ?? year,
-            GradeSymbol: bestCe?.GradeSymbol,
-            GradeOutcome: resolvedOutcome);
+            GradeSymbol: resolvedSymbol,
+            GradeOutcome: resolvedOutcome,
+            GradeQualityPoints: resolvedQualityPoints);
     }
 
     private static List<StudentGradeReleasePeriodDto> BuildLiveGradeReleasePeriods(
@@ -1603,7 +1661,14 @@ public sealed class StudentManagementService
                         SubjectTitle: subTitle,
                         Units: subUnits,
                         Section: section,
-                        FacultyName: facultyName));
+                        FacultyName: facultyName,
+                        Grade: ReadJsonString(se, "grade"),
+                        GradeSymbol: ReadJsonString(se, "grade_symbol"),
+                        GradeOutcome: ReadJsonString(se, "grade_outcome"),
+                        GradeQualityPoints: ReadJsonString(se, "grade_quality_points"),
+                        Remarks: ReadJsonString(se, "remarks"),
+                        Classification: ReadJsonString(se, "classification"),
+                        IsCredited: ReadJsonBool(se, "is_credited") ?? false));
                 }
             }
 
@@ -1676,6 +1741,43 @@ public sealed class StudentManagementService
 
     private static string? ResolveClassEnrollmentGrade(LiveClassEnrollmentRow ce) =>
         ChecklistGwa.ResolveLiveGrade(ce.GradeSymbol, ce.TotalAverage, ce.GradeQualityPoints);
+
+    private static string? ResolveSubjectEnrollmentGrade(LiveSubjectEnrollmentRow se) =>
+        ChecklistGwa.ResolveLiveGrade(se.GradeSymbol, se.Grade, se.GradeQualityPoints);
+
+    private async Task<List<T>> FetchAllPaginatedAsync<T>(
+        string baseRelativePath,
+        Func<JsonDocument?, List<T>> parser,
+        CancellationToken ct,
+        int maxPages = 5)
+    {
+        var items = new List<T>();
+        var lastPage = 1;
+
+        for (var page = 1; page <= lastPage && page <= maxPages; page++)
+        {
+            var path = page == 1
+                ? baseRelativePath
+                : $"{baseRelativePath}{(baseRelativePath.Contains('?') ? "&" : "?")}page={page}";
+            using var doc = await SendGetJsonAsync(path, ct);
+            if (doc is null)
+            {
+                break;
+            }
+
+            items.AddRange(parser(doc));
+
+            if (page == 1
+                && doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("meta", out var metaEl)
+                && metaEl.ValueKind == JsonValueKind.Object)
+            {
+                lastPage = Math.Clamp(ReadJsonInt(metaEl, "last_page") ?? 1, 1, maxPages);
+            }
+        }
+
+        return items;
+    }
 
     private static string NormalizeSubjectCode(string? raw)
     {
@@ -4439,76 +4541,111 @@ public sealed class StudentManagementService
     // GWA Calculation Helper (show.tsx parity)
     // ========================================================================
 
-    public static (double? Gwa, int GradedCount, int TotalCount, double GradedUnits, double TotalUnits) ComputeGwa(
-        IEnumerable<StudentChecklistSubjectDto> subjects)
+    internal static ChecklistGwaPolicy? ToChecklistPolicy(GradingPolicyConfigDto? config)
     {
-        var eligible = subjects.Where(s => !string.Equals(s.Classification, "non_credited",
-            StringComparison.OrdinalIgnoreCase)).ToList();
-        var totalUnits = eligible.Sum(s => (double)(ChecklistGwa.ValidUnits(s.Units) ?? 0));
-        var gradedCount = 0;
-        var earnedUnits = 0.0;
-
-        foreach (var sub in eligible)
+        if (config is null)
         {
-            var input = GwaInput(sub);
-            var numeric = ChecklistGwa.NumericGrade(input.Grade, input.Symbol);
-            var displayed = (string.IsNullOrWhiteSpace(sub.GradeSymbol) ? sub.Grade : sub.GradeSymbol)?.Trim();
-            var outcome = sub.GradeOutcome?.Trim().ToUpperInvariant();
-            var isPassing = outcome switch
+            return null;
+        }
+
+        var bands = config.Bands?
+            .Select(b => new ChecklistGwaBand(b.Symbol, b.Min, b.Max, b.Outcome, b.QualityPoints))
+            .ToList();
+
+        return new ChecklistGwaPolicy(
+            InputType: config.InputType,
+            NumericMin: config.NumericMin,
+            NumericMax: config.NumericMax,
+            Direction: config.Direction,
+            DecimalPlaces: config.DecimalPlaces,
+            IncludeFailedInGwa: config.IncludeFailedInGwa,
+            GwaFormula: config.GwaFormula,
+            GwaSubjectDivisorBasis: config.GwaSubjectDivisorBasis,
+            GwaCalculationMetric: config.GwaCalculationMetric,
+            IncludeCreditedInGwa: config.IncludeCreditedInGwa,
+            ZeroIsDropped: config.ZeroIsDropped,
+            TreatIncompleteAs: config.TreatIncompleteAs,
+            ExcludeZeroUnitSubjects: config.ExcludeZeroUnitSubjects,
+            TransfereeScaleEnabled: config.TransfereeScaleEnabled,
+            TransfereePointScaleMin: config.TransfereePointScaleMin,
+            TransfereePointScaleMax: config.TransfereePointScaleMax,
+            TransfereePointPassingGrade: config.TransfereePointPassingGrade,
+            TransfereePointDirection: config.TransfereePointDirection,
+            TransfereeConversionMethod: config.TransfereeConversionMethod,
+            ExcludedKeywords: config.ExcludedKeywords,
+            ExcludedSubjectIds: config.ExcludedSubjectIds,
+            Bands: bands);
+    }
+
+    internal static ChecklistGwaSummary ComputeChecklistSummary(
+        IEnumerable<StudentChecklistSubjectDto> subjects,
+        GradingPolicyConfigDto? config = null)
+    {
+        var policy = ToChecklistPolicy(config);
+        var subjectList = subjects as IList<StudentChecklistSubjectDto> ?? subjects.ToList();
+        var baseInputs = subjectList.Select(ToSubjectInput);
+        var baseSummary = ChecklistGwa.ComputeSummary(baseInputs, policy);
+
+        if (string.Equals(config?.RetakeStrategy, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            var expandedInputs = subjectList.SelectMany(s => s.History is { Count: > 1 }
+                ? s.History.Select(h => new ChecklistGwaSubjectInput(
+                    SubjectId: s.Id,
+                    Code: s.Code,
+                    Title: s.Title,
+                    Units: s.Units,
+                    Grade: h.Grade,
+                    GradeSymbol: h.GradeSymbol,
+                    GradeOutcome: h.GradeOutcome,
+                    GradeQualityPoints: h.GradeQualityPoints,
+                    Classification: string.IsNullOrWhiteSpace(h.Classification) ? s.Classification : h.Classification,
+                    IsEnrolled: true,
+                    Status: null))
+                : (ChecklistGwaSubjectInput[])[ToSubjectInput(s)]);
+            var gwaOnly = ChecklistGwa.ComputeSummary(expandedInputs, policy);
+            return baseSummary with
             {
-                "PASS" or "PASSED" => true,
-                "FAIL" or "FAILED" => false,
-                _ => displayed is not ("-" or "\u2014") && IsPassingGrade(numeric?.ToString(CultureInfo.InvariantCulture) ?? displayed),
+                Gwa = gwaOnly.Gwa,
+                ExcludedFromGwaCount = gwaOnly.ExcludedFromGwaCount,
             };
-
-            if (numeric is not null || isPassing || displayed?.ToUpperInvariant() is "FAILED" or "F" or "INC" or "DRP")
-                gradedCount++;
-
-            if (isPassing && ChecklistGwa.ValidUnits(sub.Units) is { } earned)
-                earnedUnits += (double)earned;
         }
 
-        var gwa = ChecklistGwa.Calculate(eligible.Select(s => { var input = GwaInput(s); return (s.Units, input.Grade, input.Symbol); }));
-        return (gwa, gradedCount, eligible.Count, earnedUnits, totalUnits);
+        return baseSummary;
     }
 
-    private static (string? Grade, string? Symbol) GwaInput(StudentChecklistSubjectDto subject)
+    private static ChecklistGwaSubjectInput ToSubjectInput(StudentChecklistSubjectDto s) =>
+        new(
+            SubjectId: s.Id,
+            Code: s.Code,
+            Title: s.Title,
+            Units: s.Units,
+            Grade: s.Grade,
+            GradeSymbol: s.GradeSymbol,
+            GradeOutcome: s.GradeOutcome,
+            GradeQualityPoints: s.GradeQualityPoints,
+            Classification: s.Classification,
+            IsEnrolled: s.IsEnrolled,
+            Status: s.Status);
+
+    public static (double? Gwa, int GradedCount, int TotalCount, double GradedUnits, double TotalUnits) ComputeGwa(
+        IEnumerable<StudentChecklistSubjectDto> subjects,
+        GradingPolicyConfigDto? config = null)
     {
-        // Do not weight placeholder numeric values on dropped or incomplete records.
-        if (subject.GradeOutcome?.Trim().ToUpperInvariant() is "DROPPED" or "WITHDRAWN" or "INCOMPLETE" or "NON_CREDIT")
-            return (null, null);
-        if (ChecklistGwa.NumericGrade(subject.Grade, subject.GradeSymbol) is not null
-            || ChecklistGwa.IsNonNumericStatus(subject.Grade))
-            return (subject.Grade, subject.GradeSymbol);
-        return (subject.GradeQualityPoints ?? subject.Grade, subject.GradeSymbol);
+        var summary = ComputeChecklistSummary(subjects, config);
+        return (summary.Gwa, summary.GradedCount, summary.TotalCount, summary.EarnedUnits, summary.TotalUnits);
     }
 
-    public static bool IsPassingGrade(string? grade)
-    {
-        if (string.IsNullOrWhiteSpace(grade))
-        {
-            return false;
-        }
-
-        var g = grade.Trim().ToUpperInvariant();
-        if (g is "P" or "PASSED" or "S")
-        {
-            return true;
-        }
-
-        if (g is "INC" or "DRP" or "F" or "FAILED" or "W")
-        {
-            return false;
-        }
-
-        if (double.TryParse(g, NumberStyles.Float, CultureInfo.InvariantCulture, out var num))
-        {
-            // Support both Philippine 1.0–5.0 scale (<= 3.0 passes) and percentage scale (>= 75 passes)
-            return num <= 5.0 ? num <= 3.0 : num >= 75.0;
-        }
-
-        return true;
-    }
+    public static bool IsPassingGrade(
+        string? grade,
+        GradingPolicyConfigDto? config = null,
+        string? classification = null) =>
+        ChecklistGwa.IsPassing(
+            grade: grade,
+            symbol: null,
+            storedOutcome: null,
+            status: null,
+            classification: classification,
+            policy: ToChecklistPolicy(config));
 
     public static string FormatYearLabel(int year) => year switch
     {

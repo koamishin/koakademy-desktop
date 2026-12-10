@@ -46,3 +46,52 @@ Expect<string?>("Published letter remains the visible label", "A", released.Symb
 Expect<(string?, string?)>("Hidden preview clears both fields", (null, null), hidden);
 Expect<double?>("Preview uses published number and excludes hidden grade", 91.48,
     ChecklistGwa.Calculate([(3, released.Grade, released.Symbol), (3, hidden.Grade, hidden.Symbol)]));
+
+var nstpPolicy = new ChecklistGwaPolicy(
+    Direction: "higher_is_better",
+    DecimalPlaces: 2,
+    IncludeFailedInGwa: true,
+    ExcludedKeywords: ["NSTP"],
+    Bands:
+    [
+        new ChecklistGwaBand(null, 75, 100, "pass", null),
+        new ChecklistGwaBand(null, 0, 74.9999, "fail", null),
+    ]);
+
+var nineSubjects = new[]
+{
+    new ChecklistGwaSubjectInput("1", "GE-1", "Understanding the Self", 3, "90", null, "pass", null, "internal", true, "Completed"),
+    new ChecklistGwaSubjectInput("2", "GE-2", "Philippine History", 3, "88", null, "pass", null, "internal", true, "Completed"),
+    new ChecklistGwaSubjectInput("3", "GE-3", "Contemporary World", 3, "86", null, "pass", null, "internal", true, "Completed"),
+    new ChecklistGwaSubjectInput("4", "GE-4", "Art Appreciation", 3, "92", null, "pass", null, "internal", true, "Completed"),
+    new ChecklistGwaSubjectInput("5", "GE-5", "Mathematics", 3, "85", null, "pass", null, "internal", true, "Completed"),
+    new ChecklistGwaSubjectInput("6", "GE-6", "STS", 3, "87", null, "pass", null, "internal", true, "Completed"),
+    new ChecklistGwaSubjectInput("7", "ITW 101", "Computing", 3, "91", null, "pass", null, "internal", true, "Completed"),
+    new ChecklistGwaSubjectInput("8", "NSTP 1", "CWTS 1", 3, "99", null, "pass", null, "internal", true, "Completed"),
+    new ChecklistGwaSubjectInput("9", "PE 1", "Self-Testing", 2, "95", null, "pass", null, "internal", true, "Completed"),
+};
+
+var nineSummary = ChecklistGwa.ComputeSummary(nineSubjects, nstpPolicy);
+Expect("Checklist total subjects includes NSTP", 9, nineSummary.TotalCount);
+Expect("Checklist graded subjects includes NSTP", 9, nineSummary.GradedCount);
+Expect("Checklist total units includes NSTP", 26.0, nineSummary.TotalUnits);
+Expect("Checklist earned units includes passed NSTP", 26.0, nineSummary.EarnedUnits);
+Expect("GWA tracks NSTP exclusion separately", 1, nineSummary.ExcludedFromGwaCount);
+// (90*3 + 88*3 + 86*3 + 92*3 + 85*3 + 87*3 + 91*3 + 95*2) / 23 = 2047 / 23 = 89.00
+Expect<double?>("GWA excludes NSTP while keeping all 9 in totals", 89.0, nineSummary.Gwa);
+
+var mixedPassFail = new[]
+{
+    new ChecklistGwaSubjectInput("1", "IT101", "Computing", 3, "90", null, "pass", null, "internal", true, "Completed"),
+    new ChecklistGwaSubjectInput("2", "MATH101", "Calculus", 3, "65", null, "fail", null, "internal", true, "Failed"),
+};
+var mixedSummary = ChecklistGwa.ComputeSummary(mixedPassFail, nstpPolicy);
+Expect("Failed college subject earns 0 units", 3.0, mixedSummary.EarnedUnits);
+Expect("Total curriculum units still includes failed subject", 6.0, mixedSummary.TotalUnits);
+Expect("GWA still weights failed grade by curriculum units", 77.5, mixedSummary.Gwa);
+Expect("Failed college row displays 0 units", 0.0,
+    ChecklistGwa.DisplayUnits(3, "65", null, "fail", "Failed", "internal", isCollege: true, nstpPolicy));
+Expect("Passed college row displays full units", 3.0,
+    ChecklistGwa.DisplayUnits(3, "90", null, "pass", "Completed", "internal", isCollege: true, nstpPolicy));
+Expect("Failed SHS row preserves units", 3.0,
+    ChecklistGwa.DisplayUnits(3, "65", null, "fail", "Failed", "internal", isCollege: false, nstpPolicy));

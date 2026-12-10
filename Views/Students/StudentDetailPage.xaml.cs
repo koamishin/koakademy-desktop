@@ -758,7 +758,7 @@ public sealed partial class StudentDetailPage : Page
 
         // 5. Inline Overall GWA Summary Bar (matching web GwaSummary)
         var allEffectiveSubjects = effectiveChecklist.SelectMany(y => y.Semesters).SelectMany(s => s.Subjects).ToList();
-        var overallGwa = StudentManagementService.ComputeGwa(allEffectiveSubjects);
+        var overallGwa = StudentManagementService.ComputeChecklistSummary(allEffectiveSubjects, d.GradingConfig);
         ChecklistOverallGwaHost.Child = BuildGwaSummaryBarContent(
             _checklistStudentPreview ? "Student-Visible Overall GWA" : "Overall GWA",
             overallGwa);
@@ -849,7 +849,7 @@ public sealed partial class StudentDetailPage : Page
 
         // 7a. Year GWA Summary Bar
         var yearSubjects = activeYearGroup.Semesters.SelectMany(s => s.Subjects).ToList();
-        var yearGwa = StudentManagementService.ComputeGwa(yearSubjects);
+        var yearGwa = StudentManagementService.ComputeChecklistSummary(yearSubjects, d.GradingConfig);
         var yearGwaBar = new Border
         {
             Padding = new Thickness(12, 8, 12, 8),
@@ -1078,7 +1078,7 @@ public sealed partial class StudentDetailPage : Page
         StudentChecklistSemesterGroupDto semGroup,
         List<StudentChecklistSubjectDto> liveSemSubjects)
     {
-        var semGwa = StudentManagementService.ComputeGwa(semGroup.Subjects);
+        var semGwa = StudentManagementService.ComputeChecklistSummary(semGroup.Subjects, _detail?.GradingConfig);
         var showStudentViewCol = !_checklistStudentPreview;
 
         var filteredPairs = new List<(StudentChecklistSubjectDto DisplaySubject, StudentChecklistSubjectDto LiveSubject)>();
@@ -1133,7 +1133,7 @@ public sealed partial class StudentDetailPage : Page
         });
         gwaCluster.Children.Add(new TextBlock
         {
-            Text = FormatChecklistGwa(semGwa.Gwa),
+            Text = FormatChecklistGwa(semGwa.Gwa, semGwa.DecimalPlaces),
             FontSize = 13.5,
             FontWeight = FontWeights.Bold,
             Style = (Style)Application.Current.Resources["KoMonoTextStyle"],
@@ -1151,11 +1151,21 @@ public sealed partial class StudentDetailPage : Page
         });
         semStatsFlow.Children.Add(new TextBlock
         {
-            Text = $"{semGwa.GradedUnits:0.##}/{semGwa.TotalUnits:0.##} units earned",
+            Text = $"{semGwa.EarnedUnits:0.##}/{semGwa.TotalUnits:0.##} units earned",
             FontSize = 12,
             Foreground = BrushOf("TextFillColorSecondaryBrush"),
             VerticalAlignment = VerticalAlignment.Center,
         });
+        if (semGwa.ExcludedFromGwaCount > 0)
+        {
+            semStatsFlow.Children.Add(new TextBlock
+            {
+                Text = $"({semGwa.ExcludedFromGwaCount} excl. from GWA)",
+                FontSize = 11.5,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        }
 
         Grid.SetColumn(semStatsFlow, 1);
         headerGrid.Children.Add(semStatsFlow);
@@ -1313,15 +1323,38 @@ public sealed partial class StudentDetailPage : Page
         Grid.SetColumn(titleStack, 1);
         grid.Children.Add(titleStack);
 
-        // Col 2: Units (right-aligned)
+        // Col 2: Units (right-aligned; failed college subjects show 0 earned units)
+        var isCollege = ChecklistGwa.IsCollegeStudentType(_detail?.StudentType);
+        var policy = StudentManagementService.ToChecklistPolicy(_detail?.GradingConfig);
+        var displayedUnits = ChecklistGwa.DisplayUnits(
+            subj.Units,
+            subj.Grade,
+            subj.GradeSymbol,
+            subj.GradeOutcome,
+            subj.Status,
+            subj.Classification,
+            isCollege,
+            policy);
+        var failedCollegeUnits = isCollege && ChecklistGwa.IsFailed(
+            subj.Grade,
+            subj.GradeSymbol,
+            subj.GradeOutcome,
+            subj.Status,
+            subj.Classification,
+            policy);
         var unitsTb = new TextBlock
         {
-            Text = $"{subj.Units:0.#}",
+            Text = $"{displayedUnits:0.#}",
             FontSize = 12.5,
+            FontWeight = failedCollegeUnits ? FontWeights.SemiBold : FontWeights.Normal,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = BrushOf("TextFillColorPrimaryBrush"),
+            Foreground = failedCollegeUnits ? BrushOf("KoDangerBrush") : BrushOf("TextFillColorPrimaryBrush"),
         };
+        if (failedCollegeUnits)
+        {
+            ToolTipService.SetToolTip(unitsTb, $"0 units earned ({subj.Units:0.#} curriculum units) — failed");
+        }
         Grid.SetColumn(unitsTb, 2);
         grid.Children.Add(unitsTb);
 
@@ -1348,7 +1381,7 @@ public sealed partial class StudentDetailPage : Page
         FrameworkElement gradeCell;
         if (HasDisplayGrade(displayGrade))
         {
-            var passes = GradePassesSubject(displayGrade, subj.GradeOutcome);
+            var passes = GradePassesSubject(subj.Grade, subj.GradeSymbol, subj.GradeOutcome, subj.Classification);
             gradeCell = new TextBlock
             {
                 Text = displayGrade,
@@ -1451,15 +1484,39 @@ public sealed partial class StudentDetailPage : Page
         Grid.SetColumn(titleFlow, 1);
         grid.Children.Add(titleFlow);
 
-        // Col 2: Units
+        // Col 2: Units (failed college attempts show 0 earned units)
+        var isCollege = ChecklistGwa.IsCollegeStudentType(_detail?.StudentType);
+        var policy = StudentManagementService.ToChecklistPolicy(_detail?.GradingConfig);
+        var historyClassification = string.IsNullOrWhiteSpace(history.Classification) ? subj.Classification : history.Classification;
+        var historyDisplayedUnits = ChecklistGwa.DisplayUnits(
+            subj.Units,
+            history.Grade,
+            history.GradeSymbol,
+            history.GradeOutcome,
+            null,
+            historyClassification,
+            isCollege,
+            policy);
+        var historyFailedUnits = isCollege && ChecklistGwa.IsFailed(
+            history.Grade,
+            history.GradeSymbol,
+            history.GradeOutcome,
+            null,
+            historyClassification,
+            policy);
         var unitsTb = new TextBlock
         {
-            Text = $"{subj.Units:0.#}",
+            Text = $"{historyDisplayedUnits:0.#}",
             FontSize = 12,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            Foreground = historyFailedUnits ? BrushOf("KoDangerBrush") : BrushOf("TextFillColorSecondaryBrush"),
+            Opacity = historyFailedUnits ? 0.85 : 1.0,
         };
+        if (historyFailedUnits)
+        {
+            ToolTipService.SetToolTip(unitsTb, $"0 units earned ({subj.Units:0.#} curriculum units) — failed");
+        }
         Grid.SetColumn(unitsTb, 2);
         grid.Children.Add(unitsTb);
 
@@ -1485,7 +1542,7 @@ public sealed partial class StudentDetailPage : Page
         FrameworkElement gradeCell;
         if (HasDisplayGrade(histGrade))
         {
-            var passes = GradePassesSubject(histGrade, history.GradeOutcome);
+            var passes = GradePassesSubject(history.Grade, history.GradeSymbol, history.GradeOutcome, historyClassification);
             gradeCell = new TextBlock
             {
                 Text = histGrade,
@@ -1563,7 +1620,7 @@ public sealed partial class StudentDetailPage : Page
 
     private UIElement BuildGwaSummaryBarContent(
         string label,
-        (double? Gwa, int GradedCount, int TotalCount, double GradedUnits, double TotalUnits) stats)
+        ChecklistGwaSummary stats)
     {
         var flow = new FlowWrapPanel { HorizontalSpacing = 16, VerticalSpacing = 4 };
         flow.Children.Add(new TextBlock
@@ -1584,7 +1641,7 @@ public sealed partial class StudentDetailPage : Page
         });
         gwaCluster.Children.Add(new TextBlock
         {
-            Text = FormatChecklistGwa(stats.Gwa),
+            Text = FormatChecklistGwa(stats.Gwa, stats.DecimalPlaces),
             FontSize = 15,
             FontWeight = FontWeights.Bold,
             Style = (Style)Application.Current.Resources["KoMonoTextStyle"],
@@ -1603,25 +1660,40 @@ public sealed partial class StudentDetailPage : Page
         });
         flow.Children.Add(new TextBlock
         {
-            Text = $"{stats.GradedUnits:0.##}/{stats.TotalUnits:0.##} units earned",
+            Text = $"{stats.EarnedUnits:0.##}/{stats.TotalUnits:0.##} units earned",
             FontSize = 12,
             Foreground = BrushOf("TextFillColorSecondaryBrush"),
             VerticalAlignment = VerticalAlignment.Center,
         });
+        if (stats.ExcludedFromGwaCount > 0)
+        {
+            flow.Children.Add(new TextBlock
+            {
+                Text = $"({stats.ExcludedFromGwaCount} excl. from GWA)",
+                FontSize = 11.5,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        }
 
         return flow;
     }
 
     private const string ChecklistGwaExplanation =
-        "GWA = sum of (grade \u00D7 units) divided by the total units of subjects with numeric grades and recorded, positive units.";
+        "GWA = sum of (grade \u00D7 units) divided by the total units of GWA-eligible subjects with recorded grades.";
 
-    private static string FormatChecklistGwa(double? gwa) =>
-        gwa?.ToString("0.00", CultureInfo.InvariantCulture) ?? "Not available";
+    private static string FormatChecklistGwa(double? gwa, int decimalPlaces = 2)
+    {
+        if (!gwa.HasValue) return "Not available";
+        var places = Math.Clamp(decimalPlaces, 0, 6);
+        var format = places == 0 ? "0" : $"0.{new string('0', places)}";
+        return gwa.Value.ToString(format, CultureInfo.InvariantCulture);
+    }
 
     private Brush GetGwaToneBrush(double? gwa)
     {
         if (!gwa.HasValue) return BrushOf("TextFillColorSecondaryBrush");
-        return StudentManagementService.IsPassingGrade(gwa.Value.ToString(CultureInfo.InvariantCulture))
+        return StudentManagementService.IsPassingGrade(gwa.Value.ToString(CultureInfo.InvariantCulture), _detail?.GradingConfig)
             ? BrushOf("KoSuccessBrush")
             : BrushOf("KoDangerBrush");
     }
@@ -1690,21 +1762,28 @@ public sealed partial class StudentDetailPage : Page
         }
         else if (HasDisplayGrade(displayGrade))
         {
+            var resolved = ChecklistGwa.ResolveOutcome(
+                subj.Grade,
+                subj.GradeSymbol,
+                subj.GradeOutcome,
+                subj.Status,
+                subj.Classification,
+                StudentManagementService.ToChecklistPolicy(_detail?.GradingConfig));
             var gUpper = displayGrade!.Trim().ToUpperInvariant();
-            if (gUpper == "INC")
+            if (resolved == "incomplete" || gUpper == "INC")
             {
                 label = "Incomplete";
                 bg = BrushOf("KoSurfaceSubtleBrush");
                 fg = BrushOf("TextFillColorPrimaryBrush");
                 border = BrushOf("KoHairlineBorderBrush");
             }
-            else if (gUpper is "DRP" or "W")
+            else if (resolved == "dropped" || gUpper is "DRP" or "W")
             {
                 label = gUpper == "W" ? "Withdrawn" : "Dropped";
                 bg = ChecklistDangerSolidBgBrush;
                 fg = ChecklistWhiteBrush;
             }
-            else if (StudentManagementService.IsPassingGrade(displayGrade))
+            else if (resolved == "pass")
             {
                 label = "Passed";
                 bg = ChecklistPassedBgBrush;
@@ -1889,14 +1968,13 @@ public sealed partial class StudentDetailPage : Page
     private static bool HasDisplayGrade(string? value) =>
         !string.IsNullOrWhiteSpace(value) && value.Trim() != "-" && value.Trim() != "—";
 
-    private static bool GradePassesSubject(string? grade, string? outcome)
-    {
-        if (!string.IsNullOrWhiteSpace(outcome))
-        {
-            return outcome.Trim().ToLowerInvariant() is "pass" or "passed";
-        }
-        return HasDisplayGrade(grade) && StudentManagementService.IsPassingGrade(grade);
-    }
+    private bool GradePassesSubject(string? grade, string? symbol, string? outcome, string? classification = null) =>
+        ChecklistGwa.IsPassing(
+            grade,
+            symbol,
+            outcome,
+            classification: classification,
+            policy: StudentManagementService.ToChecklistPolicy(_detail?.GradingConfig));
 
     private static StudentChecklistSubjectDto ToStudentPreviewSubject(StudentChecklistSubjectDto subject)
     {
@@ -3505,7 +3583,9 @@ public sealed partial class StudentDetailPage : Page
         var passedSourceSubjects = (_detail.Checklist ?? [])
             .SelectMany(y => y.Semesters)
             .SelectMany(s => s.Subjects)
-            .Where(s => s.IsEnrolled && !string.IsNullOrWhiteSpace(s.Grade) && StudentManagementService.IsPassingGrade(s.Grade))
+            .Where(s => s.IsEnrolled
+                && (HasDisplayGrade(s.GradeSymbol ?? s.Grade) || !string.IsNullOrWhiteSpace(s.GradeOutcome))
+                && GradePassesSubject(s.Grade, s.GradeSymbol, s.GradeOutcome, s.Classification))
             .ToList();
 
         var sp = new StackPanel { Spacing = 10, MinWidth = 520 };
@@ -3838,18 +3918,21 @@ public sealed partial class StudentDetailPage : Page
     {
         if (_detail is null) return;
         var allSubjects = (_detail.Checklist ?? []).SelectMany(y => y.Semesters).SelectMany(s => s.Subjects).Where(s => s.IsEnrolled).ToList();
-        var gwa = StudentManagementService.ComputeGwa(allSubjects);
+        var gwa = StudentManagementService.ComputeChecklistSummary(allSubjects, _detail.GradingConfig);
+        var isCollege = ChecklistGwa.IsCollegeStudentType(_detail.StudentType);
+        var policy = StudentManagementService.ToChecklistPolicy(_detail.GradingConfig);
         var lines = new List<string>
         {
             "OFFICIAL TRANSCRIPT OF RECORDS (TOR)",
             $"Student: {_detail.FullName} · ID: {_detail.StudentId} · LRN: {Fallback(_detail.Lrn)}",
             $"Program: {_detail.Program} — {_detail.ProgramTitle} · {_detail.YearLevel}",
-            $"Cumulative GWA: {(gwa.Gwa.HasValue ? gwa.Gwa.Value.ToString("0.00", CultureInfo.InvariantCulture) : "—")} · Earned Units: {gwa.GradedUnits:0.#}",
+            $"Cumulative GWA: {(gwa.Gwa.HasValue ? FormatChecklistGwa(gwa.Gwa, gwa.DecimalPlaces) : "—")} · Earned Units: {gwa.EarnedUnits:0.#}",
             "----------------------------------------------------------------------",
         };
         foreach (var s in allSubjects.Take(24))
         {
-            lines.Add($"{s.Code,-10} {s.Title,-36} {s.Units,4:0.#}u   Grade: {s.Grade ?? "IP",-6} {s.Remarks ?? ""}");
+            var displayUnits = ChecklistGwa.DisplayUnits(s.Units, s.Grade, s.GradeSymbol, s.GradeOutcome, s.Status, s.Classification, isCollege, policy);
+            lines.Add($"{s.Code,-10} {s.Title,-36} {displayUnits,4:0.#}u   Grade: {(string.IsNullOrWhiteSpace(s.GradeSymbol) ? s.Grade : s.GradeSymbol) ?? "IP",-6} {s.Remarks ?? ""}");
         }
 
         await PreviewDocumentUrlAsync(

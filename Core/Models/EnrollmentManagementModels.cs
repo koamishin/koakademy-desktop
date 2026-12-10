@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -15,7 +16,9 @@ public sealed class FlexibleStringJsonConverter : JsonConverter<string?>
         {
             JsonTokenType.Null => null,
             JsonTokenType.String => reader.GetString(),
-            JsonTokenType.Number => reader.TryGetInt64(out var l) ? l.ToString() : reader.GetDouble().ToString(),
+            JsonTokenType.Number => reader.TryGetInt64(out var l)
+                ? l.ToString(CultureInfo.InvariantCulture)
+                : reader.GetDouble().ToString(CultureInfo.InvariantCulture),
             JsonTokenType.True => "true",
             JsonTokenType.False => "false",
             _ => null,
@@ -444,7 +447,12 @@ public sealed record IntakeSubjectDto(
     [property: JsonPropertyName("missing_prerequisite")] string MissingPrerequisite,
     [property: JsonPropertyName("recommended")] bool Recommended,
     [property: JsonPropertyName("lec_per_unit")] double LecPerUnit = 0,
-    [property: JsonPropertyName("lab_per_unit")] double LabPerUnit = 0);
+    [property: JsonPropertyName("lab_per_unit")] double LabPerUnit = 0,
+    [property: JsonPropertyName("status")] string? Status = null,
+    [property: JsonPropertyName("grade"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? Grade = null,
+    [property: JsonPropertyName("grade_symbol")] string? GradeSymbol = null,
+    [property: JsonPropertyName("grade_outcome")] string? GradeOutcome = null,
+    [property: JsonPropertyName("grade_quality_points"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? GradeQualityPoints = null);
 
 public sealed record IntakeSubjectsEnvelope(
     [property: JsonPropertyName("data")] List<IntakeSubjectDto>? Data);

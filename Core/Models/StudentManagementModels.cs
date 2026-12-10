@@ -258,6 +258,7 @@ public sealed record StudentDetailDto(
     [property: JsonPropertyName("dossier")] StudentDocumentDossierDto? Dossier = null,
     [property: JsonPropertyName("checklist")] List<StudentChecklistYearGroupDto>? Checklist = null,
     [property: JsonPropertyName("non_credited_subjects")] List<StudentNonCreditedSubjectDto>? NonCreditedSubjects = null,
+    [property: JsonPropertyName("grading_config")] GradingPolicyConfigDto? GradingConfig = null,
     [property: JsonPropertyName("grade_release_settings")] StudentGradeReleaseSettingsDto? GradeReleaseSettings = null,
     [property: JsonPropertyName("grade_release_periods")] List<StudentGradeReleasePeriodDto>? GradeReleasePeriods = null,
     [property: JsonPropertyName("can_view_grade_release")] bool CanViewGradeRelease = true,
@@ -344,6 +345,43 @@ public sealed record StudentDocumentItemDto(
 // Curriculum Checklist & Grade Release (show.tsx parity)
 // ============================================================================
 
+public sealed record GradingPolicyBandDto(
+    [property: JsonPropertyName("id")] string? Id = null,
+    [property: JsonPropertyName("symbol")] string? Symbol = null,
+    [property: JsonPropertyName("label")] string? Label = null,
+    [property: JsonPropertyName("min")] double? Min = null,
+    [property: JsonPropertyName("max")] double? Max = null,
+    [property: JsonPropertyName("outcome")] string Outcome = "incomplete",
+    [property: JsonPropertyName("quality_points")] double? QualityPoints = null,
+    [property: JsonPropertyName("color")] string? Color = null,
+    [property: JsonPropertyName("sort_order")] int SortOrder = 0);
+
+public sealed record GradingPolicyConfigDto(
+    [property: JsonPropertyName("name")] string? Name = null,
+    [property: JsonPropertyName("input_type")] string InputType = "numeric",
+    [property: JsonPropertyName("numeric_min")] double NumericMin = 0,
+    [property: JsonPropertyName("numeric_max")] double NumericMax = 100,
+    [property: JsonPropertyName("direction")] string Direction = "higher_is_better",
+    [property: JsonPropertyName("decimal_places")] int DecimalPlaces = 2,
+    [property: JsonPropertyName("include_failed_in_gwa")] bool IncludeFailedInGwa = true,
+    [property: JsonPropertyName("gwa_formula")] string GwaFormula = "weighted_units",
+    [property: JsonPropertyName("gwa_subject_divisor_basis")] string GwaSubjectDivisorBasis = "enrolled_subjects",
+    [property: JsonPropertyName("gwa_calculation_metric")] string GwaCalculationMetric = "numeric_grade",
+    [property: JsonPropertyName("retake_strategy")] string RetakeStrategy = "latest",
+    [property: JsonPropertyName("include_credited_in_gwa")] bool IncludeCreditedInGwa = true,
+    [property: JsonPropertyName("zero_is_dropped")] bool ZeroIsDropped = false,
+    [property: JsonPropertyName("treat_incomplete_as")] string TreatIncompleteAs = "exclude",
+    [property: JsonPropertyName("exclude_zero_unit_subjects")] bool ExcludeZeroUnitSubjects = true,
+    [property: JsonPropertyName("transferee_scale_enabled")] bool TransfereeScaleEnabled = true,
+    [property: JsonPropertyName("transferee_point_scale_min")] double TransfereePointScaleMin = 1.0,
+    [property: JsonPropertyName("transferee_point_scale_max")] double TransfereePointScaleMax = 5.0,
+    [property: JsonPropertyName("transferee_point_passing_grade")] double TransfereePointPassingGrade = 3.0,
+    [property: JsonPropertyName("transferee_point_direction")] string TransfereePointDirection = "lower_is_better",
+    [property: JsonPropertyName("transferee_conversion_method")] string TransfereeConversionMethod = "formula",
+    [property: JsonPropertyName("excluded_keywords")] List<string>? ExcludedKeywords = null,
+    [property: JsonPropertyName("excluded_subject_ids")] List<int>? ExcludedSubjectIds = null,
+    [property: JsonPropertyName("bands")] List<GradingPolicyBandDto>? Bands = null);
+
 public sealed record StudentSubjectVisibilityDto(
     [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("is_visible_to_student")] bool IsVisibleToStudent,
@@ -354,7 +392,7 @@ public sealed record StudentSubjectVisibilityDto(
     [property: JsonPropertyName("student_grade_outcome")] string? StudentGradeOutcome = null);
 
 public sealed record StudentChecklistHistoryDto(
-    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string Id,
     [property: JsonPropertyName("grade"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? Grade,
     [property: JsonPropertyName("remarks")] string? Remarks,
     [property: JsonPropertyName("classification")] string Classification,
@@ -367,11 +405,12 @@ public sealed record StudentChecklistHistoryDto(
     [property: JsonPropertyName("academic_year")] int? AcademicYear,
     [property: JsonPropertyName("visibility")] StudentSubjectVisibilityDto? Visibility = null,
     [property: JsonPropertyName("grade_symbol")] string? GradeSymbol = null,
-    [property: JsonPropertyName("grade_outcome")] string? GradeOutcome = null);
+    [property: JsonPropertyName("grade_outcome")] string? GradeOutcome = null,
+    [property: JsonPropertyName("grade_quality_points"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? GradeQualityPoints = null);
 
 public sealed record StudentChecklistSubjectDto(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("enrollment_id")] string? EnrollmentId,
+    [property: JsonPropertyName("id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string Id,
+    [property: JsonPropertyName("enrollment_id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? EnrollmentId,
     [property: JsonPropertyName("is_enrolled")] bool IsEnrolled,
     [property: JsonPropertyName("code")] string Code,
     [property: JsonPropertyName("title")] string Title,
@@ -398,14 +437,14 @@ public sealed record StudentChecklistYearGroupDto(
     [property: JsonPropertyName("semesters")] List<StudentChecklistSemesterGroupDto> Semesters);
 
 public sealed record StudentNonCreditedSubjectDto(
-    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string Id,
     [property: JsonPropertyName("external_subject_code")] string? ExternalSubjectCode,
     [property: JsonPropertyName("external_subject_title")] string? ExternalSubjectTitle,
     [property: JsonPropertyName("external_subject_units")] double? ExternalSubjectUnits,
     [property: JsonPropertyName("school_name")] string? SchoolName,
     [property: JsonPropertyName("school_year")] string? SchoolYear,
     [property: JsonPropertyName("semester")] int? Semester,
-    [property: JsonPropertyName("grade")] string? Grade,
+    [property: JsonPropertyName("grade"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? Grade,
     [property: JsonPropertyName("remarks")] string? Remarks);
 
 public sealed record StudentGradeReleaseSettingsDto(
@@ -415,10 +454,10 @@ public sealed record StudentGradeReleaseSettingsDto(
     [property: JsonPropertyName("enforce_grade_holds")] bool EnforceGradeHolds);
 
 public sealed record StudentGradePendingChangeDto(
-    [property: JsonPropertyName("subject_enrollment_id")] string SubjectEnrollmentId,
+    [property: JsonPropertyName("subject_enrollment_id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string SubjectEnrollmentId,
     [property: JsonPropertyName("label")] string Label,
-    [property: JsonPropertyName("old_grade")] string? OldGrade,
-    [property: JsonPropertyName("new_grade")] string? NewGrade,
+    [property: JsonPropertyName("old_grade"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? OldGrade,
+    [property: JsonPropertyName("new_grade"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? NewGrade,
     [property: JsonPropertyName("change_type")] string ChangeType);
 
 public sealed record StudentGradeClearanceRecordDto(
@@ -428,7 +467,7 @@ public sealed record StudentGradeClearanceRecordDto(
     [property: JsonPropertyName("cleared_at")] string? ClearedAt);
 
 public sealed record StudentGradeReleaseEventDto(
-    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string Id,
     [property: JsonPropertyName("event")] string Event,
     [property: JsonPropertyName("actor")] string? Actor,
     [property: JsonPropertyName("at")] string? At,
@@ -1061,6 +1100,8 @@ public sealed record StudentDraftStorageModel(
 [JsonSerializable(typeof(List<StudentSavedViewDto>))]
 [JsonSerializable(typeof(StudentDetailEnvelope))]
 [JsonSerializable(typeof(StudentDetailDto))]
+[JsonSerializable(typeof(GradingPolicyConfigDto))]
+[JsonSerializable(typeof(GradingPolicyBandDto))]
 [JsonSerializable(typeof(StudentDocumentDossierEnvelope))]
 [JsonSerializable(typeof(StudentDocumentDossierDto))]
 [JsonSerializable(typeof(StudentDocumentsHubEnvelope))]
