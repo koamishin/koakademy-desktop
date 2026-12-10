@@ -7,6 +7,7 @@ using System.Text.Json.Serialization.Metadata;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Resilience;
+using KoAkademyDesktop.Services.Search;
 
 namespace KoAkademyDesktop.Services.Api;
 
@@ -24,6 +25,7 @@ public sealed class EnrollmentManagementService
     private readonly HttpClient _http;
     private readonly AppSessionContext _session;
     private readonly LocalResilienceStore _cacheStore;
+    private readonly GlobalQuickSearchService? _quickSearch;
 
     // Shared across Transient HttpClient lifetimes so endpoint discovery & TTL caches persist across page switches.
     private static readonly ConcurrentDictionary<string, bool> SupportsRichWorkspaceByHost = new(StringComparer.OrdinalIgnoreCase);
@@ -65,12 +67,17 @@ public sealed class EnrollmentManagementService
         AddDropDeadlineAt: "2025-09-12",
         Notes: "Standard 1st Semester registration schedule.");
 
-    public EnrollmentManagementService(HttpClient http, AppSessionContext session, LocalResilienceStore cacheStore)
+    public EnrollmentManagementService(
+        HttpClient http,
+        AppSessionContext session,
+        LocalResilienceStore cacheStore,
+        GlobalQuickSearchService? quickSearch = null)
     {
         _http = http;
         _http.Timeout = TimeSpan.FromSeconds(25);
         _session = session;
         _cacheStore = cacheStore;
+        _quickSearch = quickSearch;
     }
 
     private string CacheScopeId => _session.ActiveServer?.Id ?? "default";
@@ -96,6 +103,7 @@ public sealed class EnrollmentManagementService
         {
             OptionsCache.TryRemove(ScopeKey, out _);
         }
+        _quickSearch?.NotifyDataMutated();
     }
 
     public bool TryGetCachedWorkspace(
@@ -181,6 +189,7 @@ public sealed class EnrollmentManagementService
             {
                 SupportsRichWorkspaceByHost[BaseUrl] = true;
                 StoreWorkspaceCache(cacheKey, res.Data);
+                _quickSearch?.IngestEnrollments(res.Data.Data);
                 if (isDefaultPage)
                 {
                     _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", res.Data, EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope);
@@ -217,6 +226,7 @@ public sealed class EnrollmentManagementService
 
                 var envelope = BuildEnvelopeFromItems(mapped, mapped, safePage, safePerPage);
                 StoreWorkspaceCache(cacheKey, envelope);
+                _quickSearch?.IngestEnrollments(envelope.Data);
                 if (isDefaultPage)
                 {
                     _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", envelope, EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope);

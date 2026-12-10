@@ -8,6 +8,7 @@ using System.Text.Json.Serialization.Metadata;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Resilience;
+using KoAkademyDesktop.Services.Search;
 
 namespace KoAkademyDesktop.Services.Api;
 
@@ -36,6 +37,7 @@ public sealed class StudentManagementService
     private readonly HttpClient _httpClient;
     private readonly AppSessionContext _session;
     private readonly LocalResilienceStore _cacheStore;
+    private readonly GlobalQuickSearchService? _quickSearch;
     private readonly string _localStorageDir;
 
     // Shared across Transient HttpClient lifetimes so endpoint discovery & TTL caches survive page switches.
@@ -74,12 +76,17 @@ public sealed class StudentManagementService
     private readonly List<StudentDetailDto> _previewDetails;
     private readonly HashSet<string> _previewArchivedIds = new(StringComparer.OrdinalIgnoreCase);
 
-    public StudentManagementService(HttpClient httpClient, AppSessionContext session, LocalResilienceStore cacheStore)
+    public StudentManagementService(
+        HttpClient httpClient,
+        AppSessionContext session,
+        LocalResilienceStore cacheStore,
+        GlobalQuickSearchService? quickSearch = null)
     {
         _httpClient = httpClient;
         _httpClient.Timeout = TimeSpan.FromSeconds(25);
         _session = session;
         _cacheStore = cacheStore;
+        _quickSearch = quickSearch;
         _localStorageDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "KoAkademyDesktop");
@@ -110,6 +117,7 @@ public sealed class StudentManagementService
         {
             if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) DetailCache.TryRemove(k, out _);
         }
+        _quickSearch?.NotifyDataMutated();
         if (includeOptions)
         {
             OptionsCache.TryRemove(ScopeKey, out _);
@@ -438,6 +446,7 @@ public sealed class StudentManagementService
             TriageCounts: ComputeTriageCounts(items));
 
         StoreDirectoryCache(cacheKey, workspace);
+        _quickSearch?.IngestStudents(workspace.Data);
         return ApiResult<StudentDirectoryWorkspaceDto>.Success(workspace);
     }
 

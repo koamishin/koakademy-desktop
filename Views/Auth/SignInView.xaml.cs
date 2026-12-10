@@ -47,8 +47,14 @@ public sealed partial class SignInView : UserControl
         _profileService.ProfilesChanged -= ProfileService_ProfilesChanged;
         _profileService.ProfilesChanged += ProfileService_ProfilesChanged;
 
+        KeepSignedInCheckBox.IsChecked = _profileService.Preferences.KeepSessionSignedIn;
         ApplyBrandingToSignIn();
         LoadServerMenu();
+        var pendingNotice = _authService.ConsumeSignOutNotice();
+        if (!string.IsNullOrWhiteSpace(pendingNotice))
+        {
+            ShowBanner(pendingNotice, InfoBarSeverity.Warning);
+        }
         await ProbeSelectedServerAsync();
     }
 
@@ -81,8 +87,15 @@ public sealed partial class SignInView : UserControl
         CredentialsPanel.Visibility = Visibility.Visible;
         PasswordInput.Password = string.Empty;
         MfaCodeTextBox.Text = string.Empty;
+        KeepSignedInCheckBox.IsChecked = _profileService.Preferences.KeepSessionSignedIn;
         HideBanner();
         SetBusy(false);
+
+        var pendingNotice = _authService.ConsumeSignOutNotice();
+        if (!string.IsNullOrWhiteSpace(pendingNotice))
+        {
+            ShowBanner(pendingNotice, InfoBarSeverity.Warning);
+        }
 
         ApplyBrandingToSignIn();
         LoadServerMenu();
@@ -350,7 +363,7 @@ public sealed partial class SignInView : UserControl
         var outcome = await _authService.SignInWithSocialAsync(
             _selectedServer,
             providerKey,
-            rememberSession: true,
+            rememberSession: KeepSignedInCheckBox.IsChecked != false,
             ct: _socialCts.Token);
 
         SocialWaitingPanel.Visibility = Visibility.Collapsed;
@@ -497,7 +510,7 @@ public sealed partial class SignInView : UserControl
             _selectedServer,
             email,
             password,
-            rememberSession: true);
+            rememberSession: KeepSignedInCheckBox.IsChecked != false);
 
         SetBusy(false);
 
@@ -658,7 +671,7 @@ public sealed partial class SignInView : UserControl
             _activeChallenge.ChallengeId,
             code: isRecovery ? null : input,
             recoveryCode: isRecovery ? input : null,
-            rememberSession: true);
+            rememberSession: KeepSignedInCheckBox.IsChecked != false);
 
         SetBusy(false);
 

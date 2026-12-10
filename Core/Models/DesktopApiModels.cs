@@ -72,6 +72,7 @@ public sealed record AppPreferences
     public string? ActiveServerProfileId { get; init; }
     public string? DefaultServerProfileId { get; init; }
     public bool IsDefaultServerLocked { get; init; }
+    public bool KeepSessionSignedIn { get; init; } = true;
     public bool RequireWindowsHelloOnLaunch { get; init; }
     public int AutoLockIdleMinutes { get; init; }
     public bool MinimizeToTray { get; init; }
@@ -343,11 +344,33 @@ public sealed record GitHubReleaseAssetDto(
     [property: JsonPropertyName("content_type")] string? ContentType,
     [property: JsonPropertyName("digest")] string? Digest);
 
+// --- Encrypted Persistent Session Storage DTOs ---
+
+public sealed record SavedVaultTokenEntry(
+    [property: JsonPropertyName("server_id")] string ServerId,
+    [property: JsonPropertyName("base_url")] string? BaseUrl,
+    [property: JsonPropertyName("email")] string Email,
+    [property: JsonPropertyName("token")] string Token,
+    [property: JsonPropertyName("saved_at_utc")] DateTimeOffset SavedAtUtc);
+
+public sealed record SavedVaultStore(
+    [property: JsonPropertyName("entries")] List<SavedVaultTokenEntry> Entries);
+
+public sealed record SavedSessionSnapshot(
+    [property: JsonPropertyName("server_id")] string ServerId,
+    [property: JsonPropertyName("base_url")] string? BaseUrl,
+    [property: JsonPropertyName("email")] string Email,
+    [property: JsonPropertyName("saved_at_utc")] DateTimeOffset SavedAtUtc,
+    [property: JsonPropertyName("bootstrap")] DesktopBootstrapData Bootstrap);
+
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(List<ServerProfile>))]
 [JsonSerializable(typeof(AppPreferences))]
+[JsonSerializable(typeof(SavedVaultTokenEntry))]
+[JsonSerializable(typeof(SavedVaultStore))]
+[JsonSerializable(typeof(SavedSessionSnapshot))]
 [JsonSerializable(typeof(LoginRequest))]
 [JsonSerializable(typeof(SendEmailChallengeRequest))]
 [JsonSerializable(typeof(VerifyChallengeRequest))]

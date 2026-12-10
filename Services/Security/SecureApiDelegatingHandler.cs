@@ -114,6 +114,7 @@ public sealed class SecureApiDelegatingHandler : DelegatingHandler
         var path = uri?.AbsolutePath ?? string.Empty;
         return path.Contains("/auth/login", StringComparison.OrdinalIgnoreCase)
             || path.Contains("/auth/challenge", StringComparison.OrdinalIgnoreCase)
-            || path.Contains("/auth/logout", StringComparison.OrdinalIgnoreCase);
+            || path.Contains("/auth/logout", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("/desktop/bootstrap", StringComparison.OrdinalIgnoreCase);
     }
 }

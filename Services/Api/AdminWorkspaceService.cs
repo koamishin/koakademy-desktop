@@ -6,6 +6,7 @@ using System.Text.Json.Serialization.Metadata;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Resilience;
+using KoAkademyDesktop.Services.Search;
 
 namespace KoAkademyDesktop.Services.Api;
 
@@ -14,6 +15,7 @@ public sealed class AdminWorkspaceService
     private readonly HttpClient _httpClient;
     private readonly AppSessionContext _session;
     private readonly LocalResilienceStore _cacheStore;
+    private readonly GlobalQuickSearchService? _quickSearch;
 
     private static readonly ConcurrentDictionary<string, (List<ClassItemDto> Data, DateTimeOffset ExpiresAt)> ClassesCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan ClassesTtl = TimeSpan.FromSeconds(25);
@@ -79,12 +81,17 @@ public sealed class AdminWorkspaceService
         new("5", "Ana Gomez", "a.gomez@koakademy.edu", "administrative_assistant", "Admin Assistant", "Student Affairs", false, true, true, false, "3 days ago", 0, true),
     ];
 
-    public AdminWorkspaceService(HttpClient httpClient, AppSessionContext session, LocalResilienceStore cacheStore)
+    public AdminWorkspaceService(
+        HttpClient httpClient,
+        AppSessionContext session,
+        LocalResilienceStore cacheStore,
+        GlobalQuickSearchService? quickSearch = null)
     {
         _httpClient = httpClient;
         _httpClient.Timeout = TimeSpan.FromSeconds(15);
         _session = session;
         _cacheStore = cacheStore;
+        _quickSearch = quickSearch;
     }
 
     private string CacheScopeId => _session.ActiveServer?.Id ?? "default";
@@ -136,6 +143,7 @@ public sealed class AdminWorkspaceService
         if (res.IsSuccess)
         {
             var items = res.Data?.Data ?? [];
+            _quickSearch?.IngestStudentSummaries(items);
             if (string.IsNullOrWhiteSpace(query))
             {
                 _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"students_{SchoolScopeSuffix}", items, AdminWorkspaceJsonContext.Default.ListStudentItemDto);
@@ -318,6 +326,7 @@ public sealed class AdminWorkspaceService
                 ClassesCache.Clear();
             }
             ClassesCache[cacheKey] = (items, DateTimeOffset.UtcNow.Add(ClassesTtl));
+            _quickSearch?.IngestClasses(items);
             if (string.IsNullOrWhiteSpace(query))
             {
                 _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"classes_{SchoolScopeSuffix}", items, AdminWorkspaceJsonContext.Default.ListClassItemDto);
@@ -396,9 +405,13 @@ public sealed class AdminWorkspaceService
 
         var qs = BuildQuery(("q", query), ("per_page", "40"));
         var res = await SendGetAsync($"/api/v1/admin/records/faculty{qs}", AdminWorkspaceJsonContext.Default.ListEnvelopeFacultyItemDto, ct);
-        return res.IsSuccess
-            ? ApiResult<List<FacultyItemDto>>.Success(res.Data?.Data ?? [])
-            : ApiResult<List<FacultyItemDto>>.Failure(res.ErrorMessage ?? "Could not load faculty.");
+        if (res.IsSuccess)
+        {
+            var items = res.Data?.Data ?? [];
+            _quickSearch?.IngestFaculty(items);
+            return ApiResult<List<FacultyItemDto>>.Success(items);
+        }
+        return ApiResult<List<FacultyItemDto>>.Failure(res.ErrorMessage ?? "Could not load faculty.");
     }
 
     public async Task<ApiResult<List<ManagedUserItemDto>>> GetUsersAsync(string? query = null, string? filter = "all", CancellationToken ct = default)
@@ -422,9 +435,13 @@ public sealed class AdminWorkspaceService
 
         var qs = BuildQuery(("q", query), ("filter", filter), ("per_page", "40"));
         var res = await SendGetAsync($"/api/v1/admin/users{qs}", AdminWorkspaceJsonContext.Default.ListEnvelopeManagedUserItemDto, ct);
-        return res.IsSuccess
-            ? ApiResult<List<ManagedUserItemDto>>.Success(res.Data?.Data ?? [])
-            : ApiResult<List<ManagedUserItemDto>>.Failure(res.ErrorMessage ?? "Could not load accounts.");
+        if (res.IsSuccess)
+        {
+            var items = res.Data?.Data ?? [];
+            _quickSearch?.IngestUsers(items);
+            return ApiResult<List<ManagedUserItemDto>>.Success(items);
+        }
+        return ApiResult<List<ManagedUserItemDto>>.Failure(res.ErrorMessage ?? "Could not load accounts.");
     }
 
     public async Task<ApiResult<string>> ToggleSuspendUserAsync(string userId, CancellationToken ct = default)

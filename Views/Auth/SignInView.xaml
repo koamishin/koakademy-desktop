@@ -92,6 +92,12 @@
                         KeyDown="CredentialInput_KeyDown"
                         PlaceholderText="Enter your password" />
 
+                    <CheckBox
+                        x:Name="KeepSignedInCheckBox"
+                        AutomationProperties.Name="Keep me signed in on this PC"
+                        Content="Keep me signed in on this PC"
+                        IsChecked="True" />
+
                     <Button
                         x:Name="SignInButton"
                         Height="40"

@@ -565,8 +565,8 @@
         <Border
             x:Name="QuickSearchDropdownPanel"
             Grid.Row="2"
-            Width="520"
-            MaxHeight="430"
+            Width="560"
+            MaxHeight="440"
             Margin="0,3,220,0"
             HorizontalAlignment="Center"
             VerticalAlignment="Top"
@@ -598,14 +598,23 @@
                     BorderBrush="{ThemeResource KoHairlineBorderBrush}"
                     BorderThickness="0,0,0,1"
                     CornerRadius="8,8,0,0">
-                    <Grid>
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <TextBlock
                             x:Name="QuickSearchHeaderText"
+                            Grid.Column="0"
+                            VerticalAlignment="Center"
                             FontSize="11"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="Quick jump &amp; live search · Enter to open · Esc to close" />
+                            Text="Records &amp; Quick Jump · '&gt;' for commands"
+                            TextTrimming="CharacterEllipsis" />
                         <TextBlock
                             x:Name="QuickSearchCountText"
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
                             HorizontalAlignment="Right"
                             Style="{StaticResource KoMonoTextStyle}"
                             FontSize="10.5"
@@ -623,6 +632,14 @@
                     IsItemClickEnabled="True"
                     ItemClick="QuickSearchListView_ItemClick"
                     SelectionMode="Single">
+                    <ListView.ItemContainerTransitions>
+                        <TransitionCollection />
+                    </ListView.ItemContainerTransitions>
+                    <ListView.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel />
+                        </ItemsPanelTemplate>
+                    </ListView.ItemsPanel>
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem">
                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />

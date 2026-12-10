@@ -77,7 +77,7 @@ public sealed partial class KoAkademyApiClient
     public KoAkademyApiClient(HttpClient httpClient)
     {
         _httpClient = httpClient;
-        _httpClient.Timeout = TimeSpan.FromSeconds(15);
+        _httpClient.Timeout = TimeSpan.FromSeconds(25);
     }
 
     public static bool IsGenericPlatformName(string? value)

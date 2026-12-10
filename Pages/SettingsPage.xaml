@@ -1529,6 +1529,30 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE8D7;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Keep Me Signed In" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Remember your encrypted session across app restarts and updates (restores instantly even offline)." />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="KeepSignedInToggle"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    OffContent="Off"
+                                    OnContent="On"
+                                    Toggled="KeepSignedInToggle_Toggled" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
                                     <FontIcon FontSize="15" Glyph="&#xE928;" />
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">

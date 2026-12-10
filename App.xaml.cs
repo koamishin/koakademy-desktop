@@ -6,6 +6,7 @@ using KoAkademyDesktop.Services.Finance;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Resilience;
+using KoAkademyDesktop.Services.Search;
 using KoAkademyDesktop.Services.Security;
 using KoAkademyDesktop.Services.Shell;
 using KoAkademyDesktop.Services.Theming;
@@ -72,6 +73,11 @@ public partial class App : Application
         services.AddHttpClient("ServerBranding");
         services.AddHttpClient("RealtimeAuth")
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler());
+        services.AddHttpClient("GlobalSearch", client => client.Timeout = TimeSpan.FromSeconds(12))
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddSingleton<GlobalQuickSearchService>();
         services.AddSingleton<AppBrandingService>();
         services.AddSingleton<DirectPrintService>();
         services.AddSingleton<BarcodeScannerService>();

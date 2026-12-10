@@ -8,6 +8,7 @@ using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Resilience;
+using KoAkademyDesktop.Services.Search;
 using KoAkademyDesktop.Services.Security;
 using KoAkademyDesktop.Services.Shell;
 using KoAkademyDesktop.Services.Theming;
@@ -48,6 +49,7 @@ public sealed partial class MainWindow : Window
     private readonly AdminWorkspaceService _workspaceService;
     private readonly EnrollmentManagementService _enrollmentService;
     private readonly StudentManagementService _studentService;
+    private readonly GlobalQuickSearchService _quickSearchService;
     private readonly ThemeService _themeService;
     private readonly AppBrandingService _brandingService;
     private readonly ServerProfileService _profileService;
@@ -97,6 +99,7 @@ public sealed partial class MainWindow : Window
     private InfoBar? _idMakerAccess;
     private List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> _quickSearchItems = [];
     private CancellationTokenSource? _quickSearchCts;
+    private string _quickSearchSourceBadge = string.Empty;
 
     private WorkspaceTabState? ActiveTab =>
         WorkspaceTabView.SelectedItem is TabViewItem tvi ? tvi.Tag as WorkspaceTabState : _tabs.FirstOrDefault();
@@ -114,6 +117,7 @@ public sealed partial class MainWindow : Window
         _workspaceService = App.Services.GetRequiredService<AdminWorkspaceService>();
         _enrollmentService = App.Services.GetRequiredService<EnrollmentManagementService>();
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
+        _quickSearchService = App.Services.GetRequiredService<GlobalQuickSearchService>();
         _themeService = App.Services.GetRequiredService<ThemeService>();
         _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _profileService = App.Services.GetRequiredService<ServerProfileService>();
@@ -203,6 +207,7 @@ public sealed partial class MainWindow : Window
         if (!restored)
         {
             SignInControl.Visibility = Visibility.Visible;
+            SignInControl.RefreshServerState();
         }
 
         if (!_idMakerStandalone && _profileService.Preferences.AutoCheckUpdates)
@@ -802,11 +807,17 @@ public sealed partial class MainWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_idMakerStandalone)
+            {
                 RefreshIdMakerStandalone();
+            }
             else
             {
                 RefreshGlobalContextChrome();
                 RebuildRoleAdaptiveNavigation(preserveSelection: true);
+                if (_session.IsAuthenticated && !_session.IsDemoPreview)
+                {
+                    _ = _quickSearchService.WarmIndexAsync(force: false);
+                }
             }
         });
     }
@@ -863,10 +874,20 @@ public sealed partial class MainWindow : Window
             _notificationService.Start();
             _idleLockService.Start();
             StartPresenceHeartbeat();
+            if (!_session.IsDemoPreview)
+            {
+                _ = Task.Run(async () =>
+                {
+                    await _quickSearchService.PreloadDiskIndexAsync();
+                    await Task.Delay(1200);
+                    await _quickSearchService.WarmIndexAsync(force: false);
+                });
+            }
         }
         else
         {
             StopPresenceHeartbeat();
+            _quickSearchService.ClearForSignOut();
             UnlockWorkstationInternal();
             _idleLockService.Stop();
             _notificationService.Stop();
@@ -997,8 +1018,9 @@ public sealed partial class MainWindow : Window
         var (dotBrushKey, connLabel) = _session.ConnectionState switch
         {
             ConnectionState.Connected => ("KoSuccessBrush", $"Connected · {_session.ActiveServer?.Name ?? "Live"}"),
+            ConnectionState.Syncing or ConnectionState.Connecting => ("KoInfoBrush", $"Syncing · {_session.ActiveServer?.Name ?? "Live"}"),
             ConnectionState.DemoPreview => ("KoWarningBrush", "Offline Preview"),
-            ConnectionState.Offline => ("KoDangerBrush", "Offline"),
+            ConnectionState.Offline => ("KoWarningBrush", "Offline · Saved Session"),
             _ => ("TextFillColorSecondaryBrush", "Disconnected"),
         };
         StatusConnectionDot.Fill = BrushOf(dotBrushKey);
@@ -1680,6 +1702,12 @@ public sealed partial class MainWindow : Window
 
     private void NotificationService_NotificationsChanged(object? sender, EventArgs e)
     {
+        // Realtime server events (e.g., new enrollment or student update) keep the search index fresh.
+        if (_session.IsAuthenticated && !_session.IsDemoPreview)
+        {
+            _quickSearchService.NotifyDataMutated(triggerBackgroundRefresh: true);
+        }
+
         DispatcherQueue.TryEnqueue(RefreshNotificationsBadgeAndList);
     }
 
@@ -2253,10 +2281,24 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(3));
+            var tickCount = 0;
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(45));
             while (await timer.WaitForNextTickAsync(ct))
             {
-                if (_isWorkstationLocked || !_session.IsAuthenticated || _session.IsDemoPreview)
+                tickCount++;
+                if (!_session.IsAuthenticated || _session.IsDemoPreview)
+                {
+                    continue;
+                }
+
+                // If restored or running offline, automatically attempt to reconnect every 45 seconds.
+                if (_session.ConnectionState is ConnectionState.Offline or ConnectionState.Syncing)
+                {
+                    _ = await _authService.RefreshBootstrapAsync(ct);
+                    continue;
+                }
+
+                if (_isWorkstationLocked || tickCount % 4 != 0)
                 {
                     continue;
                 }
@@ -2285,19 +2327,32 @@ public sealed partial class MainWindow : Window
         }
 
         _handlingUnauthorized = true;
-        DispatcherQueue.TryEnqueue(() =>
+        _ = Task.Run(async () =>
         {
             try
             {
-                if (!_session.IsAuthenticated || _session.IsDemoPreview)
+                // Verify against /api/v1/desktop/bootstrap before signing out so a stray 401 from an
+                // optional or legacy endpoint never wipes a valid saved session.
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var stillValid = await _authService.VerifySessionStillValidAsync(cts.Token);
+                if (stillValid)
                 {
                     return;
                 }
 
-                _authService.ForceLocalSignOut();
-                ShellInfoBar.Severity = InfoBarSeverity.Warning;
-                ShellInfoBar.Message = reason;
-                ShellInfoBar.IsOpen = true;
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!_session.IsAuthenticated || _session.IsDemoPreview)
+                    {
+                        return;
+                    }
+
+                    _authService.ForceLocalSignOut(reason);
+                });
+            }
+            catch
+            {
+                // Never sign out on a transient verification network error.
             }
             finally
             {
@@ -2843,8 +2898,7 @@ public sealed partial class MainWindow : Window
         }
 
         args.Handled = true;
-        await _authService.RefreshBootstrapAsync();
-        StatusSyncText.Text = $"Synced {DateTime.Now:h:mm tt}";
+        await RefreshWorkspaceNowAsync();
     }
 
     // ── Non-Blocking TitleBar Action Command Palette & Search ──────────────
@@ -2931,6 +2985,7 @@ public sealed partial class MainWindow : Window
     private async Task RefreshWorkspaceNowAsync()
     {
         await _authService.RefreshBootstrapAsync();
+        _quickSearchService.NotifyDataMutated(triggerBackgroundRefresh: true);
         StatusSyncText.Text = $"Synced {DateTime.Now:h:mm tt}";
     }
 
@@ -2977,7 +3032,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        // Paint immediately from warm caches + pages, then live-fetch Students, Enrollments & Classes
+        // Paint immediately (<2ms) from local indexed cache + actions, then live-fetch only when needed
         var instantItems = BuildInstantCachedQuickSearchItems(effectiveQuery);
         var localMatches = FilterStaticCommands(effectiveQuery, actionsOnly: false);
         if (string.IsNullOrWhiteSpace(effectiveQuery))
@@ -2989,35 +3044,122 @@ public sealed partial class MainWindow : Window
             instantItems.AddRange(localMatches);
         }
 
+        _quickSearchSourceBadge = instantItems.Any(x => IsRecordKind(x.Kind)) ? "Instant" : string.Empty;
         _quickSearchItems = instantItems;
         RenderQuickSearchItems(effectiveQuery, isCommandMode: false);
         _ = ExecuteQuickSearchAsync(query, immediate: true);
     }
 
+    private static bool IsRecordKind(string kind) =>
+        kind is "Student" or "Enrollment" or "Class" or "Faculty" or "User" or "Course" or "Subject";
+
     private List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> BuildInstantCachedQuickSearchItems(string query)
     {
+        var entries = _quickSearchService.SearchLocal(query, maxTotal: 12);
+        if (entries.Count > 0)
+        {
+            return MapSearchEntriesToQuickSearchItems(entries);
+        }
+
+        // Fallback to any direct in-memory page caches before first index warm finishes
         var list = new List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)>();
         var q = string.IsNullOrWhiteSpace(query) ? null : query;
 
         if (_studentService.TryGetCachedDirectoryWorkspace(out var cachedStudents, query: q, perPage: 10)
             && cachedStudents?.Data is { Count: > 0 } stuRows)
         {
+            _quickSearchService.IngestStudents(stuRows);
             AppendStudentQuickSearchItems(list, stuRows);
         }
 
         if (_enrollmentService.TryGetCachedWorkspace(out var cachedEnrollments, query: q, perPage: 10)
             && cachedEnrollments?.Data is { Count: > 0 } enrRows)
         {
+            _quickSearchService.IngestEnrollments(enrRows);
             AppendEnrollmentQuickSearchItems(list, enrRows);
         }
 
         if (_workspaceService.TryGetCachedClasses(out var cachedClasses, query: q)
             && cachedClasses is { Count: > 0 })
         {
+            _quickSearchService.IngestClasses(cachedClasses);
             AppendClassQuickSearchItems(list, cachedClasses);
         }
 
         return list;
+    }
+
+    private List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> MapSearchEntriesToQuickSearchItems(
+        List<GlobalSearchIndexEntry> entries)
+    {
+        var target = new List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)>(entries.Count);
+        var studentIds = entries.Where(e => e.Kind == "Student").Select(e => e.Id).ToList();
+        var enrollmentIds = entries.Where(e => e.Kind == "Enrollment").Select(e => e.Id).ToList();
+
+        foreach (var entry in entries)
+        {
+            var captured = entry;
+            switch (entry.Kind)
+            {
+                case "Student":
+                    target.Add((
+                        "Student",
+                        "\uE77B",
+                        captured.Title,
+                        captured.Subtitle,
+                        null,
+                        () => OpenPageInTab("students", typeof(StudentDetailPage), new StudentDetailNavArgs(captured.Id, studentIds), captured.Title, "\uE77B")));
+                    break;
+                case "Enrollment":
+                    target.Add((
+                        "Enrollment",
+                        "\uE7BE",
+                        captured.Title,
+                        captured.Subtitle,
+                        null,
+                        () => OpenPageInTab("enrollments", typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(captured.Id, enrollmentIds), captured.Title, "\uE7BE")));
+                    break;
+                case "Class":
+                    target.Add((
+                        "Class",
+                        "\uE82D",
+                        captured.Title,
+                        captured.Subtitle,
+                        null,
+                        () => OpenPageInTab("academics", typeof(AcademicsPage), new AcademicsNavArgs(captured.NavigationHint ?? captured.PrimaryCode, captured.Id), captured.PrimaryCode, "\uE82D")));
+                    break;
+                case "Faculty":
+                    target.Add((
+                        "Faculty",
+                        "\uE716",
+                        captured.Title,
+                        captured.Subtitle,
+                        null,
+                        () => OpenPageInTab("academics", typeof(AcademicsPage), new AcademicsNavArgs(captured.NavigationHint ?? captured.Title), captured.Title, "\uE716")));
+                    break;
+                case "User":
+                    target.Add((
+                        "User",
+                        "\uEA18",
+                        captured.Title,
+                        captured.Subtitle,
+                        null,
+                        () => NavigateToTag("administration")));
+                    break;
+                case "Course":
+                case "Subject":
+                    target.Add((
+                        captured.Kind,
+                        "\uE82D",
+                        captured.Title,
+                        captured.Subtitle,
+                        null,
+                        () => OpenPageInTab("academics", typeof(AcademicsPage), new AcademicsNavArgs(captured.NavigationHint ?? captured.PrimaryCode), captured.PrimaryCode, "\uE82D")));
+                    break;
+            }
+        }
+
+        return target;
     }
 
     private void AppendStudentQuickSearchItems(
@@ -3040,49 +3182,9 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void AppendStudentSummaryQuickSearchItems(
-        List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> target,
-        IEnumerable<StudentItemDto> stuRows)
-    {
-        var list = stuRows.Take(5).ToList();
-        var queueIds = list.Select(s => s.Id).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
-        foreach (var s in list)
-        {
-            var capturedId = s.Id;
-            var capturedName = string.IsNullOrWhiteSpace(s.FullName) ? (s.StudentId ?? "Student") : s.FullName;
-            target.Add((
-                "Student",
-                "\uE77B",
-                capturedName,
-                $"{s.StudentId ?? "—"} · {s.Program ?? "—"} · {s.YearLevel ?? "—"} · {s.Status ?? "Active"}",
-                null,
-                () => OpenPageInTab("students", typeof(StudentDetailPage), new StudentDetailNavArgs(capturedId, queueIds), capturedName, "\uE77B")));
-        }
-    }
-
     private void AppendEnrollmentQuickSearchItems(
         List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> target,
         IEnumerable<EnrollmentListItemDto> enrRows)
-    {
-        var list = enrRows.Take(4).ToList();
-        var queueIds = list.Select(e => e.Id).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
-        foreach (var enr in list)
-        {
-            var capturedId = enr.Id;
-            var capturedName = string.IsNullOrWhiteSpace(enr.StudentName) ? $"Enrollment #{enr.Id}" : enr.StudentName;
-            target.Add((
-                "Enrollment",
-                "\uE7BE",
-                capturedName,
-                $"{enr.StudentId} · {enr.Program} Yr {enr.YearLevel} · {enr.Status}",
-                null,
-                () => OpenPageInTab("enrollments", typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(capturedId, queueIds), capturedName, "\uE7BE")));
-        }
-    }
-
-    private void AppendEnrollmentSummaryQuickSearchItems(
-        List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> target,
-        IEnumerable<EnrollmentItemDto> enrRows)
     {
         var list = enrRows.Take(4).ToList();
         var queueIds = list.Select(e => e.Id).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
@@ -3119,18 +3221,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private static async Task<T?> SafeQuickSearchFetchAsync<T>(Func<Task<T>> loader) where T : class
-    {
-        try
-        {
-            return await loader();
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
     private void CloseQuickSearch(bool clearText)
     {
         _quickSearchCts?.Cancel();
@@ -3160,10 +3250,21 @@ public sealed partial class MainWindow : Window
             return all;
         }
 
+        var tokens = query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return all.Where(c =>
-            c.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || c.Subtitle.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || (!string.IsNullOrWhiteSpace(c.Shortcut) && c.Shortcut.Contains(query, StringComparison.OrdinalIgnoreCase))).ToList();
+        {
+            foreach (var token in tokens)
+            {
+                var matched = c.Title.Contains(token, StringComparison.OrdinalIgnoreCase)
+                    || c.Subtitle.Contains(token, StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrWhiteSpace(c.Shortcut) && c.Shortcut.Contains(token, StringComparison.OrdinalIgnoreCase));
+                if (!matched)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }).ToList();
     }
 
     private void TitleBarSearchBox_GotFocus(object sender, RoutedEventArgs e)
@@ -3202,110 +3303,92 @@ public sealed partial class MainWindow : Window
         if (isCommandMode)
         {
             QuickSearchProgressBar.Visibility = Visibility.Collapsed;
+            _quickSearchSourceBadge = string.Empty;
             _quickSearchItems = localMatches;
             RenderQuickSearchItems(effectiveQuery, isCommandMode: true);
             QuickSearchListView.Opacity = 1.0;
             return;
         }
 
+        // Phase 1 (0-2ms): Paint instant ranked local index + matching actions immediately on every keystroke!
+        var instantCombined = BuildInstantCachedQuickSearchItems(effectiveQuery);
+        if (string.IsNullOrWhiteSpace(effectiveQuery))
+        {
+            instantCombined.AddRange(localMatches.Take(6));
+        }
+        else
+        {
+            instantCombined.AddRange(localMatches);
+        }
+
+        _quickSearchSourceBadge = instantCombined.Any(x => IsRecordKind(x.Kind)) ? "Instant" : string.Empty;
+        _quickSearchItems = instantCombined;
+        RenderQuickSearchItems(effectiveQuery, isCommandMode: false);
+        QuickSearchListView.Opacity = 1.0;
+
+        // Avoid hitting the network for empty or 1-character queries (matching GlobalSearchService::MIN_QUERY_LENGTH = 2)
+        if (effectiveQuery.Length < 2)
+        {
+            QuickSearchProgressBar.Visibility = Visibility.Collapsed;
+            if (effectiveQuery.Length == 0 && _quickSearchService.CurrentIndexedCount == 0)
+            {
+                // First-time cold empty box: warm index once silently and re-paint if still open
+                _ = Task.Run(async () =>
+                {
+                    await _quickSearchService.WarmIndexAsync(force: false);
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (_isQuickSearchOpen && string.IsNullOrWhiteSpace(TitleBarSearchBox.Text.Trim()))
+                        {
+                            var refreshed = BuildInstantCachedQuickSearchItems(string.Empty);
+                            refreshed.AddRange(FilterStaticCommands(string.Empty, actionsOnly: false).Take(6));
+                            _quickSearchSourceBadge = refreshed.Any(x => IsRecordKind(x.Kind)) ? "Instant" : string.Empty;
+                            _quickSearchItems = refreshed;
+                            RenderQuickSearchItems(string.Empty, isCommandMode: false);
+                        }
+                    });
+                });
+            }
+            return;
+        }
+
+        // Phase 2 (Live Scout / Meilisearch or lightweight parallel fallback to catch brand-new records)
         QuickSearchProgressBar.Visibility = Visibility.Visible;
-        QuickSearchListView.Opacity = 0.78;
 
         try
         {
             if (!immediate)
             {
-                await Task.Delay(180, ct);
+                await Task.Delay(120, ct);
             }
 
-            var liveQuery = string.IsNullOrWhiteSpace(effectiveQuery) ? null : effectiveQuery;
-
-            var studentsTask = SafeQuickSearchFetchAsync(() => _studentService.GetDirectoryWorkspaceAsync(query: liveQuery, perPage: 10, ct: ct));
-            var enrollmentsTask = SafeQuickSearchFetchAsync(() => _enrollmentService.GetWorkspaceAsync(query: liveQuery, perPage: 10, ct: ct));
-            var classesTask = SafeQuickSearchFetchAsync(() => _workspaceService.GetClassesAsync(liveQuery, ct));
-            await Task.WhenAll(studentsTask, enrollmentsTask, classesTask);
-
+            var liveResult = await _quickSearchService.SearchLiveAsync(effectiveQuery, ct);
             if (ct.IsCancellationRequested)
             {
                 return;
             }
 
-            var combined = new List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)>();
+            var combined = MapSearchEntriesToQuickSearchItems(liveResult.Entries);
+            combined.AddRange(localMatches);
 
-            // 1. Live Students (fallback to AdminWorkspaceService only if primary call failed)
-            var studentsRes = studentsTask.Result;
-            if (studentsRes is { IsSuccess: true })
-            {
-                if (studentsRes.Data?.Data is { Count: > 0 } stuRows)
-                {
-                    AppendStudentQuickSearchItems(combined, stuRows);
-                }
-            }
-            else
-            {
-                var fallbackStudents = await SafeQuickSearchFetchAsync(() => _workspaceService.GetStudentsAsync(liveQuery, ct));
-                if (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-                if (fallbackStudents is { IsSuccess: true, Data.Count: > 0 })
-                {
-                    AppendStudentSummaryQuickSearchItems(combined, fallbackStudents.Data);
-                }
-            }
-
-            // 2. Live Enrollments (fallback to AdminWorkspaceService only if primary call failed)
-            var enrollmentsRes = enrollmentsTask.Result;
-            if (enrollmentsRes is { IsSuccess: true })
-            {
-                if (enrollmentsRes.Data?.Data is { Count: > 0 } enrRows)
-                {
-                    AppendEnrollmentQuickSearchItems(combined, enrRows);
-                }
-            }
-            else
-            {
-                var fallbackEnrollments = await SafeQuickSearchFetchAsync(() => _workspaceService.GetEnrollmentsAsync(liveQuery, ct: ct));
-                if (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-                if (fallbackEnrollments is { IsSuccess: true, Data.Count: > 0 })
-                {
-                    AppendEnrollmentSummaryQuickSearchItems(combined, fallbackEnrollments.Data);
-                }
-            }
-
-            // 3. Live Classes (redirects directly to AcademicsPage filtered + opens Class Detail & Roster dialog)
-            var classesRes = classesTask.Result;
-            if (classesRes is { IsSuccess: true, Data.Count: > 0 })
-            {
-                AppendClassQuickSearchItems(combined, classesRes.Data);
-            }
-
-            // 4. Pages & Actions below live records
-            if (string.IsNullOrWhiteSpace(effectiveQuery))
-            {
-                combined.AddRange(localMatches.Take(6));
-            }
-            else
-            {
-                combined.AddRange(localMatches);
-            }
-
+            var sameOrder = AreQuickSearchListsEquivalent(_quickSearchItems, combined);
+            _quickSearchSourceBadge = liveResult.SourceLabel;
             _quickSearchItems = combined;
-            RenderQuickSearchItems(effectiveQuery, isCommandMode: false);
+            if (sameOrder)
+            {
+                UpdateQuickSearchHeaderCounts(isCommandMode: false);
+            }
+            else
+            {
+                RenderQuickSearchItems(effectiveQuery, isCommandMode: false);
+            }
         }
         catch (OperationCanceledException)
         {
         }
         catch
         {
-            if (!ct.IsCancellationRequested)
-            {
-                _quickSearchItems = localMatches;
-                RenderQuickSearchItems(effectiveQuery, isCommandMode: false);
-            }
+            // Instant local results are already displayed; keep them intact on transient network errors.
         }
         finally
         {
@@ -3317,20 +3400,49 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void RenderQuickSearchItems(string query, bool isCommandMode = false)
+    private static bool AreQuickSearchListsEquivalent(
+        List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> a,
+        List<(string Kind, string Glyph, string Title, string Subtitle, string? Shortcut, Action Execute)> b)
     {
-        QuickSearchListView.Items.Clear();
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
 
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (!string.Equals(a[i].Kind, b[i].Kind, StringComparison.Ordinal)
+                || !string.Equals(a[i].Title, b[i].Title, StringComparison.Ordinal)
+                || !string.Equals(a[i].Subtitle, b[i].Subtitle, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void UpdateQuickSearchHeaderCounts(bool isCommandMode)
+    {
         QuickSearchHeaderText.Text = isCommandMode
-            ? "Command Mode ('>') · Execute actions & switch campus/term · Enter to run"
-            : "Students, Enrollments, Classes & Quick Jump (type '>' for commands) · Click or Enter to open";
+            ? "Command Mode ('>') · Actions & campus/term"
+            : "Records & Quick Jump · '>' for commands · Enter to open";
 
-        var liveCount = _quickSearchItems.Count(x => x.Kind is "Student" or "Enrollment" or "Class");
+        var liveCount = _quickSearchItems.Count(x => IsRecordKind(x.Kind));
+        var badgeSuffix = !isCommandMode && !string.IsNullOrWhiteSpace(_quickSearchSourceBadge)
+            ? $" · {_quickSearchSourceBadge}"
+            : string.Empty;
         QuickSearchCountText.Text = isCommandMode
             ? $"{_quickSearchItems.Count} commands"
             : (liveCount > 0
-                ? $"{liveCount} records · {_quickSearchItems.Count} total"
+                ? $"{liveCount} records · {_quickSearchItems.Count} total{badgeSuffix}"
                 : $"{_quickSearchItems.Count} {(_quickSearchItems.Count == 1 ? "result" : "results")}");
+    }
+
+    private void RenderQuickSearchItems(string query, bool isCommandMode = false)
+    {
+        QuickSearchListView.Items.Clear();
+        UpdateQuickSearchHeaderCounts(isCommandMode);
 
         if (_quickSearchItems.Count == 0)
         {
@@ -3352,6 +3464,9 @@ public sealed partial class MainWindow : Window
                 "Student" => ("KoInfoSoftBrush", "KoInfoBrush"),
                 "Enrollment" => ("KoWarningSoftBrush", "KoWarningBrush"),
                 "Class" => ("KoSuccessSoftBrush", "KoSuccessBrush"),
+                "Faculty" => ("KoSuccessSoftBrush", "KoSuccessBrush"),
+                "User" => ("KoBrandAccentSoftBrush", "KoBrandAccentBrush"),
+                "Course" or "Subject" => ("KoInfoSoftBrush", "KoInfoBrush"),
                 "Action" => ("KoBrandAccentSoftBrush", "KoBrandAccentBrush"),
                 "Context" => ("KoInfoSoftBrush", "KoInfoBrush"),
                 _ => ("KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"),

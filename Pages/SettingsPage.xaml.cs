@@ -133,6 +133,7 @@ public sealed partial class SettingsPage : Page
         Use24HourClockToggle.IsOn = prefs.Use24HourClock;
         CounterSoundCuesToggle.IsOn = prefs.EnableCounterSoundCues;
 
+        KeepSignedInToggle.IsOn = prefs.KeepSessionSignedIn;
         WindowsHelloToggle.IsOn = prefs.RequireWindowsHelloOnLaunch;
         AutoLockIdleComboBox.SelectedIndex = prefs.AutoLockIdleMinutes switch
         {
@@ -815,6 +816,16 @@ public sealed partial class SettingsPage : Page
         MfaBadgeText.Text = active ? "Protected" : (methods.Count > 0 ? "Paused" : "Off");
         MfaBadgeBorder.Background = BrushOf(active ? "KoSuccessSoftBrush" : "KoWarningSoftBrush");
         MfaBadgeText.Foreground = BrushOf(active ? "KoSuccessBrush" : "KoWarningBrush");
+    }
+
+    private void KeepSignedInToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        _authService.SetKeepSessionSignedIn(KeepSignedInToggle.IsOn);
     }
 
     private void WindowsHelloToggle_Toggled(object sender, RoutedEventArgs e)

@@ -80,8 +80,16 @@ public sealed partial class AppSessionContext : ObservableObject
     public event EventHandler? SessionChanged;
     public event EventHandler? ContextChanged;
 
-    public void ApplyBootstrap(DesktopBootstrapData data, ServerProfile server, string token)
+    public void ApplyBootstrap(
+        DesktopBootstrapData data,
+        ServerProfile server,
+        string token,
+        ConnectionState initialState = ConnectionState.Connected,
+        string? customStatusMessage = null,
+        DateTimeOffset? syncedAt = null)
     {
+        var wasAuthenticated = IsAuthenticated && !IsDemoPreview;
+
         ActiveServer = server;
         AccessToken = token;
         IsDemoPreview = false;
@@ -93,15 +101,33 @@ public sealed partial class AppSessionContext : ObservableObject
         Modules = data.Modules;
         SidebarCounts = data.SidebarCounts;
         IsAuthenticated = true;
-        ConnectionState = ConnectionState.Connected;
-        LastSyncedAt = DateTimeOffset.Now;
-        StatusMessage = $"Connected to {server.Name}";
+        ConnectionState = initialState;
+        LastSyncedAt = syncedAt ?? DateTimeOffset.Now;
+        StatusMessage = !string.IsNullOrWhiteSpace(customStatusMessage)
+            ? customStatusMessage
+            : $"Connected to {server.Name}";
         BannerMessage = data.Context.IsHistoricalTerm
             ? $"Viewing historical term (SY {data.Context.SchoolYearString} · {data.Context.SemesterLabel}). Switch back to the active term before entering live records."
             : null;
 
         NotifyComputedProperties();
-        SessionChanged?.Invoke(this, EventArgs.Empty);
+        if (!wasAuthenticated)
+        {
+            SessionChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        ContextChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void MarkOffline(string statusMessage)
+    {
+        if (!IsAuthenticated || IsDemoPreview)
+        {
+            return;
+        }
+
+        ConnectionState = ConnectionState.Offline;
+        StatusMessage = statusMessage;
         ContextChanged?.Invoke(this, EventArgs.Empty);
     }
 

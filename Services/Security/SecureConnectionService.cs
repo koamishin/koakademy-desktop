@@ -112,6 +112,7 @@ public sealed class SecureConnectionService
             EnableMultipleHttp2Connections = true,
             MaxConnectionsPerServer = 16,
             ConnectTimeout = TimeSpan.FromSeconds(10),
+            ConnectCallback = ConnectPreferIpv4Async,
             SslOptions = new SslClientAuthenticationOptions
             {
                 EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
@@ -121,6 +122,66 @@ public sealed class SecureConnectionService
         };
 
         return handler;
+    }
+
+    /// <summary>
+    /// Connects with IPv4-first preference (falling back cleanly to IPv6) so networks with
+    /// broken or blackholed IPv6 routes connect in ~60ms instead of stalling for 15-21 seconds.
+    /// </summary>
+    private static async ValueTask<Stream> ConnectPreferIpv4Async(
+        SocketsHttpConnectionContext context,
+        CancellationToken cancellationToken)
+    {
+        var host = context.DnsEndPoint.Host;
+        var port = context.DnsEndPoint.Port;
+
+        IPAddress[] addresses;
+        if (IPAddress.TryParse(host, out var literalIp))
+        {
+            addresses = [literalIp];
+        }
+        else
+        {
+            var resolved = await Dns.GetHostAddressesAsync(host, cancellationToken);
+            if (resolved.Length == 0)
+            {
+                throw new SocketException((int)SocketError.HostNotFound);
+            }
+
+            // Order IPv4 addresses ahead of IPv6 so dual-stack hosts with broken ISP IPv6 connect fast.
+            addresses = resolved
+                .OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1)
+                .ToArray();
+        }
+
+        Exception? lastError = null;
+        foreach (var address in addresses)
+        {
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+            {
+                NoDelay = true,
+            };
+
+            try
+            {
+                using var perAddressCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                perAddressCts.CancelAfter(TimeSpan.FromSeconds(address.AddressFamily == AddressFamily.InterNetwork ? 8 : 4));
+                await socket.ConnectAsync(new IPEndPoint(address, port), perAddressCts.Token);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                socket.Dispose();
+                lastError = ex;
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+
+        throw lastError ?? new SocketException((int)SocketError.HostUnreachable);
     }
 
     public ConnectionSecuritySnapshot? GetSnapshotForServer(ServerProfile? server)

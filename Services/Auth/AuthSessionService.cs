@@ -31,10 +31,27 @@ public sealed class AuthSessionService
         _session = session;
     }
 
+    private DesktopBootstrapData? _lastBootstrap;
+    private int _isRevalidating;
+
+    public string? LastSignOutNotice { get; private set; }
+
+    public string? ConsumeSignOutNotice()
+    {
+        var notice = LastSignOutNotice;
+        LastSignOutNotice = null;
+        return notice;
+    }
+
     public async Task<bool> TryRestoreSavedSessionAsync(CancellationToken ct = default)
     {
+        if (!_profiles.Preferences.KeepSessionSignedIn)
+        {
+            return false;
+        }
+
         var server = _profiles.GetActiveProfile();
-        var saved = _vault.RetrieveToken(server.Id);
+        var saved = _vault.RetrieveToken(server.Id, server.BaseUrl);
         if (saved is null)
         {
             return false;
@@ -49,25 +66,223 @@ public sealed class AuthSessionService
             }
         }
 
+        // Fast stale-while-revalidate restore: if we have an encrypted bootstrap snapshot from a prior
+        // verified session, enter the workspace immediately (<50ms) and revalidate live in the background.
+        // This guarantees slow networks, wake-from-sleep Wi-Fi delays, or temporary server hiccups never
+        // bounce the user back to the sign-in screen.
+        var cachedSnapshot = _vault.LoadSessionSnapshot(server.Id, server.BaseUrl);
+        if (cachedSnapshot?.Bootstrap is not null)
+        {
+            _lastBootstrap = cachedSnapshot.Bootstrap;
+            _session.ApplyBootstrap(
+                cachedSnapshot.Bootstrap,
+                server,
+                saved.Value.Token,
+                initialState: ConnectionState.Syncing,
+                customStatusMessage: $"Reconnecting to {server.Name}...",
+                syncedAt: cachedSnapshot.SavedAtUtc.ToLocalTime());
+
+            _ = RevalidateRestoredSessionInBackgroundAsync(server, saved.Value.Token, saved.Value.Email);
+            return true;
+        }
+
+        // First-time restore (e.g., upgrading from legacy PasswordVault without a snapshot yet):
+        // validate online with automatic retry on transient timeout/network glitches.
         _session.ConnectionState = ConnectionState.Connecting;
         _session.StatusMessage = $"Restoring session on {server.Name}...";
 
-        var bootstrap = await _apiClient.GetBootstrapAsync(server.BaseUrl, saved.Value.Token, server.LastSchoolId, ct);
+        var bootstrap = await GetBootstrapWithRetryAsync(server, saved.Value.Token, maxAttempts: 2, ct);
         if (!bootstrap.IsSuccess || bootstrap.Data is null)
         {
-            if (bootstrap.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            if (IsHardSessionInvalidation(bootstrap))
             {
-                _vault.ClearToken(server.Id);
+                _vault.ClearToken(server.Id, server.BaseUrl);
+                LastSignOutNotice = "Your saved session expired or was revoked. Please sign in again.";
+            }
+            else
+            {
+                LastSignOutNotice = "Could not reach the server to verify your saved session. Check your connection or try signing in.";
             }
 
             _session.ConnectionState = ConnectionState.Disconnected;
-            _session.StatusMessage = bootstrap.ErrorMessage ?? "Saved session expired";
+            _session.StatusMessage = bootstrap.ErrorMessage ?? "Saved session could not be restored";
             return false;
         }
 
+        _lastBootstrap = bootstrap.Data;
+        _vault.SaveToken(server.Id, saved.Value.Email, saved.Value.Token, server.BaseUrl);
+        _vault.SaveSessionSnapshot(server.Id, server.BaseUrl, saved.Value.Email, bootstrap.Data);
         _session.ApplyBootstrap(bootstrap.Data, server, saved.Value.Token);
         _ = _brandingService.SyncFromBootstrapBrandingAsync(server, bootstrap.Data.Branding);
         return true;
+    }
+
+    public async Task<bool> VerifySessionStillValidAsync(CancellationToken ct = default)
+    {
+        if (_session.IsDemoPreview)
+        {
+            return true;
+        }
+
+        var server = _session.ActiveServer;
+        var token = _session.AccessToken;
+        if (server is null || string.IsNullOrWhiteSpace(token))
+        {
+            return false;
+        }
+
+        var check = await _apiClient.GetBootstrapAsync(server.BaseUrl, token, _session.Context?.CurrentSchoolId ?? server.LastSchoolId, ct);
+        if (check.IsSuccess && check.Data is not null)
+        {
+            _lastBootstrap = check.Data;
+            if (_profiles.Preferences.KeepSessionSignedIn)
+            {
+                _vault.SaveSessionSnapshot(server.Id, server.BaseUrl, check.Data.User.Email, check.Data);
+            }
+            _session.ApplyBootstrap(check.Data, server, token);
+            return true;
+        }
+
+        // Only treat an explicit 401 or explicit account-suspension/admin-revocation 403 as invalid.
+        // Transient network blips or 5xx responses must never wipe a valid saved session.
+        if (IsHardSessionInvalidation(check))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    public void SetKeepSessionSignedIn(bool keepSignedIn)
+    {
+        _profiles.UpdatePreferences(p => p with { KeepSessionSignedIn = keepSignedIn });
+
+        var server = _session.ActiveServer ?? _profiles.GetActiveProfile();
+        if (keepSignedIn)
+        {
+            if (_session.IsAuthenticated && !_session.IsDemoPreview && !string.IsNullOrWhiteSpace(_session.AccessToken))
+            {
+                var email = _session.User?.Email ?? server.LastEmail ?? string.Empty;
+                _vault.SaveToken(server.Id, email, _session.AccessToken, server.BaseUrl);
+                if (_lastBootstrap is not null)
+                {
+                    _vault.SaveSessionSnapshot(server.Id, server.BaseUrl, email, _lastBootstrap);
+                }
+            }
+        }
+        else
+        {
+            _vault.ClearToken(server.Id, server.BaseUrl);
+        }
+    }
+
+    private async Task RevalidateRestoredSessionInBackgroundAsync(ServerProfile server, string token, string email)
+    {
+        if (Interlocked.Exchange(ref _isRevalidating, 1) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var bootstrap = await GetBootstrapWithRetryAsync(server, token, maxAttempts: 2, cts.Token);
+
+            // Abort if the user manually signed out or switched servers while we were revalidating.
+            if (!_session.IsAuthenticated
+                || _session.IsDemoPreview
+                || !string.Equals(_session.AccessToken, token, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (bootstrap.IsSuccess && bootstrap.Data is not null)
+            {
+                _lastBootstrap = bootstrap.Data;
+                if (_profiles.Preferences.KeepSessionSignedIn)
+                {
+                    _vault.SaveToken(server.Id, bootstrap.Data.User.Email, token, server.BaseUrl);
+                    _vault.SaveSessionSnapshot(server.Id, server.BaseUrl, bootstrap.Data.User.Email, bootstrap.Data);
+                }
+                _session.ApplyBootstrap(bootstrap.Data, server, token);
+                _ = _brandingService.SyncFromBootstrapBrandingAsync(server, bootstrap.Data.Branding);
+                return;
+            }
+
+            if (IsHardSessionInvalidation(bootstrap))
+            {
+                LastSignOutNotice = "Your saved session expired or was revoked from another device. Please sign in again.";
+                ForceLocalSignOut();
+                return;
+            }
+
+            // Network offline, DNS hiccup, timeout, or server 5xx: stay signed in using saved snapshot!
+            _session.MarkOffline($"Offline — using saved session for {server.Name}. Press F5 to reconnect.");
+        }
+        catch
+        {
+            if (_session.IsAuthenticated && !_session.IsDemoPreview)
+            {
+                _session.MarkOffline($"Offline — using saved session for {server.Name}. Press F5 to reconnect.");
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isRevalidating, 0);
+        }
+    }
+
+    private async Task<ApiResult<DesktopBootstrapData>> GetBootstrapWithRetryAsync(
+        ServerProfile server,
+        string token,
+        int maxAttempts,
+        CancellationToken ct)
+    {
+        ApiResult<DesktopBootstrapData>? last = null;
+        for (var attempt = 1; attempt <= Math.Max(1, maxAttempts); attempt++)
+        {
+            last = await _apiClient.GetBootstrapAsync(server.BaseUrl, token, server.LastSchoolId, ct);
+            if (last.IsSuccess && last.Data is not null)
+            {
+                return last;
+            }
+
+            if (IsHardSessionInvalidation(last) || ct.IsCancellationRequested)
+            {
+                return last;
+            }
+
+            if (attempt < maxAttempts)
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(900), ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+
+        return last ?? ApiResult<DesktopBootstrapData>.Failure("Unable to reach server.");
+    }
+
+    private static bool IsHardSessionInvalidation(ApiResult<DesktopBootstrapData> result)
+    {
+        if (result.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            return true;
+        }
+
+        if (result.StatusCode == System.Net.HttpStatusCode.Forbidden
+            && (string.Equals(result.ErrorCode, "ACCOUNT_SUSPENDED", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(result.ErrorCode, "ADMIN_ACCESS_REQUIRED", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     public async Task<LoginOutcome> SignInAsync(
@@ -253,9 +468,22 @@ public sealed class AuthSessionService
 
         if (!bootstrap.IsSuccess || bootstrap.Data is null)
         {
-            _session.ConnectionState = ConnectionState.Offline;
-            _session.StatusMessage = bootstrap.ErrorMessage ?? "Unable to sync with server";
+            if (IsHardSessionInvalidation(bootstrap))
+            {
+                LastSignOutNotice = "Your session expired or was revoked. Please sign in again.";
+                ForceLocalSignOut();
+                return false;
+            }
+
+            _session.MarkOffline(bootstrap.ErrorMessage ?? "Unable to sync with server");
             return false;
+        }
+
+        _lastBootstrap = bootstrap.Data;
+        if (_profiles.Preferences.KeepSessionSignedIn)
+        {
+            _vault.SaveToken(_session.ActiveServer.Id, bootstrap.Data.User.Email, _session.AccessToken, _session.ActiveServer.BaseUrl);
+            _vault.SaveSessionSnapshot(_session.ActiveServer.Id, _session.ActiveServer.BaseUrl, bootstrap.Data.User.Email, bootstrap.Data);
         }
 
         _session.ApplyBootstrap(bootstrap.Data, _session.ActiveServer, _session.AccessToken);
@@ -271,15 +499,17 @@ public sealed class AuthSessionService
 
         try
         {
+            LastSignOutNotice = null;
+            _lastBootstrap = null;
             if (server is not null)
             {
-                _vault.ClearToken(server.Id);
+                _vault.ClearToken(server.Id, server.BaseUrl);
             }
 
             if (!string.IsNullOrWhiteSpace(activeProfileId)
                 && !string.Equals(activeProfileId, server?.Id, StringComparison.Ordinal))
             {
-                _vault.ClearToken(activeProfileId);
+                _vault.ClearToken(activeProfileId, _profiles.GetActiveProfile().BaseUrl);
             }
 
             if (server is not null && !string.IsNullOrWhiteSpace(token))
@@ -299,19 +529,26 @@ public sealed class AuthSessionService
         }
     }
 
-    public void ForceLocalSignOut()
+    public void ForceLocalSignOut(string? notice = null)
     {
-        var serverId = _session.ActiveServer?.Id;
-        if (!string.IsNullOrWhiteSpace(serverId))
+        if (!string.IsNullOrWhiteSpace(notice))
         {
-            _vault.ClearToken(serverId);
+            LastSignOutNotice = notice;
         }
 
-        var activeProfileId = _profiles.GetActiveProfile().Id;
-        if (!string.IsNullOrWhiteSpace(activeProfileId)
-            && !string.Equals(activeProfileId, serverId, StringComparison.Ordinal))
+        _lastBootstrap = null;
+        var serverId = _session.ActiveServer?.Id;
+        var serverUrl = _session.ActiveServer?.BaseUrl;
+        if (!string.IsNullOrWhiteSpace(serverId))
         {
-            _vault.ClearToken(activeProfileId);
+            _vault.ClearToken(serverId, serverUrl);
+        }
+
+        var activeProfile = _profiles.GetActiveProfile();
+        if (!string.IsNullOrWhiteSpace(activeProfile.Id)
+            && !string.Equals(activeProfile.Id, serverId, StringComparison.Ordinal))
+        {
+            _vault.ClearToken(activeProfile.Id, activeProfile.BaseUrl);
         }
 
         _session.SignOut();
@@ -403,14 +640,18 @@ public sealed class AuthSessionService
             ? bootstrap.Data.User.Email
             : email.Trim();
 
+        LastSignOutNotice = null;
+        _lastBootstrap = bootstrap.Data;
         _profiles.UpdateProfileMetadata(server.Id, resolvedEmail, bootstrap.Data.Context.CurrentSchoolId);
+        _profiles.UpdatePreferences(p => p with { KeepSessionSignedIn = rememberSession });
         if (rememberSession)
         {
-            _vault.SaveToken(server.Id, resolvedEmail, token);
+            _vault.SaveToken(server.Id, resolvedEmail, token, server.BaseUrl);
+            _vault.SaveSessionSnapshot(server.Id, server.BaseUrl, resolvedEmail, bootstrap.Data);
         }
         else
         {
-            _vault.ClearToken(server.Id);
+            _vault.ClearToken(server.Id, server.BaseUrl);
         }
 
         _session.ApplyBootstrap(bootstrap.Data, server, token);
