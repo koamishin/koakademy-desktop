@@ -4,6 +4,19 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-10
+
+### Added
+- **Semantic Colored Icons Across Navigations & Actions (`DesignTokens`, `SemanticIconHelper`):**
+  - Introduced a 9-tone Light/Dark theme-reactive semantic icon palette (`Blue`, `Emerald`, `Amber`, `Purple`, `Rose`, `Teal`, `Indigo`, `Cyan`, `Orange`) with automatic Light/Dark theme switching.
+  - Added distinct semantic colored icons across the sidebar `NavigationView` (Dashboard, Enrollments + sub-items, Students + sub-items, Finance & Billing, Classes & Faculty, Users & Access, ID Maker, Settings), workspace tabs, TitleBar controls, sidebar footer actions, and Quick Search chrome.
+  - Added colored icons to the Settings category rail and all in-page `SelectorBar` / dossier tab bars across **Students**, **Enrollments**, **Finance**, **Academics**, **Administration**, **Profile**, and **ID Maker**.
+  - Added semantic colored icons across command headers, `CommandBar` buttons, `MenuFlyout` action menus, common dialogs, and dynamic row actions across every workspace while preserving high-contrast foregrounds on solid primary buttons.
+
+### Changed
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.19.1` to `0.20.0`.
+
+---
 ## [0.19.1] - 2026-12-10
 
 ### Fixed

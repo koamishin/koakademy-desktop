@@ -1,13 +1,13 @@
 ; Inno Setup 6 script for KoAkademy (Windows x64 self-contained WinUI 3)
 ; Supports both official KoAkademy builds and zero-fork white-label institution builds.
 ; Build from CI or locally via:
-;   ISCC.exe /DMyAppVersion=0.19.1 /DMyFileVersion=0.19.1.0 /DMyPublishDir=<publish_dir> /DMyOutputDir=<dist_dir> installer\inno\KoAkademyDesktop.iss
+;   ISCC.exe /DMyAppVersion=0.20.0 /DMyFileVersion=0.20.0.0 /DMyPublishDir=<publish_dir> /DMyOutputDir=<dist_dir> installer\inno\KoAkademyDesktop.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.19.1"
+  #define MyAppVersion "0.20.0"
 #endif
 #ifndef MyFileVersion
-  #define MyFileVersion "0.19.1.0"
+  #define MyFileVersion "0.20.0.0"
 #endif
 #ifndef MyPublishDir
   #define MyPublishDir "..\..\bin\x64\Release\publish\win-x64"
