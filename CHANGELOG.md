@@ -4,6 +4,21 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.1] - 2026-12-10
+
+### Fixed
+- **Student Checklist GWA & Real Grade Hydration (`StudentManagementService`, `ChecklistGwa`, `StudentDetailPage`):**
+  - Consumed authoritative `checklist` grades and school `grading_config` directly from `GET /api/v1/admin/records/students/{student}` so Overall, Year, Semester, and TOR GWAs compute accurately instead of showing `GWA Not available` with status-only `"Passed"` grades.
+  - Upgraded fallback checklist hydration to paginate `/api/enrollments` and `/api/class-enrollments` and resolve numeric grades before falling back to status labels.
+- **Checklist Subject & Unit Totals:**
+  - Aligned Overall, Year, and Semester checklist headers to count all listed curriculum subjects (including GWA-excluded subjects such as NSTP) while keeping policy exclusions applied to GWA math and noting the excluded count.
+- **Failed College Subject Units:**
+  - Displayed `0` earned units for failed college subjects and failed retake history rows across the checklist, history, and TOR views while preserving curriculum units in total required units and GWA weighting.
+
+### Changed
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.19.0` to `0.19.1`.
+
+---
 ## [0.19.0] - 2026-12-10
 
 ### Added
