@@ -4,6 +4,21 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-10
+
+### Added
+- **Reusable 6-Digit Segmented OTP Input (`OtpCodeInput`):**
+  - Added a tactile `3 – 3` segmented monospace verification code control with focus rings, Emerald filled-cell indicators, auto-advance, Backspace step-back, arrow navigation, smart full-code paste, auto-submit on completion, and reduced-motion-aware error shake animations.
+- **Redesigned Authentication & MFA Experience (`SignInView`, `MainWindow` Shift-Lock, `ProfilePage` Password & 2FA):**
+  - Upgraded `SignInView` into a Compact Enterprise Workspace Card with a live Server Connection & Security/Step status strip, smooth step entrance transitions, semantic icon input headers, compact DPAPI session card, brand-colored Social OAuth provider buttons, and a visual Browser OAuth waiting state.
+  - Upgraded the MFA challenge step with a 2-step progress indicator (`Credentials → 2FA Verification`), method-colored hero icon tile, segmented colored Method Switcher (`Authenticator`, `Email Code`, `Recovery`), 1-click clipboard Paste, segmented 6-digit `OtpCodeInput`, and a live 30-second email resend cooldown timer.
+  - Revamped the Workstation Shift-Lock overlay with matching Compact Enterprise Card chrome (`Workstation Locked` / `Tabs Preserved` status pills, ringed avatar with lock badge, error shake feedback, Windows Hello Cyan CTA, and Switch Operator footer).
+  - Upgraded **Profile → Password & 2FA** with header icon tiles, a live 4-chip password rule checklist (`8+ chars`, `Upper`, `Number`, `Symbol`), tinted 2FA factor cards, a 3-step inline TOTP QR setup flow powered by `OtpCodeInput`, and a 2-column Recovery Codes vault with 1-click Copy All.
+
+### Changed
+- Bumped application, manifest, and Windows EXE/MSI installer versions from `0.20.0` to `0.21.0`.
+
+---
 ## [0.20.0] - 2026-12-10
 
 ### Added
