@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Models;
 
 namespace KoAkademyDesktop.Services.Documents;
@@ -17,7 +18,7 @@ internal sealed class LocalIdTemplateLibrary
         var scope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serverScope + "|" +
             (schoolId?.ToString(CultureInfo.InvariantCulture) ?? "none"))));
         var root = testRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "KoAkademyDesktop", "IdMaker", "Templates");
+            BrandConfig.StorageFolder, "IdMaker", "Templates");
         _folder = Path.Combine(root, scope);
     }
 

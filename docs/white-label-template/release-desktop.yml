@@ -1,0 +1,28 @@
+name: Release Institution Branded Windows App
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Upstream koamishin/koakademy-desktop tag or branch (e.g. v0.18.0 or main)"
+        required: false
+        default: "main"
+        type: string
+      version_name:
+        description: "Optional version override (e.g. 1.0.0)"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  build-windows:
+    uses: koamishin/koakademy-desktop/.github/workflows/build-branded.yml@main
+    with:
+      brand_file: school-brand.properties
+      # logo_file: logo.png  # Optional; omits to auto-fetch from brand.lockedServerUrl
+      upstream_ref: ${{ inputs.upstream_ref }}
+      version_name: ${{ inputs.version_name }}
+    secrets:
+      WINDOWS_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_SIGNING_CERT_BASE64 }}
+      WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+      WINDOWS_SIGNING_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGNING_TIMESTAMP_URL }}

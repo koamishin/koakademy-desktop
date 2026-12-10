@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
@@ -2814,7 +2815,7 @@ public sealed partial class StudentsPage : Page
             releaseBtn.Click += async (_, _) =>
             {
                 releaseBtn.IsEnabled = false;
-                var res = await _studentService.ReleaseHoldAsync(studentId, holdId, "Released via KoAkademy Desktop");
+                var res = await _studentService.ReleaseHoldAsync(studentId, holdId, $"Released via {BrandConfig.AppName}");
                 ShowActionResult(res);
                 if (res.IsSuccess) await LoadStudentsAsync(studentId, isSoftRefresh: true);
             };

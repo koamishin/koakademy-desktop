@@ -1,0 +1,84 @@
+<Project>
+  <!--
+    Shared build-time brand metadata loader for KoAkademyDesktop.csproj and WiX MSI installer.
+    Reads key=value entries from $(BrandFile) (default: <repo-root>/brand.properties) while
+    allowing individual -p:Brand* MSBuild property overrides.
+  -->
+  <PropertyGroup>
+    <_BrandRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))</_BrandRepoRoot>
+    <BrandFile Condition="'$(BrandFile)' == ''">$([System.IO.Path]::Combine('$(_BrandRepoRoot)', 'brand.properties'))</BrandFile>
+    <_ResolvedBrandFile>$([System.IO.Path]::GetFullPath('$(BrandFile)'))</_ResolvedBrandFile>
+    <_HasBrandFile Condition="Exists('$(_ResolvedBrandFile)')">true</_HasBrandFile>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(_HasBrandFile)' == 'true'">
+    <BrandAppId Condition="'$(BrandAppId)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.appId[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandAppId>
+    <BrandAppName Condition="'$(BrandAppName)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.appName[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandAppName>
+    <BrandShortName Condition="'$(BrandShortName)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.shortName[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandShortName>
+    <BrandPublisher Condition="'$(BrandPublisher)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.publisher[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandPublisher>
+    <BrandPublisherDisplayName Condition="'$(BrandPublisherDisplayName)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.publisherDisplayName[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandPublisherDisplayName>
+    <BrandDescription Condition="'$(BrandDescription)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.description[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandDescription>
+    <BrandCopyright Condition="'$(BrandCopyright)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.copyright[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandCopyright>
+    <BrandTagline Condition="'$(BrandTagline)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.tagline[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandTagline>
+    <BrandWebsiteUrl Condition="'$(BrandWebsiteUrl)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.websiteUrl[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandWebsiteUrl>
+    <BrandRepositoryUrl Condition="'$(BrandRepositoryUrl)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.repositoryUrl[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandRepositoryUrl>
+    <BrandSupportUrl Condition="'$(BrandSupportUrl)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.supportUrl[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandSupportUrl>
+    <BrandUpdateRepo Condition="'$(BrandUpdateRepo)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.updateRepo[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandUpdateRepo>
+    <BrandUpgradeCode Condition="'$(BrandUpgradeCode)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.upgradeCode[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandUpgradeCode>
+    <BrandAumid Condition="'$(BrandAumid)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.aumid[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandAumid>
+    <BrandStorageFolder Condition="'$(BrandStorageFolder)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.storageFolder[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandStorageFolder>
+    <BrandLockedServerUrl Condition="'$(BrandLockedServerUrl)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.lockedServerUrl[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandLockedServerUrl>
+    <BrandAllowServerSwitching Condition="'$(BrandAllowServerSwitching)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.allowServerSwitching[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandAllowServerSwitching>
+    <BrandDefaultPrimaryHex Condition="'$(BrandDefaultPrimaryHex)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.defaultPrimaryHex[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandDefaultPrimaryHex>
+    <BrandSupportEmail Condition="'$(BrandSupportEmail)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.supportEmail[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandSupportEmail>
+    <BrandSupportPhone Condition="'$(BrandSupportPhone)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.supportPhone[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandSupportPhone>
+    <BrandAssetsDir Condition="'$(BrandAssetsDir)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.assetsDir[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandAssetsDir>
+    <BrandVersion Condition="'$(BrandVersion)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_ResolvedBrandFile)')), '(?m)^\s*brand\.version[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$').Groups[1].Value.Trim())</BrandVersion>
+  </PropertyGroup>
+
+  <!-- Core identity & white-label detection -->
+  <PropertyGroup>
+    <BrandAppId Condition="'$(BrandAppId)' == ''">Koamishin.KoAkademy</BrandAppId>
+    <BrandAppName Condition="'$(BrandAppName)' == ''">KoAkademy</BrandAppName>
+    <BrandShortName Condition="'$(BrandShortName)' == ''">KOA</BrandShortName>
+    <BrandPublisher Condition="'$(BrandPublisher)' == ''">Koamishin</BrandPublisher>
+    <BrandPublisherDisplayName Condition="'$(BrandPublisherDisplayName)' == ''">$(BrandPublisher)</BrandPublisherDisplayName>
+
+    <BrandIsWhiteLabel Condition="'$(BrandIsWhiteLabel)' == '' and '$(BrandAppId)' != 'Koamishin.KoAkademy'">true</BrandIsWhiteLabel>
+    <BrandIsWhiteLabel Condition="'$(BrandIsWhiteLabel)' == '' and '$(BrandLockedServerUrl)' != ''">true</BrandIsWhiteLabel>
+    <BrandIsWhiteLabel Condition="'$(BrandIsWhiteLabel)' == '' and '$(BrandAppName)' != 'KoAkademy'">true</BrandIsWhiteLabel>
+    <BrandIsWhiteLabel Condition="'$(BrandIsWhiteLabel)' == ''">false</BrandIsWhiteLabel>
+
+    <_ComputedAppSlug>$([System.Text.RegularExpressions.Regex]::Replace('$(BrandAppName)', '[^A-Za-z0-9]+', ''))</_ComputedAppSlug>
+    <_ComputedAppSlug Condition="'$(_ComputedAppSlug)' == ''">KoAkademy</_ComputedAppSlug>
+  </PropertyGroup>
+
+  <!-- Derived defaults consistent with scripts/resolve_brand.py -->
+  <PropertyGroup>
+    <BrandDescription Condition="'$(BrandDescription)' == ''">Native Windows administrative workspace for $(BrandAppName).</BrandDescription>
+    <BrandCopyright Condition="'$(BrandCopyright)' == ''">Copyright (c) $(BrandPublisher). All rights reserved.</BrandCopyright>
+    <BrandTagline Condition="'$(BrandTagline)' == ''">Your Campus, Your Connection</BrandTagline>
+    <BrandUpdateRepo Condition="'$(BrandUpdateRepo)' == ''">koamishin/koakademy-desktop</BrandUpdateRepo>
+    <BrandRepositoryUrl Condition="'$(BrandRepositoryUrl)' == '' and '$(BrandUpdateRepo)' != ''">https://github.com/$(BrandUpdateRepo)</BrandRepositoryUrl>
+    <BrandRepositoryUrl Condition="'$(BrandRepositoryUrl)' == ''">https://github.com/koamishin/koakademy-desktop</BrandRepositoryUrl>
+    <BrandWebsiteUrl Condition="'$(BrandWebsiteUrl)' == '' and '$(BrandIsWhiteLabel)' == 'true' and '$(BrandLockedServerUrl)' != ''">$(BrandLockedServerUrl)</BrandWebsiteUrl>
+    <BrandWebsiteUrl Condition="'$(BrandWebsiteUrl)' == '' and '$(BrandIsWhiteLabel)' == 'true'">$(BrandRepositoryUrl)</BrandWebsiteUrl>
+    <BrandWebsiteUrl Condition="'$(BrandWebsiteUrl)' == ''">https://koamishin.org</BrandWebsiteUrl>
+    <BrandSupportUrl Condition="'$(BrandSupportUrl)' == '' and '$(BrandRepositoryUrl)' != ''">$(BrandRepositoryUrl.TrimEnd('/'))/issues</BrandSupportUrl>
+    <BrandSupportUrl Condition="'$(BrandSupportUrl)' == ''">$(BrandWebsiteUrl)</BrandSupportUrl>
+    <BrandUpgradeCode Condition="'$(BrandUpgradeCode)' == '' and '$(BrandIsWhiteLabel)' != 'true'">6D4C2B9A-3E71-4F8B-A19E-5C2D84F1E7A3</BrandUpgradeCode>
+    <BrandAumid Condition="'$(BrandAumid)' == ''">$(BrandAppId)</BrandAumid>
+    <BrandStorageFolder Condition="'$(BrandStorageFolder)' == '' and '$(BrandIsWhiteLabel)' == 'true'">$(_ComputedAppSlug)</BrandStorageFolder>
+    <BrandStorageFolder Condition="'$(BrandStorageFolder)' == ''">KoAkademyDesktop</BrandStorageFolder>
+    <BrandDefaultPrimaryHex Condition="'$(BrandDefaultPrimaryHex)' == ''">#0F172A</BrandDefaultPrimaryHex>
+    <BrandAllowServerSwitching Condition="'$(BrandAllowServerSwitching)' == '' and '$(BrandLockedServerUrl)' != ''">false</BrandAllowServerSwitching>
+    <BrandAllowServerSwitching Condition="'$(BrandAllowServerSwitching)' == ''">true</BrandAllowServerSwitching>
+
+    <!-- Resolve optional custom BrandAssetsDir relative to brand.properties directory or repo root -->
+    <_BrandConfigDir Condition="'$(_HasBrandFile)' == 'true'">$([System.IO.Path]::GetDirectoryName('$(_ResolvedBrandFile)'))</_BrandConfigDir>
+    <_BrandConfigDir Condition="'$(_BrandConfigDir)' == ''">$(_BrandRepoRoot)</_BrandConfigDir>
+    <ResolvedBrandAssetsDir Condition="'$(BrandAssetsDir)' != '' and $([System.IO.Path]::IsPathRooted('$(BrandAssetsDir)'))">$([System.IO.Path]::GetFullPath('$(BrandAssetsDir)'))</ResolvedBrandAssetsDir>
+    <ResolvedBrandAssetsDir Condition="'$(BrandAssetsDir)' != '' and !$([System.IO.Path]::IsPathRooted('$(BrandAssetsDir)'))">$([System.IO.Path]::GetFullPath('$([System.IO.Path]::Combine('$(_BrandConfigDir)', '$(BrandAssetsDir)'))'))</ResolvedBrandAssetsDir>
+    <ResolvedBrandAssetsDir Condition="'$(ResolvedBrandAssetsDir)' == ''">$([System.IO.Path]::Combine('$(_BrandRepoRoot)', 'Assets'))</ResolvedBrandAssetsDir>
+  </PropertyGroup>
+</Project>

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Models;
 
 namespace KoAkademyDesktop.Services.Api;
@@ -379,7 +380,7 @@ public sealed partial class KoAkademyApiClient
         string codeVerifier,
         CancellationToken ct = default)
     {
-        var deviceName = $"KoAkademy Desktop ({Environment.MachineName})";
+        var deviceName = $"{BrandConfig.AppName} ({Environment.MachineName})";
         var payload = new SocialExchangeRequest(code, codeVerifier, deviceName);
 
         try
@@ -467,7 +468,7 @@ public sealed partial class KoAkademyApiClient
 
     public async Task<LoginOutcome> LoginAsync(string baseUrl, string email, string password, CancellationToken ct = default)
     {
-        var deviceName = $"KoAkademy Desktop ({Environment.MachineName})";
+        var deviceName = $"{BrandConfig.AppName} ({Environment.MachineName})";
         var payload = new LoginRequest(email.Trim(), password, deviceName);
 
         try
@@ -549,7 +550,7 @@ public sealed partial class KoAkademyApiClient
                 challengeId,
                 string.IsNullOrWhiteSpace(code) ? null : code.Trim(),
                 string.IsNullOrWhiteSpace(recoveryCode) ? null : recoveryCode.Trim(),
-                $"KoAkademy Desktop ({Environment.MachineName})");
+                $"{BrandConfig.AppName} ({Environment.MachineName})");
 
             using var request = BuildJsonRequest(HttpMethod.Post, baseUrl, "/api/v1/auth/challenge/verify", payload, DesktopJsonContext.Default.VerifyChallengeRequest);
             using var response = await _httpClient.SendAsync(request, ct);

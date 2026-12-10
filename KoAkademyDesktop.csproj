@@ -1,20 +1,28 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="build\BrandConfig.props" />
+
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>KoAkademyDesktop</RootNamespace>
-    <Version>0.17.1</Version>
-    <AssemblyVersion>0.17.1.0</AssemblyVersion>
-    <FileVersion>0.17.1.0</FileVersion>
-    <InformationalVersion>0.17.1</InformationalVersion>
-    <Company>Koamishin</Company>
-    <Product>KoAkademy Desktop</Product>
-    <Authors>Koamishin</Authors>
-    <Description>Native WinUI 3 administrative desktop workspace for KoAkademy.</Description>
-    <RepositoryUrl>https://github.com/koamishin/koakademy-desktop</RepositoryUrl>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon Condition="Exists('Assets\AppIcon.ico')">Assets\AppIcon.ico</ApplicationIcon>
+    <Version Condition="'$(BrandVersion)' != ''">$(BrandVersion)</Version>
+    <Version Condition="'$(Version)' == ''">0.18.0</Version>
+    <AssemblyVersion Condition="'$(AssemblyVersion)' == ''">0.18.0.0</AssemblyVersion>
+    <FileVersion Condition="'$(FileVersion)' == ''">0.18.0.0</FileVersion>
+    <InformationalVersion Condition="'$(InformationalVersion)' == ''">$(Version)</InformationalVersion>
+    <AssemblyTitle>$(BrandAppName)</AssemblyTitle>
+    <Company>$(BrandPublisher)</Company>
+    <Product>$(BrandAppName)</Product>
+    <Authors>$(BrandPublisher)</Authors>
+    <Copyright>$(BrandCopyright)</Copyright>
+    <Description>$(BrandDescription)</Description>
+    <RepositoryUrl>$(BrandRepositoryUrl)</RepositoryUrl>
+    <_EffectiveAppIconPath Condition="Exists('$(ResolvedBrandAssetsDir)\AppIcon.ico')">$(ResolvedBrandAssetsDir)\AppIcon.ico</_EffectiveAppIconPath>
+    <_EffectiveAppIconPath Condition="'$(_EffectiveAppIconPath)' == '' and Exists('Assets\AppIcon.ico')">Assets\AppIcon.ico</_EffectiveAppIconPath>
+    <_EffectiveBrandLogoPath Condition="Exists('$(ResolvedBrandAssetsDir)\BrandLogo.png')">$(ResolvedBrandAssetsDir)\BrandLogo.png</_EffectiveBrandLogoPath>
+    <_EffectiveBrandLogoPath Condition="'$(_EffectiveBrandLogoPath)' == '' and Exists('Assets\BrandLogo.png')">Assets\BrandLogo.png</_EffectiveBrandLogoPath>
+    <ApplicationIcon Condition="'$(_EffectiveAppIconPath)' != ''">$(_EffectiveAppIconPath)</ApplicationIcon>
     <Platforms>x86;x64;ARM64</Platforms>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
     <PublishProfile Condition="Exists('Properties\PublishProfiles\win-$(Platform).pubxml')">win-$(Platform).pubxml</PublishProfile>
@@ -29,19 +37,36 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Assets\SplashScreen.scale-200.png" />
-    <Content Include="Assets\LockScreenLogo.scale-200.png" />
-    <Content Include="Assets\Square150x150Logo.scale-200.png" />
-    <Content Include="Assets\Square44x44Logo.scale-200.png" />
-    <Content Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png" />
-    <Content Include="Assets\Square44x44Logo.targetsize-48_altform-lightunplated.png" />
-    <Content Include="Assets\StoreLogo.png" />
-    <Content Include="Assets\Wide310x150Logo.scale-200.png" />
+    <_BrandSplashAsset Include="$(ResolvedBrandAssetsDir)\SplashScreen.scale-200.png" Condition="Exists('$(ResolvedBrandAssetsDir)\SplashScreen.scale-200.png')" />
+    <_BrandSplashAsset Include="Assets\SplashScreen.scale-200.png" Condition="!Exists('$(ResolvedBrandAssetsDir)\SplashScreen.scale-200.png')" />
+    <_BrandLockAsset Include="$(ResolvedBrandAssetsDir)\LockScreenLogo.scale-200.png" Condition="Exists('$(ResolvedBrandAssetsDir)\LockScreenLogo.scale-200.png')" />
+    <_BrandLockAsset Include="Assets\LockScreenLogo.scale-200.png" Condition="!Exists('$(ResolvedBrandAssetsDir)\LockScreenLogo.scale-200.png')" />
+    <_BrandSq150Asset Include="$(ResolvedBrandAssetsDir)\Square150x150Logo.scale-200.png" Condition="Exists('$(ResolvedBrandAssetsDir)\Square150x150Logo.scale-200.png')" />
+    <_BrandSq150Asset Include="Assets\Square150x150Logo.scale-200.png" Condition="!Exists('$(ResolvedBrandAssetsDir)\Square150x150Logo.scale-200.png')" />
+    <_BrandSq44Asset Include="$(ResolvedBrandAssetsDir)\Square44x44Logo.scale-200.png" Condition="Exists('$(ResolvedBrandAssetsDir)\Square44x44Logo.scale-200.png')" />
+    <_BrandSq44Asset Include="Assets\Square44x44Logo.scale-200.png" Condition="!Exists('$(ResolvedBrandAssetsDir)\Square44x44Logo.scale-200.png')" />
+    <_BrandSq44Target24Asset Include="$(ResolvedBrandAssetsDir)\Square44x44Logo.targetsize-24_altform-unplated.png" Condition="Exists('$(ResolvedBrandAssetsDir)\Square44x44Logo.targetsize-24_altform-unplated.png')" />
+    <_BrandSq44Target24Asset Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png" Condition="!Exists('$(ResolvedBrandAssetsDir)\Square44x44Logo.targetsize-24_altform-unplated.png')" />
+    <_BrandSq44Target48Asset Include="$(ResolvedBrandAssetsDir)\Square44x44Logo.targetsize-48_altform-lightunplated.png" Condition="Exists('$(ResolvedBrandAssetsDir)\Square44x44Logo.targetsize-48_altform-lightunplated.png')" />
+    <_BrandSq44Target48Asset Include="Assets\Square44x44Logo.targetsize-48_altform-lightunplated.png" Condition="!Exists('$(ResolvedBrandAssetsDir)\Square44x44Logo.targetsize-48_altform-lightunplated.png')" />
+    <_BrandStoreLogoAsset Include="$(ResolvedBrandAssetsDir)\StoreLogo.png" Condition="Exists('$(ResolvedBrandAssetsDir)\StoreLogo.png')" />
+    <_BrandStoreLogoAsset Include="Assets\StoreLogo.png" Condition="!Exists('$(ResolvedBrandAssetsDir)\StoreLogo.png')" />
+    <_BrandWideAsset Include="$(ResolvedBrandAssetsDir)\Wide310x150Logo.scale-200.png" Condition="Exists('$(ResolvedBrandAssetsDir)\Wide310x150Logo.scale-200.png')" />
+    <_BrandWideAsset Include="Assets\Wide310x150Logo.scale-200.png" Condition="!Exists('$(ResolvedBrandAssetsDir)\Wide310x150Logo.scale-200.png')" />
+
+    <Content Include="@(_BrandSplashAsset)" Link="Assets\SplashScreen.scale-200.png" />
+    <Content Include="@(_BrandLockAsset)" Link="Assets\LockScreenLogo.scale-200.png" />
+    <Content Include="@(_BrandSq150Asset)" Link="Assets\Square150x150Logo.scale-200.png" />
+    <Content Include="@(_BrandSq44Asset)" Link="Assets\Square44x44Logo.scale-200.png" />
+    <Content Include="@(_BrandSq44Target24Asset)" Link="Assets\Square44x44Logo.targetsize-24_altform-unplated.png" />
+    <Content Include="@(_BrandSq44Target48Asset)" Link="Assets\Square44x44Logo.targetsize-48_altform-lightunplated.png" />
+    <Content Include="@(_BrandStoreLogoAsset)" Link="Assets\StoreLogo.png" />
+    <Content Include="@(_BrandWideAsset)" Link="Assets\Wide310x150Logo.scale-200.png" />
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="Assets\AppIcon.ico" CopyToPublishDirectory="PreserveNewest" />
-    <Manifest Include="$(ApplicationManifest)" />
+    <Content Condition="'$(_EffectiveAppIconPath)' != ''" Include="$(_EffectiveAppIconPath)" Link="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Condition="'$(_EffectiveBrandLogoPath)' != ''" Include="$(_EffectiveBrandLogoPath)" Link="Assets\BrandLogo.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!--
@@ -86,4 +111,6 @@
     <PublishTrimmed Condition="'$(Configuration)' == 'Debug'">False</PublishTrimmed>
     <PublishTrimmed Condition="'$(Configuration)' != 'Debug'">True</PublishTrimmed>
   </PropertyGroup>
+
+  <Import Project="build\BrandConfig.targets" />
 </Project>

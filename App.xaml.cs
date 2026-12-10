@@ -1,4 +1,7 @@
-﻿using KoAkademyDesktop.Core.Context;
+﻿using System.Runtime.InteropServices;
+using KoAkademyDesktop.Core.Branding;
+using KoAkademyDesktop.Core.Context;
+using Windows.ApplicationModel;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
@@ -104,6 +107,8 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        TrySetProcessAppUserModelId();
+
         var idMakerStandalone = Environment.GetCommandLineArgs().Skip(1)
             .Any(arg => string.Equals(arg, IdMakerShortcutService.LaunchArgument, StringComparison.OrdinalIgnoreCase));
         var mainWindow = new MainWindow(idMakerStandalone);
@@ -118,4 +123,37 @@ public partial class App : Application
 
         mainWindow.Activate();
     }
+
+    private static void TrySetProcessAppUserModelId()
+    {
+        if (IsPackagedApp() || string.IsNullOrWhiteSpace(BrandConfig.Aumid))
+        {
+            return;
+        }
+
+        try
+        {
+            _ = SetCurrentProcessExplicitAppUserModelID(BrandConfig.Aumid);
+        }
+        catch
+        {
+            // Best-effort Windows shell AUMID binding.
+        }
+    }
+
+    private static bool IsPackagedApp()
+    {
+        try
+        {
+            _ = Package.Current.Id;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 }

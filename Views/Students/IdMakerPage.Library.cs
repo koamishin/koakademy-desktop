@@ -1,4 +1,5 @@
 using System.Text.Json;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Shell;
@@ -239,7 +240,7 @@ public sealed partial class IdMakerPage
         try
         {
             IdMakerShortcutService.CreateDesktopShortcut();
-            Report(InfoBarSeverity.Success, "Desktop shortcut ready: KoAkademy ID Maker.");
+            Report(InfoBarSeverity.Success, $"Desktop shortcut ready: {BrandConfig.AppName} ID Maker.");
         }
         catch (Exception) { Report(InfoBarSeverity.Error, "Could not create a desktop shortcut for this installation."); }
     }

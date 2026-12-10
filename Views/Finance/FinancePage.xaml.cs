@@ -1,4 +1,5 @@
 using System.Globalization;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
@@ -666,7 +667,7 @@ public sealed partial class FinancePage : Page
                 Amount: amount,
                 PaymentMethod: method,
                 ReferenceNumber: string.IsNullOrWhiteSpace(PosReferenceBox.Text) ? null : PosReferenceBox.Text.Trim(),
-                Remarks: string.IsNullOrWhiteSpace(PosRemarksBox.Text) ? "Counter POS payment via KoAkademy Desktop" : PosRemarksBox.Text.Trim());
+                Remarks: string.IsNullOrWhiteSpace(PosRemarksBox.Text) ? $"Counter POS payment via {BrandConfig.AppName}" : PosRemarksBox.Text.Trim());
 
             var res = await _workspaceService.RecordPaymentAsync(req);
             if (!res.IsSuccess || res.Data is null)
@@ -1159,7 +1160,7 @@ public sealed partial class FinancePage : Page
         }
 
         ApproveRequestButton.IsEnabled = false;
-        var res = await _workspaceService.ApproveTuitionRequestAsync(_selectedRequest.Id, "Approved in KoAkademy Desktop");
+        var res = await _workspaceService.ApproveTuitionRequestAsync(_selectedRequest.Id, $"Approved in {BrandConfig.AppName}");
         ApproveRequestButton.IsEnabled = true;
 
         ActionFeedbackBar.Severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;

@@ -1,3 +1,4 @@
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
@@ -546,7 +547,7 @@ public sealed class DesktopNotificationService : IDisposable
             else
             {
                 var displayName = string.IsNullOrWhiteSpace(_brandingService.CurrentAppName)
-                    ? "KoAkademy Desktop"
+                    ? BrandConfig.AppName
                     : _brandingService.CurrentAppName;
                 var iconUri = ResolveNativeNotificationIconUri();
                 if (iconUri is not null)

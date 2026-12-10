@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Services.Security;
 
 namespace KoAkademyDesktop.Services.Documents;
@@ -23,7 +24,7 @@ internal sealed class WorkstationIdAudit
         _key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             FormattableString.Invariant($"{scope.Length}:{scope}:{recordId.Length}:{recordId}:id-audit-v1"))));
         var root = testRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "KoAkademyDesktop", "IdMaker", "WorkstationAudit");
+            BrandConfig.StorageFolder, "IdMaker", "WorkstationAudit");
         if (!Path.IsPathFullyQualified(root)) throw new IOException("Workstation audit storage is unavailable.");
         _folder = Path.Combine(root, _key);
     }

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using KoAkademyDesktop.Core.Branding;
 
 namespace KoAkademyDesktop.Services.Documents;
 
@@ -23,7 +24,7 @@ internal static class LocalStudentIdMedia
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (!Path.IsPathFullyQualified(local))
                 throw new IOException("The Windows local storage folder is unavailable.");
-            return Path.Combine(local, "KoAkademyDesktop", "IdMaker", "StudentMedia");
+            return Path.Combine(local, BrandConfig.StorageFolder, "IdMaker", "StudentMedia");
         }
     }
 

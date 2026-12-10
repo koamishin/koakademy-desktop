@@ -1,4 +1,5 @@
 using System.Globalization;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Auth;
 using Microsoft.UI;
@@ -50,7 +51,8 @@ public sealed class ThemeService
     public void AttachWindow(Window window)
     {
         _attachedWindow = window;
-        ApplyAllFromPreferences(_profileService.GetActiveProfile().BrandingThemeColor);
+        ApplyAllFromPreferences(_profileService.GetActiveProfile().BrandingThemeColor
+            ?? (BrandConfig.IsWhiteLabelBuild ? BrandConfig.DefaultPrimaryHex : null));
     }
 
     public void RegisterSecondaryWindow(Window window)
@@ -80,7 +82,9 @@ public sealed class ThemeService
         _liveMatchInstitution = prefs.MatchInstitutionAccentColor;
         ApplyAccentResources(
             prefs.AccentPreset,
-            institutionThemeColor ?? _profileService.GetActiveProfile().BrandingThemeColor,
+            institutionThemeColor
+            ?? _profileService.GetActiveProfile().BrandingThemeColor
+            ?? (BrandConfig.IsWhiteLabelBuild ? BrandConfig.DefaultPrimaryHex : null),
             prefs.MatchInstitutionAccentColor);
         ApplyBackdropCore(NormalizeBackdrop(prefs.BackdropMaterial));
         ForceLiveThemeRefresh();

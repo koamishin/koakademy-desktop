@@ -1,0 +1,86 @@
+<Project>
+  <!--
+    Shared deterministic UUIDv5 resolver (identical to scripts/resolve_brand.py UPGRADE_NAMESPACE)
+    so both local white-label MSBuild builds and WiX MSI builds derive stable, collision-free GUIDs
+    from BrandAppId without requiring Python.
+  -->
+  <UsingTask TaskName="ResolveDeterministicBrandGuids"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <AppId ParameterType="System.String" Required="true" />
+      <RequestedUpgradeCode ParameterType="System.String" Required="false" />
+      <IsWhiteLabel ParameterType="System.Boolean" Required="true" />
+      <UpgradeCode ParameterType="System.String" Output="true" />
+      <StartMenuShortcutGuid ParameterType="System.String" Output="true" />
+      <DesktopShortcutGuid ParameterType="System.String" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Security.Cryptography" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs">
+        <![CDATA[
+        const string OfficialAppId = "Koamishin.KoAkademy";
+        const string OfficialUpgradeCode = "6D4C2B9A-3E71-4F8B-A19E-5C2D84F1E7A3";
+        const string OfficialStartMenuGuid = "A81F3D24-7C55-4E91-9A2E-8B10C3F4D612";
+        const string OfficialDesktopGuid = "C2E94F18-6B42-4D7A-8E13-9A5F1D2C4B89";
+        var namespaceId = new Guid("9f0869a4-52d4-4be8-9e1a-12d3c4e5f6a7");
+
+        static Guid CreateUuidV5(Guid ns, string name)
+        {
+            var nsBytes = ns.ToByteArray();
+            SwapGuidByteOrder(nsBytes);
+            var nameBytes = Encoding.UTF8.GetBytes(name);
+            var input = new byte[nsBytes.Length + nameBytes.Length];
+            Buffer.BlockCopy(nsBytes, 0, input, 0, nsBytes.Length);
+            Buffer.BlockCopy(nameBytes, 0, input, nsBytes.Length, nameBytes.Length);
+            byte[] hash;
+            using (var sha1 = SHA1.Create())
+            {
+                hash = sha1.ComputeHash(input);
+            }
+            var newGuid = new byte[16];
+            Array.Copy(hash, 0, newGuid, 0, 16);
+            newGuid[6] = (byte)((newGuid[6] & 0x0F) | (5 << 4));
+            newGuid[8] = (byte)((newGuid[8] & 0x3F) | 0x80);
+            SwapGuidByteOrder(newGuid);
+            return new Guid(newGuid);
+        }
+
+        static void SwapGuidByteOrder(byte[] b)
+        {
+            Array.Reverse(b, 0, 4);
+            Array.Reverse(b, 4, 2);
+            Array.Reverse(b, 6, 2);
+        }
+
+        var cleanUpgrade = (RequestedUpgradeCode ?? string.Empty).Trim().Trim('{', '}');
+        if (!string.IsNullOrWhiteSpace(cleanUpgrade) && Guid.TryParse(cleanUpgrade, out var parsedUpgrade))
+        {
+            UpgradeCode = parsedUpgrade.ToString("D").ToUpperInvariant();
+        }
+        else if (!IsWhiteLabel && string.Equals(AppId, OfficialAppId, StringComparison.Ordinal))
+        {
+            UpgradeCode = OfficialUpgradeCode;
+        }
+        else
+        {
+            UpgradeCode = CreateUuidV5(namespaceId, AppId).ToString("D").ToUpperInvariant();
+        }
+
+        if (string.Equals(UpgradeCode, OfficialUpgradeCode, StringComparison.OrdinalIgnoreCase))
+        {
+            StartMenuShortcutGuid = OfficialStartMenuGuid;
+            DesktopShortcutGuid = OfficialDesktopGuid;
+        }
+        else
+        {
+            StartMenuShortcutGuid = CreateUuidV5(namespaceId, AppId + "|StartMenuShortcut").ToString("D").ToUpperInvariant();
+            DesktopShortcutGuid = CreateUuidV5(namespaceId, AppId + "|DesktopShortcut").ToString("D").ToUpperInvariant();
+        }
+        ]]>
+      </Code>
+    </Task>
+  </UsingTask>
+</Project>

@@ -1,11 +1,12 @@
 using System.Runtime.InteropServices;
+using KoAkademyDesktop.Core.Branding;
 
 namespace KoAkademyDesktop.Services.Shell;
 
 public static class IdMakerShortcutService
 {
     public const string LaunchArgument = "--id-maker";
-    private const string ShortcutName = "KoAkademy ID Maker";
+    private const string ShortcutName = $"{BrandConfig.AppName} ID Maker";
     private const int NoPackage = 15700;
     private static readonly Guid ShellLinkClass = new("00021401-0000-0000-C000-000000000046");
     private static readonly Guid ShellLinkInterface = new("000214F9-0000-0000-C000-000000000046");
@@ -15,7 +16,7 @@ public static class IdMakerShortcutService
     {
         uint packageNameLength = 0;
         if (GetCurrentPackageFullName(ref packageNameLength, IntPtr.Zero) != NoPackage)
-            throw new InvalidOperationException("Create this shortcut from the unpackaged KoAkademy Desktop installer edition.");
+            throw new InvalidOperationException($"Create this shortcut from the unpackaged {BrandConfig.AppName} installer edition.");
 
         var executable = Environment.ProcessPath;
         if (executable is null || !Path.GetFileName(executable).Equals("KoAkademyDesktop.exe", StringComparison.OrdinalIgnoreCase))
@@ -101,7 +102,7 @@ public static class IdMakerShortcutService
         try
         {
             var directory = Path.GetDirectoryName(executable)!;
-            const string description = "Open KoAkademy Desktop directly in ID Maker";
+            const string description = $"Open {BrandConfig.AppName} directly in ID Maker";
             fixed (char* executablePtr = executable, directoryPtr = directory, argumentsPtr = LaunchArgument,
                 descriptionPtr = description, shortcutPtr = shortcut)
             {

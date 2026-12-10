@@ -4,6 +4,20 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-10
+
+### Changed
+- Rebranded the app as **KoAkademy** (previously "KoAkademy Desktop"): package identity is now `Koamishin.KoAkademy`, with updated display names, Start menu and desktop shortcuts, and installer metadata. Existing "KoAkademy Desktop" shortcuts are removed on upgrade; uninstall any older MSIX/"KoAkademy Desktop" install first, since Windows treats the renamed package as a new app.
+- Use the Koamishin logo for the EXE icon, shortcuts, uninstall entry, tiles/splash, and installer wizard/MSI banner images.
+- EXE and installer metadata (product name, company, copyright, description, support and update URLs) now come from a single `brand.properties` file.
+
+### Added
+- Zero-fork white-label builds: pass `-p:BrandFile=<school>.properties` to produce an institution-branded app, installer, and update channel (see `docs/WHITE_LABELING.md`), plus a `build-branded` workflow and template.
+
+### Fixed
+- Empty values in `brand.properties` no longer pick up the following line's value, and generated brand files are written to `obj/brand` instead of the repository root.
+
+---
 ## [0.17.1] - 2026-12-10
 
 ### Fixed

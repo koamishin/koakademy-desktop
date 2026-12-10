@@ -1,0 +1,305 @@
+name: Build Branded KoAkademy (White-Label)
+
+on:
+  workflow_call:
+    inputs:
+      brand_file:
+        description: "Path inside the calling repository to school-brand.properties"
+        required: false
+        type: string
+        default: "school-brand.properties"
+      logo_file:
+        description: "Optional path inside the calling repository to a raster logo PNG/JPG (falls back to auto-fetching from brand.lockedServerUrl)"
+        required: false
+        type: string
+        default: ""
+      assets_overlay_dir:
+        description: "Optional path inside the calling repository to prebuilt Windows Assets overlay (AppIcon.ico, BrandLogo.png, Installer/*.bmp)"
+        required: false
+        type: string
+        default: ""
+      upstream_ref:
+        description: "Tag or branch of koamishin/koakademy-desktop to build against"
+        required: false
+        type: string
+        default: "main"
+      version_name:
+        description: "Optional semantic version override (e.g. 1.0.0)"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      BRAND_PROPERTIES:
+        required: false
+      BRAND_APP_ID:
+        required: false
+      BRAND_APP_NAME:
+        required: false
+      BRAND_PUBLISHER:
+        required: false
+      BRAND_LOCKED_SERVER_URL:
+        required: false
+      BRAND_PRIMARY_HEX:
+        required: false
+      BRAND_UPGRADE_CODE:
+        required: false
+      WINDOWS_SIGNING_CERT_BASE64:
+        required: false
+      WINDOWS_SIGNING_CERT_PASSWORD:
+        required: false
+      WINDOWS_SIGNING_TIMESTAMP_URL:
+        required: false
+
+jobs:
+  build-windows:
+    name: Build Branded Windows EXE + MSI (win-x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout institution branding config
+        uses: actions/checkout@v4
+        with:
+          path: school-config
+
+      - name: Checkout upstream KoAkademy Desktop
+        uses: actions/checkout@v4
+        with:
+          repository: koamishin/koakademy-desktop
+          ref: ${{ inputs.upstream_ref }}
+          path: upstream-app
+
+      - name: Setup .NET 11 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Resolve version & white-label brand metadata
+        id: brand
+        env:
+          BRAND_FILE: ${{ inputs.brand_file }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          BRAND_PROPERTIES: ${{ secrets.BRAND_PROPERTIES }}
+          BRAND_APP_ID: ${{ secrets.BRAND_APP_ID }}
+          BRAND_APP_NAME: ${{ secrets.BRAND_APP_NAME }}
+          BRAND_PUBLISHER: ${{ secrets.BRAND_PUBLISHER }}
+          BRAND_LOCKED_SERVER_URL: ${{ secrets.BRAND_LOCKED_SERVER_URL }}
+          BRAND_PRIMARY_HEX: ${{ secrets.BRAND_PRIMARY_HEX }}
+          BRAND_UPGRADE_CODE: ${{ secrets.BRAND_UPGRADE_CODE }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $semVer = $env:INPUT_VERSION_NAME
+          if ([string]::IsNullOrWhiteSpace($semVer)) {
+            [xml]$csproj = Get-Content -Path "upstream-app\KoAkademyDesktop.csproj" -Raw -Encoding utf8
+            $semVer = ($csproj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1)
+            if ([string]::IsNullOrWhiteSpace($semVer)) { $semVer = "1.0.0" }
+          }
+          $semVer = $semVer.Trim().TrimStart('v')
+          $parts = $semVer.Split('-')[0].Split('.')
+          $fileVersion = "$($parts[0]).$($parts[1]).$($parts[2]).0"
+
+          "semver=$semVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "file_version=$fileVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+          $effectiveBrandFile = Join-Path $env:RUNNER_TEMP "effective-brand.properties"
+          $overrideArgs = @()
+          if (-not [string]::IsNullOrWhiteSpace($env:BRAND_FILE)) {
+            $candidate = Join-Path "school-config" $env:BRAND_FILE
+            if (Test-Path $candidate) {
+              $overrideArgs = @("--override-file", $candidate)
+            }
+          }
+
+          python upstream-app/scripts/resolve_brand.py `
+            --base-file upstream-app/brand.properties `
+            @overrideArgs `
+            --out-file "$effectiveBrandFile" `
+            --stamp-manifests-root (Resolve-Path "upstream-app").Path `
+            --file-version "$fileVersion" `
+            --require-whitelabel `
+            --github-output "$env:GITHUB_OUTPUT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          "effective_brand_file=$effectiveBrandFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Generate or overlay institution brand icons & installer visuals
+        id: assets
+        env:
+          LOGO_FILE: ${{ inputs.logo_file }}
+          ASSETS_OVERLAY_DIR: ${{ inputs.assets_overlay_dir }}
+          LOCKED_SERVER_URL: ${{ steps.brand.outputs.locked_server_url }}
+          APP_NAME: ${{ steps.brand.outputs.app_name }}
+          APP_PUBLISHER: ${{ steps.brand.outputs.publisher }}
+          PRIMARY_COLOR: ${{ steps.brand.outputs.primary_color }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $brandAssetsDir = Join-Path $env:RUNNER_TEMP "brand-assets"
+          if (Test-Path $brandAssetsDir) { Remove-Item -Path $brandAssetsDir -Recurse -Force }
+          Copy-Item -Path "upstream-app\Assets" -Destination $brandAssetsDir -Recurse -Force
+
+          $logoPath = if (-not [string]::IsNullOrWhiteSpace($env:LOGO_FILE)) { Join-Path "school-config" $env:LOGO_FILE } else { "" }
+          $hasLogoFile = $logoPath -and (Test-Path $logoPath)
+          if ($hasLogoFile -or -not [string]::IsNullOrWhiteSpace($env:LOCKED_SERVER_URL)) {
+            python -m pip install --quiet pillow
+            if ($hasLogoFile) {
+              python upstream-app/scripts/generate_brand_assets.py `
+                --logo "$logoPath" `
+                --out-dir "$brandAssetsDir" `
+                --app-name "$($env:APP_NAME)" `
+                --publisher "$($env:APP_PUBLISHER)" `
+                --primary-color "$($env:PRIMARY_COLOR)"
+            } else {
+              python upstream-app/scripts/generate_brand_assets.py `
+                --server-url "$($env:LOCKED_SERVER_URL)" `
+                --out-dir "$brandAssetsDir" `
+                --app-name "$($env:APP_NAME)" `
+                --publisher "$($env:APP_PUBLISHER)" `
+                --primary-color "$($env:PRIMARY_COLOR)"
+            }
+          }
+
+          if (-not [string]::IsNullOrWhiteSpace($env:ASSETS_OVERLAY_DIR)) {
+            $overlay = Join-Path "school-config" $env:ASSETS_OVERLAY_DIR
+            if (Test-Path $overlay) {
+              Copy-Item -Path "$overlay\*" -Destination $brandAssetsDir -Recurse -Force
+            }
+          }
+
+          "assets_dir=$brandAssetsDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Publish self-contained white-label app (win-x64)
+        id: publish
+        env:
+          SEMVER: ${{ steps.brand.outputs.semver }}
+          FILE_VERSION: ${{ steps.brand.outputs.file_version }}
+          EFFECTIVE_BRAND_FILE: ${{ steps.brand.outputs.effective_brand_file }}
+          BRAND_ASSETS_DIR: ${{ steps.assets.outputs.assets_dir }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $publishDir = Join-Path $env:RUNNER_TEMP "whitelabel-publish\win-x64"
+          if (Test-Path $publishDir) { Remove-Item -Path $publishDir -Recurse -Force }
+
+          dotnet publish upstream-app\KoAkademyDesktop.csproj `
+            -c Release `
+            -r win-x64 `
+            -p:Platform=x64 `
+            -p:WindowsPackageType=None `
+            -p:WindowsAppSDKSelfContained=true `
+            -p:SelfContained=true `
+            -p:DebugSymbols=false `
+            -p:DebugType=None `
+            -p:BrandFile="$($env:EFFECTIVE_BRAND_FILE)" `
+            -p:BrandAssetsDir="$($env:BRAND_ASSETS_DIR)" `
+            -p:Version="$($env:SEMVER)" `
+            -p:AssemblyVersion="$($env:FILE_VERSION)" `
+            -p:FileVersion="$($env:FILE_VERSION)" `
+            -p:InformationalVersion="$($env:SEMVER)" `
+            -p:IncludeSourceRevisionInInformationalVersion=false `
+            -o "$publishDir"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          "publish_dir=$publishDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Build branded MSI + EXE installers and SHA256SUMS
+        env:
+          SEMVER: ${{ steps.brand.outputs.semver }}
+          FILE_VERSION: ${{ steps.brand.outputs.file_version }}
+          EFFECTIVE_BRAND_FILE: ${{ steps.brand.outputs.effective_brand_file }}
+          BRAND_ASSETS_DIR: ${{ steps.assets.outputs.assets_dir }}
+          PUBLISH_DIR: ${{ steps.publish.outputs.publish_dir }}
+          APP_ID: ${{ steps.brand.outputs.upgrade_code }}
+          APP_NAME: ${{ steps.brand.outputs.app_name }}
+          APP_SLUG: ${{ steps.brand.outputs.app_slug }}
+          APP_PUBLISHER: ${{ steps.brand.outputs.publisher }}
+          APP_DESCRIPTION: ${{ steps.brand.outputs.description }}
+          APP_COPYRIGHT: ${{ steps.brand.outputs.copyright }}
+          APP_URL: ${{ steps.brand.outputs.website_url }}
+          APP_SUPPORT_URL: ${{ steps.brand.outputs.support_url }}
+          APP_UPDATES_URL: ${{ steps.brand.outputs.updates_url }}
+          APP_AUMID: ${{ steps.brand.outputs.aumid }}
+          WINDOWS_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_SIGNING_CERT_BASE64 }}
+          WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+          TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGNING_TIMESTAMP_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $distDir = Join-Path $PWD "dist"
+          New-Item -ItemType Directory -Path $distDir -Force | Out-Null
+
+          $msiBaseName = "$($env:APP_SLUG)-$($env:SEMVER)-win-x64"
+          $msiBuildDir = Join-Path $env:RUNNER_TEMP "whitelabel-msi"
+          dotnet build upstream-app\installer\msi\KoAkademyDesktop.Installer.wixproj `
+            -c Release `
+            -p:BrandFile="$($env:EFFECTIVE_BRAND_FILE)" `
+            -p:BrandAssetsDir="$($env:BRAND_ASSETS_DIR)" `
+            -p:ProductVersion="$($env:FILE_VERSION)" `
+            -p:PublishDir="$($env:PUBLISH_DIR)" `
+            -p:OutputName="$msiBaseName" `
+            -p:OutputPath="$msiBuildDir"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -Path (Join-Path $msiBuildDir "$msiBaseName.msi") -Destination (Join-Path $distDir "$msiBaseName.msi") -Force
+
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
+          if (-not $iscc) {
+            foreach ($c in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "${env:ProgramFiles}\Inno Setup 6\ISCC.exe")) {
+              if (Test-Path $c) { $iscc = $c; break }
+            }
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+
+          $exeBaseName = "$($env:APP_SLUG)-$($env:SEMVER)-win-x64-setup"
+          $upstreamRoot = (Resolve-Path "upstream-app").Path
+          & $iscc `
+            "/DMyAppVersion=$($env:SEMVER)" `
+            "/DMyFileVersion=$($env:FILE_VERSION)" `
+            "/DMyPublishDir=$($env:PUBLISH_DIR)" `
+            "/DMyRepoRoot=$upstreamRoot" `
+            "/DMyAssetsDir=$($env:BRAND_ASSETS_DIR)" `
+            "/DMyInstallerAssetsDir=$($env:BRAND_ASSETS_DIR)\Installer" `
+            "/DMyAppId=$($env:APP_ID)" `
+            "/DMyAppName=$($env:APP_NAME)" `
+            "/DMyAppPublisher=$($env:APP_PUBLISHER)" `
+            "/DMyAppDescription=$($env:APP_DESCRIPTION)" `
+            "/DMyAppCopyright=$($env:APP_COPYRIGHT)" `
+            "/DMyAppURL=$($env:APP_URL)" `
+            "/DMyAppSupportURL=$($env:APP_SUPPORT_URL)" `
+            "/DMyAppUpdatesURL=$($env:APP_UPDATES_URL)" `
+            "/DMyAppAumid=$($env:APP_AUMID)" `
+            "/DMyOutputDir=$distDir" `
+            "/DMyOutputBaseFilename=$exeBaseName" `
+            "upstream-app\installer\inno\KoAkademyDesktop.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_BASE64)) {
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+              Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+            $pfxPath = Join-Path $env:RUNNER_TEMP "whitelabel-signing.pfx"
+            [System.IO.File]::WriteAllBytes($pfxPath, [System.Convert]::FromBase64String(($env:WINDOWS_SIGNING_CERT_BASE64 -replace '\s+', '').Trim([char]0xFEFF)))
+            $tsUrl = if ([string]::IsNullOrWhiteSpace($env:TIMESTAMP_URL)) { "http://timestamp.digicert.com" } else { $env:TIMESTAMP_URL.Trim() }
+            foreach ($target in @((Join-Path $distDir "$msiBaseName.msi"), (Join-Path $distDir "$exeBaseName.exe"))) {
+              & $signtool sign /fd SHA256 /f "$pfxPath" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "$($env:APP_NAME)" /du "$($env:APP_URL)" /tr "$tsUrl" /td SHA256 "$target"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            Remove-Item -Path $pfxPath -Force -ErrorAction SilentlyContinue
+          }
+
+          $hashLines = @(
+            "$((Get-FileHash (Join-Path $distDir "$exeBaseName.exe") -Algorithm SHA256).Hash.ToLowerInvariant())  $exeBaseName.exe",
+            "$((Get-FileHash (Join-Path $distDir "$msiBaseName.msi") -Algorithm SHA256).Hash.ToLowerInvariant())  $msiBaseName.msi"
+          )
+          [System.IO.File]::WriteAllLines((Join-Path $distDir "SHA256SUMS.txt"), $hashLines, (New-Object System.Text.UTF8Encoding($false)))
+
+      - name: Upload branded Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.brand.outputs.app_slug }}-${{ steps.brand.outputs.semver }}-win-x64
+          path: |
+            dist/*.exe
+            dist/*.msi
+            dist/SHA256SUMS.txt
+          retention-days: 30

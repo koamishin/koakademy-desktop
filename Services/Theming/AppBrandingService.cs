@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
@@ -19,8 +20,9 @@ public sealed record BrandingSyncResult(
 
 public sealed partial class AppBrandingService
 {
-    public const string DefaultAppName = "KoAkademy";
+    public const string DefaultAppName = BrandConfig.AppName;
     private const string DefaultIconRelativePath = "Assets/AppIcon.ico";
+    private const string DefaultBrandLogoRelativePath = "Assets/BrandLogo.png";
     private const long MaxIconBytes = 5L * 1024 * 1024;
     private const int MaxHtmlBytes = 256 * 1024;
 
@@ -45,7 +47,7 @@ public sealed partial class AppBrandingService
         _httpClientFactory = httpClientFactory;
         _brandingRootDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "KoAkademyDesktop",
+            BrandConfig.StorageFolder,
             "Branding");
 
         LoadStateFromActiveProfile();
@@ -60,6 +62,8 @@ public sealed partial class AppBrandingService
     public string? CurrentIconIcoPath { get; private set; }
 
     public string? CurrentLogoUrl { get; private set; }
+
+    public bool HasServerIcon { get; private set; }
 
     public bool HasCustomIcon =>
         !string.IsNullOrWhiteSpace(CurrentIconPngPath) && File.Exists(CurrentIconPngPath);
@@ -138,8 +142,9 @@ public sealed partial class AppBrandingService
         }
 
         var resolvedAppName = !string.IsNullOrWhiteSpace(probe.InstitutionName)
+            && (!BrandConfig.IsWhiteLabelBuild || !KoAkademyApiClient.IsGenericPlatformName(probe.InstitutionName))
             ? probe.InstitutionName.Trim()
-            : server.BrandingAppName;
+            : (!string.IsNullOrWhiteSpace(server.BrandingAppName) ? server.BrandingAppName : DefaultAppName);
 
         string? cachedPngPath = server.CachedIconPngPath;
         string? cachedIcoPath = server.CachedIconIcoPath;
@@ -214,7 +219,9 @@ public sealed partial class AppBrandingService
         };
 
         var appName = candidates.FirstOrDefault(c => !KoAkademyApiClient.IsGenericPlatformName(c))?.Trim()
-            ?? (!string.IsNullOrWhiteSpace(branding.AppName) ? branding.AppName.Trim() : server.BrandingAppName);
+            ?? (BrandConfig.IsWhiteLabelBuild
+                ? (!string.IsNullOrWhiteSpace(server.BrandingAppName) ? server.BrandingAppName : DefaultAppName)
+                : (!string.IsNullOrWhiteSpace(branding.AppName) ? branding.AppName.Trim() : server.BrandingAppName));
 
         var shortName = !string.IsNullOrWhiteSpace(branding.OrganizationShortName)
             ? branding.OrganizationShortName.Trim()
@@ -248,12 +255,19 @@ public sealed partial class AppBrandingService
         var active = _profileService.GetActiveProfile();
         CurrentAppName = active.EffectiveAppName;
         CurrentLogoUrl = active.BrandingLogoUrl;
-        CurrentIconPngPath = !string.IsNullOrWhiteSpace(active.CachedIconPngPath) && File.Exists(active.CachedIconPngPath)
+        HasServerIcon = !string.IsNullOrWhiteSpace(active.CachedIconPngPath) && File.Exists(active.CachedIconPngPath);
+        CurrentIconPngPath = HasServerIcon
             ? active.CachedIconPngPath
-            : null;
+            : ResolveBundledAssetPath(DefaultBrandLogoRelativePath);
         CurrentIconIcoPath = !string.IsNullOrWhiteSpace(active.CachedIconIcoPath) && File.Exists(active.CachedIconIcoPath)
             ? active.CachedIconIcoPath
-            : null;
+            : ResolveBundledAssetPath(DefaultIconRelativePath);
+    }
+
+    private static string? ResolveBundledAssetPath(string relativePath)
+    {
+        var fullPath = Path.Combine(AppContext.BaseDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        return File.Exists(fullPath) ? fullPath : null;
     }
 
     private void ApplyWindowChrome()

@@ -1,4 +1,4 @@
-name: Release KoAkademy Desktop
+name: Release KoAkademy
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag to publish (e.g. v0.6.0). Defaults to the current tag or KoAkademyDesktop.csproj version.'
+        description: 'Release tag to publish (e.g. v0.18.0). Defaults to the current tag or KoAkademyDesktop.csproj version.'
         required: false
         type: string
 
@@ -61,7 +61,7 @@ jobs:
           $corePart = $semVer.Split('-')[0].Split('+')[0]
           $parts = $corePart.Split('.')
           if ($parts.Length -lt 3) {
-            throw "Release tag '$tag' must follow semantic versioning (e.g. v0.6.0)."
+            throw "Release tag '$tag' must follow semantic versioning (e.g. v0.18.0)."
           }
 
           $major = [int]$parts[0]
@@ -105,16 +105,18 @@ jobs:
           $entry = $entry -replace '(?m)^(#{3,5})(?=[ \t])', '$1#'
           $path = Join-Path $env:RUNNER_TEMP "koakademy-version-changelog.md"
           [System.IO.File]::WriteAllText($path, $entry, [System.Text.UTF8Encoding]::new($false))
-
-      - name: Stamp Win32 application manifest
+      - name: Resolve brand metadata & stamp manifests
+        id: brand
         env:
           FILE_VERSION: ${{ steps.version.outputs.file_version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          [xml]$appManifest = Get-Content -Path "app.manifest" -Raw -Encoding utf8
-          $appManifest.assembly.assemblyIdentity.SetAttribute("version", $env:FILE_VERSION)
-          $appManifest.Save((Resolve-Path "app.manifest").Path)
-          Write-Host "Stamped app.manifest version to $($env:FILE_VERSION)"
+          python scripts/resolve_brand.py `
+            --base-file brand.properties `
+            --stamp-manifests-root "$PWD" `
+            --file-version "$($env:FILE_VERSION)" `
+            --github-output "$env:GITHUB_OUTPUT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Publish self-contained Release app (win-x64)
         id: publish
@@ -160,6 +162,8 @@ jobs:
           WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
           TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGNING_TIMESTAMP_URL }}
           PUBLISH_DIR: ${{ steps.publish.outputs.publish_dir }}
+          APP_NAME: ${{ steps.brand.outputs.app_name }}
+          APP_URL: ${{ steps.brand.outputs.website_url }}
         run: |
           $ErrorActionPreference = 'Stop'
           $hasSecretCert = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_BASE64)
@@ -206,11 +210,11 @@ jobs:
           $appExe = Join-Path $env:PUBLISH_DIR "KoAkademyDesktop.exe"
           $tsUrl = if ([string]::IsNullOrWhiteSpace($env:TIMESTAMP_URL)) { "http://timestamp.digicert.com" } else { $env:TIMESTAMP_URL.Trim() }
 
-          Write-Host "Signing KoAkademyDesktop.exe with timestamp $tsUrl..."
-          & $signtool sign /fd SHA256 /f "$pfxPath" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "KoAkademy Desktop" /du "https://github.com/koamishin/koakademy-desktop" /tr "$tsUrl" /td SHA256 "$appExe"
+          Write-Host "Signing KoAkademyDesktop.exe ($($env:APP_NAME)) with timestamp $tsUrl..."
+          & $signtool sign /fd SHA256 /f "$pfxPath" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "$($env:APP_NAME)" /du "$($env:APP_URL)" /tr "$tsUrl" /td SHA256 "$appExe"
           if ($LASTEXITCODE -ne 0) {
             Write-Warning "Timestamp server ($tsUrl) failed; signing KoAkademyDesktop.exe without timestamp..."
-            & $signtool sign /fd SHA256 /f "$pfxPath" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "KoAkademy Desktop" /du "https://github.com/koamishin/koakademy-desktop" "$appExe"
+            & $signtool sign /fd SHA256 /f "$pfxPath" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "$($env:APP_NAME)" /du "$($env:APP_URL)" "$appExe"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
@@ -236,12 +240,15 @@ jobs:
           SIGNTOOL_PATH: ${{ steps.signing.outputs.signtool_path }}
           WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
           TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGNING_TIMESTAMP_URL }}
+          APP_NAME: ${{ steps.brand.outputs.app_name }}
+          APP_SLUG: ${{ steps.brand.outputs.app_slug }}
+          APP_URL: ${{ steps.brand.outputs.website_url }}
         run: |
           $ErrorActionPreference = 'Stop'
           $distDir = Join-Path $PWD "dist"
           New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 
-          $msiBaseName = "KoAkademyDesktop-$($env:SEMVER)-win-x64"
+          $msiBaseName = "$($env:APP_SLUG)-$($env:SEMVER)-win-x64"
           $msiFileName = "$msiBaseName.msi"
           $msiBuildDir = Join-Path $env:RUNNER_TEMP "release-msi"
           if (Test-Path $msiBuildDir) { Remove-Item -Path $msiBuildDir -Recurse -Force }
@@ -265,10 +272,10 @@ jobs:
           if ($env:SIGNING_ENABLED -eq 'true') {
             $tsUrl = if ([string]::IsNullOrWhiteSpace($env:TIMESTAMP_URL)) { "http://timestamp.digicert.com" } else { $env:TIMESTAMP_URL.Trim() }
             Write-Host "Signing $msiFileName with timestamp $tsUrl..."
-            & $env:SIGNTOOL_PATH sign /fd SHA256 /f "$($env:PFX_PATH)" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "KoAkademy Desktop" /du "https://github.com/koamishin/koakademy-desktop" /tr "$tsUrl" /td SHA256 "$msiPath"
+            & $env:SIGNTOOL_PATH sign /fd SHA256 /f "$($env:PFX_PATH)" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "$($env:APP_NAME)" /du "$($env:APP_URL)" /tr "$tsUrl" /td SHA256 "$msiPath"
             if ($LASTEXITCODE -ne 0) {
               Write-Warning "Timestamp server ($tsUrl) failed; signing $msiFileName without timestamp..."
-              & $env:SIGNTOOL_PATH sign /fd SHA256 /f "$($env:PFX_PATH)" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "KoAkademy Desktop" /du "https://github.com/koamishin/koakademy-desktop" "$msiPath"
+              & $env:SIGNTOOL_PATH sign /fd SHA256 /f "$($env:PFX_PATH)" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "$($env:APP_NAME)" /du "$($env:APP_URL)" "$msiPath"
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
 
@@ -337,12 +344,22 @@ jobs:
           SIGNTOOL_PATH: ${{ steps.signing.outputs.signtool_path }}
           WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
           TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGNING_TIMESTAMP_URL }}
+          APP_ID: ${{ steps.brand.outputs.upgrade_code }}
+          APP_NAME: ${{ steps.brand.outputs.app_name }}
+          APP_SLUG: ${{ steps.brand.outputs.app_slug }}
+          APP_PUBLISHER: ${{ steps.brand.outputs.publisher }}
+          APP_DESCRIPTION: ${{ steps.brand.outputs.description }}
+          APP_COPYRIGHT: ${{ steps.brand.outputs.copyright }}
+          APP_URL: ${{ steps.brand.outputs.website_url }}
+          APP_SUPPORT_URL: ${{ steps.brand.outputs.support_url }}
+          APP_UPDATES_URL: ${{ steps.brand.outputs.updates_url }}
+          APP_AUMID: ${{ steps.brand.outputs.aumid }}
         run: |
           $ErrorActionPreference = 'Stop'
           $distDir = Join-Path $PWD "dist"
           New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 
-          $exeBaseName = "KoAkademyDesktop-$($env:SEMVER)-win-x64-setup"
+          $exeBaseName = "$($env:APP_SLUG)-$($env:SEMVER)-win-x64-setup"
           $exeFileName = "$exeBaseName.exe"
           $exePath = Join-Path $distDir $exeFileName
 
@@ -351,6 +368,17 @@ jobs:
             "/DMyFileVersion=$($env:FILE_VERSION)" `
             "/DMyPublishDir=$($env:PUBLISH_DIR)" `
             "/DMyRepoRoot=$PWD" `
+            "/DMyAssetsDir=$PWD\Assets" `
+            "/DMyInstallerAssetsDir=$PWD\Assets\Installer" `
+            "/DMyAppId=$($env:APP_ID)" `
+            "/DMyAppName=$($env:APP_NAME)" `
+            "/DMyAppPublisher=$($env:APP_PUBLISHER)" `
+            "/DMyAppDescription=$($env:APP_DESCRIPTION)" `
+            "/DMyAppCopyright=$($env:APP_COPYRIGHT)" `
+            "/DMyAppURL=$($env:APP_URL)" `
+            "/DMyAppSupportURL=$($env:APP_SUPPORT_URL)" `
+            "/DMyAppUpdatesURL=$($env:APP_UPDATES_URL)" `
+            "/DMyAppAumid=$($env:APP_AUMID)" `
             "/DMyOutputDir=$distDir" `
             "/DMyOutputBaseFilename=$exeBaseName" `
             "installer\inno\KoAkademyDesktop.iss"
@@ -363,10 +391,10 @@ jobs:
           if ($env:SIGNING_ENABLED -eq 'true') {
             $tsUrl = if ([string]::IsNullOrWhiteSpace($env:TIMESTAMP_URL)) { "http://timestamp.digicert.com" } else { $env:TIMESTAMP_URL.Trim() }
             Write-Host "Signing $exeFileName with timestamp $tsUrl..."
-            & $env:SIGNTOOL_PATH sign /fd SHA256 /f "$($env:PFX_PATH)" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "KoAkademy Desktop Setup" /du "https://github.com/koamishin/koakademy-desktop" /tr "$tsUrl" /td SHA256 "$exePath"
+            & $env:SIGNTOOL_PATH sign /fd SHA256 /f "$($env:PFX_PATH)" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "$($env:APP_NAME) Setup" /du "$($env:APP_URL)" /tr "$tsUrl" /td SHA256 "$exePath"
             if ($LASTEXITCODE -ne 0) {
               Write-Warning "Timestamp server ($tsUrl) failed; signing $exeFileName without timestamp..."
-              & $env:SIGNTOOL_PATH sign /fd SHA256 /f "$($env:PFX_PATH)" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "KoAkademy Desktop Setup" /du "https://github.com/koamishin/koakademy-desktop" "$exePath"
+              & $env:SIGNTOOL_PATH sign /fd SHA256 /f "$($env:PFX_PATH)" /p "$($env:WINDOWS_SIGNING_CERT_PASSWORD)" /d "$($env:APP_NAME) Setup" /du "$($env:APP_URL)" "$exePath"
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
 
@@ -412,7 +440,7 @@ jobs:
       - name: Upload workflow build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: koakademy-desktop-${{ steps.version.outputs.release_tag }}-win-x64
+          name: koakademy-${{ steps.version.outputs.release_tag }}-win-x64
           path: |
             dist/*.exe
             dist/*.msi
@@ -423,6 +451,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          APP_NAME: ${{ steps.brand.outputs.app_name }}
+          APP_PUBLISHER: ${{ steps.brand.outputs.publisher }}
           EXE_FILENAME: ${{ steps.exe.outputs.exe_filename }}
           EXE_SIZE_MB: ${{ steps.exe.outputs.exe_size_mb }}
           MSI_FILENAME: ${{ steps.msi.outputs.msi_filename }}
@@ -458,9 +488,9 @@ jobs:
           $versionChanges = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP "koakademy-version-changelog.md") -Raw -Encoding utf8
           $notesPath = Join-Path $distDir "release-notes.md"
           $notes = @"
-          ## KoAkademy Desktop $($env:RELEASE_TAG)
+          ## $($env:APP_NAME) $($env:RELEASE_TAG)
 
-          Native WinUI 3 enterprise administrative desktop workspace for Windows 10/11 (x64, self-contained .NET + Windows App SDK — no Store or separate runtime install required).
+          Native WinUI 3 enterprise administrative workspace by $($env:APP_PUBLISHER) for Windows 10/11 (x64, self-contained .NET + Windows App SDK — no Store or separate runtime install required).
 
           ### What's changed
 
@@ -476,7 +506,7 @@ jobs:
             Download ${bt}$($env:MSI_FILENAME)${bt} ($($env:MSI_SIZE_MB) MB) for IT, Group Policy (GPO), Microsoft Intune, or silent deployments (${bt}msiexec /i $($env:MSI_FILENAME) /qn${bt}).
 
           ### Automatic Updates
-          - **In-app Auto-Updater:** Checks GitHub Releases on launch and from **Settings → Software Updates**, verifies the installer SHA-256 checksum against ${bt}SHA256SUMS.txt${bt}, and launches the verified installer to upgrade in place.
+          - **In-app Auto-Updater:** Checks GitHub Releases on launch and from **Settings → Server & Updates**, verifies the installer SHA-256 checksum against ${bt}SHA256SUMS.txt${bt}, and launches the verified installer to upgrade in place.
 
           $signingSection
 
@@ -505,7 +535,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
             gh release edit "$($env:RELEASE_TAG)" `
-              --title "KoAkademy Desktop $($env:RELEASE_TAG)" `
+              --title "$($env:APP_NAME) $($env:RELEASE_TAG)" `
               --notes-file "$notesPath" `
               --repo "$($env:REPO)"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -514,7 +544,7 @@ jobs:
             $createArgs = @(
               "release", "create", "$($env:RELEASE_TAG)"
             ) + $assets + @(
-              "--title", "KoAkademy Desktop $($env:RELEASE_TAG)",
+              "--title", "$($env:APP_NAME) $($env:RELEASE_TAG)",
               "--notes-file", "$notesPath",
               "--repo", "$($env:REPO)"
             )

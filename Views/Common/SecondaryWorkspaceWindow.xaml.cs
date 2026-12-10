@@ -67,12 +67,14 @@ public sealed partial class SecondaryWorkspaceWindow : Window
         Title = $"{_tabTitle} · {appName}";
         WindowHeaderTitle.Text = $"{_tabTitle} · {appName}";
 
-        if (!string.IsNullOrWhiteSpace(_brandingService.CurrentIconIcoPath)
-            && File.Exists(_brandingService.CurrentIconIcoPath))
+        var icoPath = !string.IsNullOrWhiteSpace(_brandingService.CurrentIconIcoPath)
+            ? _brandingService.CurrentIconIcoPath
+            : Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+        if (File.Exists(icoPath))
         {
             try
             {
-                AppWindow.SetIcon(_brandingService.CurrentIconIcoPath);
+                AppWindow.SetIcon(icoPath);
             }
             catch
             {
