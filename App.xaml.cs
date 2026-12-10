@@ -65,6 +65,10 @@ public partial class App : Application
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddHttpClient<ClassManagementService>()
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<DesktopDocumentService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()

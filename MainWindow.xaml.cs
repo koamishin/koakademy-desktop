@@ -1341,6 +1341,7 @@ public sealed partial class MainWindow : Window
         var t when t == typeof(StudentDuplicatesPage) => ("students.duplicates", "Duplicate Records", "\uEA3C"),
        var t when t == typeof(FinancePage) => ("finance", "Finance & Billing", "\uE8C7"),
         var t when t == typeof(AcademicsPage) => ("academics", "Classes & Faculty", "\uE82D"),
+        var t when t == typeof(ClassDetailPage) => ("academics", "Class Dossier", "\uE82D"),
         var t when t == typeof(AdministrationPage) => ("administration", "Users & Access", "\uEA18"),
         var t when t == typeof(ProfilePage) => ("profile", "My Profile", "\uE77B"),
         var t when t == typeof(SettingsPage) => ("settings", "Settings", "\uE713"),
@@ -3192,7 +3193,7 @@ public sealed partial class MainWindow : Window
                         captured.Title,
                         captured.Subtitle,
                         null,
-                        () => OpenPageInTab("academics", typeof(AcademicsPage), new AcademicsNavArgs(captured.NavigationHint ?? captured.PrimaryCode, captured.Id), captured.PrimaryCode, "\uE82D")));
+                        () => OpenPageInTab("academics", typeof(ClassDetailPage), new ClassDetailNavArgs(captured.Id, captured.PrimaryCode), captured.PrimaryCode, "\uE82D")));
                     break;
                 case "Faculty":
                     target.Add((
@@ -3276,6 +3277,7 @@ public sealed partial class MainWindow : Window
         {
             var capturedId = c.Id;
             var capturedCode = c.SubjectCode ?? string.Empty;
+            var capturedSection = c.Section ?? string.Empty;
             var capturedTabTitle = $"{c.SubjectCode} · {c.Section}";
             target.Add((
                 "Class",
@@ -3283,7 +3285,7 @@ public sealed partial class MainWindow : Window
                 $"{c.SubjectCode} · {c.SubjectTitle}",
                 $"{c.Subtitle} · {c.CapacityLabel} seats",
                 null,
-                () => OpenPageInTab("academics", typeof(AcademicsPage), new AcademicsNavArgs(capturedCode, capturedId), capturedTabTitle, "\uE82D")));
+                () => OpenPageInTab("academics", typeof(ClassDetailPage), new ClassDetailNavArgs(capturedId, capturedCode, capturedSection), capturedTabTitle, "\uE82D")));
         }
     }
 
