@@ -40,6 +40,7 @@ public partial class App : Application
         services.AddSingleton<SecureConnectionService>();
         services.AddTransient<SecureApiDelegatingHandler>();
         services.AddSingleton<LocalResilienceStore>();
+        services.AddSingleton<OfflineStudentSyncService>();
         services.AddSingleton<WorkstationActivityService>();
         services.AddSingleton<DesktopSocialOAuthService>();
         services.AddSingleton<ThemeService>();
@@ -53,6 +54,10 @@ public partial class App : Application
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<StudentManagementService>()
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddHttpClient(nameof(OfflineStudentSyncService))
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);

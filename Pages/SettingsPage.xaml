@@ -1721,6 +1721,24 @@
                             </Grid>
                         </Border>
                     </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Pending Student Edits" />
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="OfflineEditsSummary" VerticalAlignment="Center"
+                                               TextWrapping="Wrap" Style="{StaticResource KoCaptionMutedStyle}" />
+                                    <Button x:Name="SyncStudentEditsButton" Grid.Column="1" Content="Sync Now"
+                                            Click="SyncStudentEditsButton_Click" />
+                                </Grid>
+                                <StackPanel x:Name="OfflineEditsList" Spacing="6" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
 
                 <!-- ═══════════════════════════════════════════════════════ -->

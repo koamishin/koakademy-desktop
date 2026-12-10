@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace KoAkademyDesktop.Core.Models;
@@ -138,6 +139,10 @@ public sealed record StudentSavedViewDto(
 public sealed record StudentDetailEnvelope(
     [property: JsonPropertyName("data")] StudentDetailDto? Data);
 
+public sealed record OfflineStudentProfileSnapshot(
+    [property: JsonPropertyName("school_id")] int SchoolId,
+    [property: JsonPropertyName("values")] Dictionary<string, string?> Values);
+
 public sealed record StudentDetailDto(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("student_id")] string StudentId,
@@ -263,7 +268,12 @@ public sealed record StudentDetailDto(
     [property: JsonPropertyName("created_at")] string? CreatedAt = null,
     [property: JsonPropertyName("updated_at")] string? UpdatedAt = null,
     [property: JsonPropertyName("deleted_at")] string? DeletedAt = null,
-    [property: JsonPropertyName("is_trashed")] bool IsTrashed = false);
+    [property: JsonPropertyName("is_trashed")] bool IsTrashed = false,
+    [property: JsonPropertyName("offline_profile")] OfflineStudentProfileSnapshot? OfflineProfile = null)
+{
+    [JsonIgnore]
+    public DateTimeOffset? CachedAtUtc { get; init; }
+}
 
 public sealed record StudentProfileCompletionDto(
     [property: JsonPropertyName("percentage")] int Percentage,
@@ -1043,6 +1053,7 @@ public sealed record StudentDraftStorageModel(
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(StudentOptionsEnvelope))]
+[JsonSerializable(typeof(Dictionary<string, JsonElement>))]
 [JsonSerializable(typeof(StudentOptionsDto))]
 [JsonSerializable(typeof(StudentDirectoryWorkspaceDto))]
 [JsonSerializable(typeof(StudentDirectoryItemDto))]

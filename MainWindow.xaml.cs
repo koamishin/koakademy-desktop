@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
@@ -57,6 +58,7 @@ public sealed partial class MainWindow : Window
     private readonly BarcodeScannerService _scannerService;
     private readonly DirectPrintService _directPrintService;
     private readonly WorkstationActivityService _activityService;
+    private readonly OfflineStudentSyncService _offlineSync;
     private readonly DesktopNotificationService _notificationService;
     private readonly SystemTrayService _trayService;
     private readonly IdleLockMonitorService _idleLockService;
@@ -125,6 +127,7 @@ public sealed partial class MainWindow : Window
         _scannerService = App.Services.GetRequiredService<BarcodeScannerService>();
         _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
         _activityService = App.Services.GetRequiredService<WorkstationActivityService>();
+        _offlineSync = App.Services.GetRequiredService<OfflineStudentSyncService>();
         _notificationService = App.Services.GetRequiredService<DesktopNotificationService>();
         _trayService = App.Services.GetRequiredService<SystemTrayService>();
         _idleLockService = App.Services.GetRequiredService<IdleLockMonitorService>();
@@ -158,6 +161,8 @@ public sealed partial class MainWindow : Window
         }
         else
         {
+            _session.PropertyChanged += Session_ConnectionPropertyChanged;
+            _offlineSync.Changed += OfflineSync_Changed;
             _scannerService.AttachToRoot(RootLayout);
             _scannerService.ScanDetected += ScannerService_ScanDetected;
 
@@ -894,6 +899,7 @@ public sealed partial class MainWindow : Window
             CloseQuickSearch(clearText: true);
             ApplyBrandingChrome();
             ShellInfoBar.IsOpen = false;
+            OfflineSyncInfoBar.IsOpen = false;
             ClearAllTabs();
             foreach (var secondary in _secondaryWindows.ToList())
             {
@@ -1014,21 +1020,8 @@ public sealed partial class MainWindow : Window
         SidebarUserName.Text = user?.Name ?? "Administrator";
         SidebarUserRole.Text = user?.RoleLabel ?? "Administrator";
 
-        // Status bar connection & sync state
-        var (dotBrushKey, connLabel) = _session.ConnectionState switch
-        {
-            ConnectionState.Connected => ("KoSuccessBrush", $"Connected · {_session.ActiveServer?.Name ?? "Live"}"),
-            ConnectionState.Syncing or ConnectionState.Connecting => ("KoInfoBrush", $"Syncing · {_session.ActiveServer?.Name ?? "Live"}"),
-            ConnectionState.DemoPreview => ("KoWarningBrush", "Offline Preview"),
-            ConnectionState.Offline => ("KoWarningBrush", "Offline · Saved Session"),
-            _ => ("TextFillColorSecondaryBrush", "Disconnected"),
-        };
-        StatusConnectionDot.Fill = BrushOf(dotBrushKey);
-        StatusConnectionText.Text = connLabel;
+        RefreshConnectionChrome();
         StatusContextText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
-        var syncTime = _session.LastSyncedAt?.LocalDateTime ?? DateTime.Now;
-        var timeFmt = _profileService.Preferences.Use24HourClock ? "HH:mm" : "h:mm tt";
-        StatusSyncText.Text = $"Synced {syncTime.ToString(timeFmt)}";
 
         var ctx = _session.Context;
         if (ctx is null)
@@ -1099,17 +1092,64 @@ public sealed partial class MainWindow : Window
             ShellInfoBar.Message = $"Viewing past term ({semShort} {ctx.SchoolYearString}). Switch back to the current term before making live changes.";
             ShellInfoBar.IsOpen = true;
         }
-        else if (_session.ConnectionState == ConnectionState.Offline)
-        {
-            ShellInfoBar.Severity = InfoBarSeverity.Error;
-            ShellInfoBar.Message = _session.StatusMessage;
-            ShellInfoBar.IsOpen = true;
-        }
         else
         {
             ShellInfoBar.IsOpen = false;
         }
     }
+
+    private void Session_ConnectionPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(AppSessionContext.ConnectionState) or nameof(AppSessionContext.LastSyncedAt)
+            or nameof(AppSessionContext.StatusMessage))
+            DispatcherQueue.TryEnqueue(RefreshConnectionChrome);
+    }
+
+    private void OfflineSync_Changed(object? sender, EventArgs e) =>
+        DispatcherQueue.TryEnqueue(RefreshConnectionChrome);
+
+    private void RefreshConnectionChrome()
+    {
+        if (!_session.IsAuthenticated) return;
+        var (dotBrushKey, connectionLabel) = _session.ConnectionState switch
+        {
+            ConnectionState.Connected => ("KoSuccessBrush", $"Connected · {_session.ActiveServer?.Name ?? "Live"}"),
+            ConnectionState.Syncing or ConnectionState.Connecting => ("KoInfoBrush", $"Syncing · {_session.ActiveServer?.Name ?? "Live"}"),
+            ConnectionState.DemoPreview => ("KoWarningBrush", "Offline Preview"),
+            ConnectionState.Offline => ("KoWarningBrush", "Offline · Saved Session"),
+            _ => ("TextFillColorSecondaryBrush", "Disconnected"),
+        };
+        StatusConnectionDot.Fill = BrushOf(dotBrushKey);
+        StatusConnectionText.Text = connectionLabel;
+        var timeFormat = _profileService.Preferences.Use24HourClock ? "HH:mm" : "h:mm tt";
+        StatusSyncText.Text = _session.LastSyncedAt is { } synced ? $"Synced {synced.LocalDateTime.ToString(timeFormat)}" : string.Empty;
+
+        try
+        {
+            var edits = _offlineSync.GetEdits();
+            var review = edits.Count(edit => edit.ReviewMessage is not null);
+            var pending = edits.Count - review;
+            var offline = _session.ConnectionState == ConnectionState.Offline;
+            var summary = pending > 0 ? $"{pending} pending" : string.Empty;
+            if (review > 0) summary = pending > 0 ? $"{summary} · {review} to review" : $"{review} to review";
+            if (summary.Length > 0) StatusSyncText.Text = summary;
+
+            OfflineSyncInfoBar.Severity = review > 0 || offline ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+            OfflineSyncInfoBar.Title = offline ? "KoAkademy is offline" : "Offline student edits";
+            OfflineSyncInfoBar.Message = edits.Count > 0 ? summary : _session.StatusMessage;
+            OfflineSyncInfoBar.IsOpen = offline || edits.Count > 0;
+        }
+        catch (Exception ex) when (OfflineStudentSyncService.IsStorageError(ex))
+        {
+            OfflineSyncInfoBar.Title = "Pending student edits";
+            OfflineSyncInfoBar.Message = "Windows could not read the local sync queue.";
+            OfflineSyncInfoBar.Severity = InfoBarSeverity.Warning;
+            OfflineSyncInfoBar.IsOpen = true;
+        }
+    }
+
+    private void PendingStudentEdits_Click(object sender, RoutedEventArgs e) =>
+        OpenPageInTab("settings", typeof(SettingsPage), "notifications", forceNewTab: true);
 
     private void RebuildRoleAdaptiveNavigation(bool preserveSelection)
     {
@@ -2268,6 +2308,7 @@ public sealed partial class MainWindow : Window
         _heartbeatCts = new CancellationTokenSource();
         var ct = _heartbeatCts.Token;
         _ = RunPresenceHeartbeatLoopAsync(ct);
+        _ = RunOfflineSyncLoopAsync(ct);
     }
 
     private void StopPresenceHeartbeat()
@@ -2315,6 +2356,29 @@ public sealed partial class MainWindow : Window
         {
         }
         catch
+        {
+        }
+    }
+
+    private async Task RunOfflineSyncLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(20));
+        try
+        {
+            do
+            {
+                if (_isWorkstationLocked || _session.ConnectionState != ConnectionState.Connected) continue;
+                try
+                {
+                    await _offlineSync.SyncPendingAsync(ct);
+                }
+                catch (Exception ex) when (OfflineStudentSyncService.IsStorageError(ex))
+                {
+                    RefreshConnectionChrome();
+                }
+            } while (await timer.WaitForNextTickAsync(ct));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
         }
     }
@@ -2374,6 +2438,8 @@ public sealed partial class MainWindow : Window
 
         if (!_idMakerStandalone)
         {
+            _session.PropertyChanged -= Session_ConnectionPropertyChanged;
+            _offlineSync.Changed -= OfflineSync_Changed;
             _notificationService.NotificationsChanged -= NotificationService_NotificationsChanged;
             _notificationService.NavigationRequested -= NotificationService_NavigationRequested;
             _notificationService.Stop();
