@@ -4,6 +4,15 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-10
+
+### Added
+
+- Offline editing for previously loaded student profiles, with encrypted storage for pending name, email, gender, and remarks changes.
+- Automatic sync on reconnect and a review screen for changes to the same field. The server can merge edits to different fields and safely retry a request after a lost response.
+
+---
+
 ## [0.15.0] - 2026-12-10
 
 ### Added
