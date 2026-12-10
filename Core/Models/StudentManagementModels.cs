@@ -347,7 +347,7 @@ public sealed record StudentDocumentItemDto(
 public sealed record StudentSubjectVisibilityDto(
     [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("is_visible_to_student")] bool IsVisibleToStudent,
-    [property: JsonPropertyName("student_grade")] string? StudentGrade,
+    [property: JsonPropertyName("student_grade"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? StudentGrade,
     [property: JsonPropertyName("student_remarks")] string? StudentRemarks,
     [property: JsonPropertyName("reason")] string Reason,
     [property: JsonPropertyName("student_grade_symbol")] string? StudentGradeSymbol = null,
@@ -355,7 +355,7 @@ public sealed record StudentSubjectVisibilityDto(
 
 public sealed record StudentChecklistHistoryDto(
     [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("grade")] string? Grade,
+    [property: JsonPropertyName("grade"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? Grade,
     [property: JsonPropertyName("remarks")] string? Remarks,
     [property: JsonPropertyName("classification")] string Classification,
     [property: JsonPropertyName("school_name")] string? SchoolName,
@@ -378,7 +378,7 @@ public sealed record StudentChecklistSubjectDto(
     [property: JsonPropertyName("units")] double Units,
     [property: JsonPropertyName("classification")] string? Classification,
     [property: JsonPropertyName("status")] string Status,
-    [property: JsonPropertyName("grade")] string? Grade,
+    [property: JsonPropertyName("grade"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? Grade,
     [property: JsonPropertyName("remarks")] string? Remarks,
     [property: JsonPropertyName("visibility")] StudentSubjectVisibilityDto? Visibility,
     [property: JsonPropertyName("history")] List<StudentChecklistHistoryDto>? History,
@@ -386,7 +386,8 @@ public sealed record StudentChecklistSubjectDto(
     [property: JsonPropertyName("semester")] int? Semester = null,
     [property: JsonPropertyName("academic_year")] int? AcademicYear = null,
     [property: JsonPropertyName("grade_symbol")] string? GradeSymbol = null,
-    [property: JsonPropertyName("grade_outcome")] string? GradeOutcome = null);
+    [property: JsonPropertyName("grade_outcome")] string? GradeOutcome = null,
+    [property: JsonPropertyName("grade_quality_points"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? GradeQualityPoints = null);
 
 public sealed record StudentChecklistSemesterGroupDto(
     [property: JsonPropertyName("semester")] int Semester,

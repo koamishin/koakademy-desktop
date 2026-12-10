@@ -38,6 +38,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           dotnet --version
 
+      - name: Test Student Checklist GWA
+        run: dotnet run --project tests/ChecklistGwa/ChecklistGwa.Tests.csproj
+
       - name: Restore dependencies
         run: |
           $ErrorActionPreference = 'Stop'

@@ -4,6 +4,11 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Show overall, year, and semester GWA in the Student Checklist using numeric grades weighted by actual subject units, including in Student View Preview when the grades are published.
+
 ## [0.17.0] - 2026-12-10
 
 ### Added
