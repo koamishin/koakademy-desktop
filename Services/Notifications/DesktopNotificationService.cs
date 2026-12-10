@@ -246,6 +246,25 @@ public sealed class DesktopNotificationService : IDisposable
             severity: "info");
     }
 
+    public bool ShowLocalActionToast(
+        string title,
+        string message,
+        string routeTag = "overview",
+        string severity = "info")
+    {
+        if (_disposed || !_profileService.Preferences.EnableDesktopNotifications || SuppressToasts)
+        {
+            return false;
+        }
+
+        return DispatchWindowsToast(
+            title,
+            message,
+            string.IsNullOrWhiteSpace(routeTag) ? "overview" : routeTag,
+            notificationId: null,
+            severity: severity);
+    }
+
     public static string ResolveRouteTag(NotificationItemDto item)
     {
         var url = item.ActionUrl ?? string.Empty;

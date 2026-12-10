@@ -6,6 +6,7 @@ using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Finance;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
@@ -29,9 +30,11 @@ public sealed partial class FinancePage : Page
     private readonly DirectPrintService _directPrintService;
     private readonly CashierShiftService _shiftService;
     private readonly CounterSoundService _soundService;
+    private readonly AppFeedbackService _feedback;
 
     private string _activeMode = "pos"; // "pos" | "requests" | "payments"
     private bool _hasExplicitNavigationMode;
+    private bool _isPostingPayment;
     private List<TuitionRequestItemDto> _requests = [];
     private List<PaymentItemDto> _payments = [];
     private List<StudentItemDto> _posStudents = [];
@@ -57,6 +60,7 @@ public sealed partial class FinancePage : Page
         _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
         _shiftService = App.Services.GetRequiredService<CashierShiftService>();
         _soundService = App.Services.GetRequiredService<CounterSoundService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(FinanceListView, 170);
 
@@ -633,6 +637,11 @@ public sealed partial class FinancePage : Page
 
     private async Task ExecutePosPaymentAsync()
     {
+        if (_isPostingPayment)
+        {
+            return;
+        }
+
         if (_selectedPosStudent is null)
         {
             ShowPosFeedback("Select or scan a student before posting a payment.", InfoBarSeverity.Warning);
@@ -643,6 +652,25 @@ public sealed partial class FinancePage : Page
         if (amount <= 0)
         {
             ShowPosFeedback("Enter a valid payment amount greater than ₱0.00.", InfoBarSeverity.Warning);
+            return;
+        }
+
+        _isPostingPayment = true;
+        try
+        {
+            await ExecutePosPaymentBodyAsync(amount);
+        }
+        finally
+        {
+            _isPostingPayment = false;
+        }
+    }
+
+    private async Task ExecutePosPaymentBodyAsync(double amount)
+    {
+        if (_selectedPosStudent is not { } posStudent)
+        {
+            ShowPosFeedback("Select or scan a student before posting a payment.", InfoBarSeverity.Warning);
             return;
         }
 
@@ -663,7 +691,7 @@ public sealed partial class FinancePage : Page
         try
         {
             var req = new RecordPaymentRequest(
-                StudentQuery: _selectedPosStudent.StudentId,
+                StudentQuery: posStudent.StudentId,
                 Amount: amount,
                 PaymentMethod: method,
                 ReferenceNumber: string.IsNullOrWhiteSpace(PosReferenceBox.Text) ? null : PosReferenceBox.Text.Trim(),
@@ -793,6 +821,13 @@ public sealed partial class FinancePage : Page
         PosFeedbackBar.Severity = severity;
         PosFeedbackBar.Message = message;
         PosFeedbackBar.IsOpen = true;
+        _feedback.Show(severity, message, severity switch
+        {
+            InfoBarSeverity.Success => "Cashier POS",
+            InfoBarSeverity.Error => "Payment Failed",
+            InfoBarSeverity.Warning => "Cashier Notice",
+            _ => "Finance Update",
+        });
     }
 
     private async void ShiftXReadingButton_Click(object sender, RoutedEventArgs e)
@@ -847,8 +882,17 @@ public sealed partial class FinancePage : Page
         }
         else if (result == ContentDialogResult.Secondary)
         {
-            _shiftService.ResetShift();
-            ShowPosFeedback("Cashier shift counters reset for new shift.", InfoBarSeverity.Informational);
+            if (await ActionModalHelper.ConfirmAsync(
+                XamlRoot,
+                "Reset Cashier Shift?",
+                "Reset all local shift totals and receipt counters to ₱0.00 for a new shift?",
+                "Reset Shift",
+                consequenceNote: "Print or copy your X-Reading slip first if you need a reconciliation copy.",
+                isDanger: true))
+            {
+                _shiftService.ResetShift();
+                ShowPosFeedback("Cashier shift counters reset for new shift.", InfoBarSeverity.Informational);
+            }
         }
     }
 
@@ -860,7 +904,7 @@ public sealed partial class FinancePage : Page
 
     // ── Tuition Requests & Payments Ledger ──────────────────────────────────
 
-    private async Task LoadDataAsync(bool isSoftRefresh = false, CancellationToken ct = default)
+    private async Task LoadDataAsync(bool isSoftRefresh = false, CancellationToken ct = default, bool preserveActionBar = false)
     {
         if (_activeMode == "pos")
         {
@@ -879,12 +923,19 @@ public sealed partial class FinancePage : Page
             LoadingRing.Visibility = Visibility.Visible;
             EmptyStateText.Visibility = Visibility.Collapsed;
         }
-        ActionFeedbackBar.IsOpen = false;
+        if (!preserveActionBar)
+        {
+            ActionFeedbackBar.IsOpen = false;
+        }
 
         if (_activeMode == "requests")
         {
             var result = await _workspaceService.GetTuitionRequestsAsync("open", SearchBox.Text, ct);
             if (ct.IsCancellationRequested) return;
+            if (!result.IsSuccess)
+            {
+                _feedback.ShowError("Tuition Requests Load Failed", result.ErrorMessage ?? "Could not fetch open tuition requests.");
+            }
             _requests = result.IsSuccess && result.Data?.Requests is not null ? result.Data.Requests : [];
             SummaryText.Text = $"{_requests.Count:N0} open {(_requests.Count == 1 ? "request" : "requests")}";
         }
@@ -892,6 +943,10 @@ public sealed partial class FinancePage : Page
         {
             var result = await _workspaceService.GetPaymentsAsync(SearchBox.Text, ct);
             if (ct.IsCancellationRequested) return;
+            if (!result.IsSuccess)
+            {
+                _feedback.ShowError("Payments Load Failed", result.ErrorMessage ?? "Could not fetch payments ledger.");
+            }
             _payments = result.IsSuccess && result.Data is not null ? result.Data : [];
             var total = _payments.Sum(p => p.Amount);
             SummaryText.Text = $"{_payments.Count:N0} payments · ₱{total:N2}";
@@ -1159,17 +1214,37 @@ public sealed partial class FinancePage : Page
             return;
         }
 
-        ApproveRequestButton.IsEnabled = false;
-        var res = await _workspaceService.ApproveTuitionRequestAsync(_selectedRequest.Id, $"Approved in {BrandConfig.AppName}");
-        ApproveRequestButton.IsEnabled = true;
-
-        ActionFeedbackBar.Severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
-        ActionFeedbackBar.Message = res.IsSuccess ? "Payment request approved." : (res.ErrorMessage ?? "Approval failed.");
-        ActionFeedbackBar.IsOpen = true;
-
-        if (res.IsSuccess)
+        var req = _selectedRequest;
+        RejectRequestButton.IsEnabled = false;
+        try
         {
-            await LoadDataAsync(isSoftRefresh: true);
+            await ActionModalHelper.RunButtonBusyAsync(ApproveRequestButton, "Approving...", async () =>
+            {
+                using var progress = _feedback.BeginProgress("Approving Request", $"Approving tuition payment for {req.StudentName}...");
+                var res = await _workspaceService.ApproveTuitionRequestAsync(req.Id, $"Approved in {BrandConfig.AppName}");
+                if (res.IsSuccess)
+                {
+                    var ok = res.Data ?? $"Approved payment request for {req.StudentName}.";
+                    progress.CompleteSuccess("Request Approved", ok);
+                    ActionFeedbackBar.Severity = InfoBarSeverity.Success;
+                    ActionFeedbackBar.Message = ok;
+                    ActionFeedbackBar.IsOpen = true;
+                    FinanceSplitView.IsPaneOpen = false;
+                    await LoadDataAsync(isSoftRefresh: true, preserveActionBar: true);
+                }
+                else
+                {
+                    var err = res.ErrorMessage ?? "Approval failed.";
+                    progress.CompleteError("Approval Failed", err);
+                    ActionFeedbackBar.Severity = InfoBarSeverity.Error;
+                    ActionFeedbackBar.Message = err;
+                    ActionFeedbackBar.IsOpen = true;
+                }
+            });
+        }
+        finally
+        {
+            RejectRequestButton.IsEnabled = true;
         }
     }
 
@@ -1180,35 +1255,50 @@ public sealed partial class FinancePage : Page
             return;
         }
 
-        var reasonBox = new TextBox
+        var req = _selectedRequest;
+        var reason = await ActionModalHelper.PromptReasonAsync(
+            XamlRoot,
+            $"Return Tuition Request · {req.StudentName}",
+            "Explain why this payment request is being returned so the student can resubmit.",
+            "Return Request",
+            "e.g. Receipt image is unreadable or amount mismatch",
+            minLength: 3,
+            isDanger: true);
+        if (reason is null)
         {
-            Header = "Reason for returning request",
-            PlaceholderText = "e.g. Receipt image is unreadable",
-            Width = 340,
-        };
+            return;
+        }
 
-        var dialog = new ContentDialog
+        ApproveRequestButton.IsEnabled = false;
+        try
         {
-            Title = "Return Tuition Request",
-            Content = reasonBox,
-            PrimaryButtonText = "Return",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = XamlRoot,
-        };
-
-        var result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(reasonBox.Text))
-        {
-            var res = await _workspaceService.RejectTuitionRequestAsync(_selectedRequest.Id, reasonBox.Text.Trim());
-            ActionFeedbackBar.Severity = res.IsSuccess ? InfoBarSeverity.Informational : InfoBarSeverity.Error;
-            ActionFeedbackBar.Message = res.IsSuccess ? "Request returned to student." : (res.ErrorMessage ?? "Could not return request.");
-            ActionFeedbackBar.IsOpen = true;
-
-            if (res.IsSuccess)
+            await ActionModalHelper.RunButtonBusyAsync(RejectRequestButton, "Returning...", async () =>
             {
-                await LoadDataAsync(isSoftRefresh: true);
-            }
+                using var progress = _feedback.BeginProgress("Returning Request", $"Returning payment request to {req.StudentName}...");
+                var res = await _workspaceService.RejectTuitionRequestAsync(req.Id, reason);
+                if (res.IsSuccess)
+                {
+                    var ok = res.Data ?? $"Returned payment request to {req.StudentName}.";
+                    progress.CompleteSuccess("Request Returned", ok);
+                    ActionFeedbackBar.Severity = InfoBarSeverity.Informational;
+                    ActionFeedbackBar.Message = ok;
+                    ActionFeedbackBar.IsOpen = true;
+                    FinanceSplitView.IsPaneOpen = false;
+                    await LoadDataAsync(isSoftRefresh: true, preserveActionBar: true);
+                }
+                else
+                {
+                    var err = res.ErrorMessage ?? "Could not return request.";
+                    progress.CompleteError("Return Failed", err);
+                    ActionFeedbackBar.Severity = InfoBarSeverity.Error;
+                    ActionFeedbackBar.Message = err;
+                    ActionFeedbackBar.IsOpen = true;
+                }
+            });
+        }
+        finally
+        {
+            ApproveRequestButton.IsEnabled = true;
         }
     }
 

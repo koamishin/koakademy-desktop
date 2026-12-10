@@ -98,6 +98,7 @@ public partial class App : Application
         services.AddSingleton<SystemTrayService>();
         services.AddSingleton<RealtimeNotificationStreamClient>();
         services.AddSingleton<DesktopNotificationService>();
+        services.AddSingleton<AppFeedbackService>();
         services.AddSingleton<IdleLockMonitorService>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<AuthSessionService>();

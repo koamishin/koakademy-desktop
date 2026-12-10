@@ -1,6 +1,7 @@
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace KoAkademyDesktop.Views.Enrollments.Controls;
@@ -41,19 +42,27 @@ public sealed partial class QuickCreateStudentDialog : ContentDialog
             DialogErrorBar.IsOpen = true;
             return;
         }
-        if (string.IsNullOrWhiteSpace(email))
+        if (string.IsNullOrWhiteSpace(email) || !email.Contains('@') || !email.Contains('.'))
         {
             args.Cancel = true;
-            DialogErrorBar.Message = "Student email address is required.";
+            DialogErrorBar.Message = "Enter a valid student email address.";
+            DialogErrorBar.IsOpen = true;
+            return;
+        }
+        var courseIdStr = (CourseCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        if (_courses.Count > 0 && string.IsNullOrWhiteSpace(courseIdStr))
+        {
+            args.Cancel = true;
+            DialogErrorBar.Message = "Select a Program / Course before registering the student.";
             DialogErrorBar.IsOpen = true;
             return;
         }
 
         var deferral = args.GetDeferral();
         IsPrimaryButtonEnabled = false;
+        SavingIndicatorRow.Visibility = Visibility.Visible;
         try
         {
-            var courseIdStr = (CourseCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
             int? courseId = int.TryParse(courseIdStr, out var cid) ? cid : null;
             var yearLevel = int.TryParse((YearLevelCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out var yl) ? yl : 1;
             var gender = (GenderCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Male";
@@ -79,7 +88,7 @@ public sealed partial class QuickCreateStudentDialog : ContentDialog
                 Remarks: "Quick-registered during enrollment intake");
 
             var res = await _studentService.CreateStudentWithIdAsync(req);
-            if (!res.IsSuccess || string.IsNullOrWhiteSpace(res.Data.CreatedId))
+            if (!res.IsSuccess)
             {
                 args.Cancel = true;
                 DialogErrorBar.Message = res.ErrorMessage ?? "Could not create student record.";
@@ -87,11 +96,12 @@ public sealed partial class QuickCreateStudentDialog : ContentDialog
                 return;
             }
 
+            var createdId = res.Data.CreatedId ?? studentNo ?? string.Empty;
             var courseObj = _courses.FirstOrDefault(c => c.Id == courseIdStr);
             var fullName = string.Join(" ", new[] { first, MiddleNameBox.Text.Trim(), last }.Where(s => !string.IsNullOrWhiteSpace(s)));
             CreatedStudent = new EnrollmentStudentOptionDto(
-                Id: res.Data.CreatedId!,
-                StudentId: studentNo ?? res.Data.CreatedId!,
+                Id: createdId,
+                StudentId: studentNo ?? createdId,
                 FullName: fullName,
                 CourseId: courseIdStr ?? string.Empty,
                 CourseCode: courseObj?.Code ?? string.Empty,
@@ -105,6 +115,7 @@ public sealed partial class QuickCreateStudentDialog : ContentDialog
         }
         finally
         {
+            SavingIndicatorRow.Visibility = Visibility.Collapsed;
             IsPrimaryButtonEnabled = true;
             deferral.Complete();
         }

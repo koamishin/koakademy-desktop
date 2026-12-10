@@ -1120,8 +1120,8 @@
                                     VerticalAlignment="Center"
                                     SelectionChanged="DefaultFinanceTabComboBox_SelectionChanged">
                                     <ComboBoxItem Content="Cashier POS Counter" Tag="pos" />
-                                    <ComboBoxItem Content="Student Ledgers" Tag="ledgers" />
-                                    <ComboBoxItem Content="Invoices &amp; Payments" Tag="invoices" />
+                                    <ComboBoxItem Content="Tuition Requests" Tag="requests" />
+                                    <ComboBoxItem Content="Payments Ledger" Tag="payments" />
                                 </ComboBox>
                             </Grid>
                         </Border>

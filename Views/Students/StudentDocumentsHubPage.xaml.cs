@@ -2,6 +2,7 @@ using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +24,7 @@ public sealed partial class StudentDocumentsHubPage : Page
 {
     private readonly StudentManagementService _studentService;
     private readonly DesktopDocumentService _documentService;
+    private readonly AppFeedbackService _feedback;
 
     private StudentOptionsDto? _options;
     private StudentDocumentsHubDto? _hub;
@@ -44,6 +46,7 @@ public sealed partial class StudentDocumentsHubPage : Page
         InitializeComponent();
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
         _documentService = App.Services.GetRequiredService<DesktopDocumentService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
         ModeSplitButton.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 
         PreviewKeyDown += StudentDocumentsHubPage_PreviewKeyDown;
@@ -431,9 +434,25 @@ public sealed partial class StudentDocumentsHubPage : Page
         var remindItem = new MenuFlyoutItem { Text = "Send Missing-Doc Reminder", Icon = new FontIcon { Glyph = "\uE715" } };
         remindItem.Click += async (_, _) =>
         {
-            var ids = int.TryParse(student.Id, out var numId) ? new List<int> { numId } : null;
-            var res = await _studentService.SendBulkDocumentRemindersAsync(ids);
-            ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? (res.Data ?? $"Reminder sent to {student.FullName}.") : (res.ErrorMessage ?? "Failed."));
+            if (!int.TryParse(student.Id, out var numId) || numId <= 0)
+            {
+                ShowBanner(InfoBarSeverity.Error, $"Cannot send reminder for {student.FullName}: invalid student ID.");
+                return;
+            }
+            using var progress = _feedback.BeginProgress("Sending Reminder", $"Sending missing-document reminder to {student.FullName}...");
+            var res = await _studentService.SendBulkDocumentRemindersAsync([numId]);
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? $"Reminder sent to {student.FullName}.";
+                progress.CompleteSuccess("Reminder Sent", ok);
+                SetLocalBanner(InfoBarSeverity.Success, ok);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not send reminder.";
+                progress.CompleteError("Reminder Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
         };
 
         flyout.Items.Add(studioItem);
@@ -938,10 +957,10 @@ public sealed partial class StudentDocumentsHubPage : Page
         });
 
         var quickBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        Button? prevBtn = null;
         if (slot.HasFile)
         {
-            var prevBtn = new Button { Height = 29, Padding = new Thickness(10, 0, 10, 0), Content = "Preview Document" };
-            prevBtn.Click += async (_, _) => await PreviewSlotAsync(student, slot);
+            prevBtn = new Button { Height = 29, Padding = new Thickness(10, 0, 10, 0), Content = "Preview Document" };
             quickBtns.Children.Add(prevBtn);
         }
         var uploadBtn = new Button { Height = 29, Padding = new Thickness(10, 0, 10, 0), Content = slot.HasFile ? "Replace File..." : "Upload File..." };
@@ -1075,6 +1094,9 @@ public sealed partial class StudentDocumentsHubPage : Page
         sp.Children.Add(reasonBox);
         sp.Children.Add(notifyRow);
 
+        var dlgErrBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
+        sp.Children.Insert(0, dlgErrBar);
+
         var dlg = new ContentDialog
         {
             Title = $"Review · {slot.Label}",
@@ -1085,6 +1107,15 @@ public sealed partial class StudentDocumentsHubPage : Page
             XamlRoot = XamlRoot,
         };
 
+        if (prevBtn is not null)
+        {
+            prevBtn.Click += async (_, _) =>
+            {
+                dlg.Hide();
+                await PreviewSlotAsync(student, slot);
+            };
+        }
+
         uploadBtn.Click += async (_, _) =>
         {
             dlg.Hide();
@@ -1092,13 +1123,18 @@ public sealed partial class StudentDocumentsHubPage : Page
         };
         quickBtns.Children.Add(uploadBtn);
 
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
-
-        if (selectedAction is "reject" or "waive" && string.IsNullOrWhiteSpace(reasonBox.Text))
+        dlg.PrimaryButtonClick += (_, args) =>
         {
-            ShowBanner(InfoBarSeverity.Warning, "Provide a reason when rejecting or waiving a document.");
-            return;
-        }
+            if (selectedAction is "reject" or "waive" && string.IsNullOrWhiteSpace(reasonBox.Text))
+            {
+                args.Cancel = true;
+                dlgErrBar.Message = "Provide a reason when rejecting or waiving a document.";
+                dlgErrBar.IsOpen = true;
+                reasonBox.Focus(FocusState.Programmatic);
+            }
+        };
+
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
 
         await PerformSlotActionAsync(
             student.Id,
@@ -1106,14 +1142,27 @@ public sealed partial class StudentDocumentsHubPage : Page
             selectedAction,
             string.IsNullOrWhiteSpace(reasonBox.Text) ? null : reasonBox.Text.Trim(),
             notifyToggle.IsOn,
-            autoAdvance: _isSplitMode && AutoAdvanceToggle.IsOn);
+            autoAdvance: _isSplitMode && AutoAdvanceToggle.IsOn,
+            slotLabel: slot.Label);
     }
 
-    private async Task PerformSlotActionAsync(string studentId, string slotKey, string action, string? reason, bool notify, bool autoAdvance = false)
+    private async Task PerformSlotActionAsync(string studentId, string slotKey, string action, string? reason, bool notify, bool autoAdvance = false, string? slotLabel = null)
     {
+        var label = string.IsNullOrWhiteSpace(slotLabel) ? slotKey.Replace('_', ' ') : slotLabel;
+        using var progress = _feedback.BeginProgress("Updating Document", $"Applying '{action}' to {label}...");
         var res = await _studentService.ReviewDocumentSlotAsync(studentId, slotKey, action, reason, notify);
-        ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error,
-            res.IsSuccess ? $"Updated {slotKey} ({action})." : (res.ErrorMessage ?? "Update failed."));
+        if (res.IsSuccess)
+        {
+            var ok = $"Updated {label} ({action}).";
+            progress.CompleteSuccess("Document Updated", ok);
+            SetLocalBanner(InfoBarSeverity.Success, ok);
+        }
+        else
+        {
+            var err = res.ErrorMessage ?? "Update failed.";
+            progress.CompleteError("Document Update Failed", err);
+            SetLocalBanner(InfoBarSeverity.Error, err);
+        }
         await LoadHubAsync();
 
         if (res.IsSuccess && autoAdvance && _isSplitMode && _hub is not null && _hub.Students.Count > 0)
@@ -1169,14 +1218,32 @@ public sealed partial class StudentDocumentsHubPage : Page
             InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
         }
 
-        var file = await picker.PickSingleFileAsync();
-        if (file is null) return;
+        try
+        {
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
 
-        var bytes = await File.ReadAllBytesAsync(file.Path);
-        var res = await _studentService.UploadFixedDocumentAsync(studentId, slotKey, file.Name, bytes, file.ContentType);
-        ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error,
-            res.IsSuccess ? $"Uploaded & verified {file.Name}." : (res.ErrorMessage ?? "Upload failed."));
-        await LoadHubAsync();
+            using var progress = _feedback.BeginProgress("Uploading Document", $"Uploading {file.Name}...");
+            var bytes = await File.ReadAllBytesAsync(file.Path);
+            var res = await _studentService.UploadFixedDocumentAsync(studentId, slotKey, file.Name, bytes, file.ContentType);
+            if (res.IsSuccess)
+            {
+                var ok = $"Uploaded & verified {file.Name}.";
+                progress.CompleteSuccess("Document Uploaded", ok);
+                SetLocalBanner(InfoBarSeverity.Success, ok);
+                await LoadHubAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Upload failed.";
+                progress.CompleteError("Upload Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, $"Could not read file for upload: {ex.Message}");
+        }
     }
 
     private async Task PreviewSlotAsync(StudentDocumentMatrixRowDto student, StudentDocumentSlotDto slot)
@@ -1282,10 +1349,41 @@ public sealed partial class StudentDocumentsHubPage : Page
     private async void RemindSelected_Click(object sender, RoutedEventArgs e)
     {
         var ids = _selectedStudentIds.Select(s => int.TryParse(s, out var v) ? v : 0).Where(v => v > 0).ToList();
-        var res = await _studentService.SendBulkDocumentRemindersAsync(ids.Count > 0 ? ids : null);
-        ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? (res.Data ?? "Reminders sent.") : (res.ErrorMessage ?? "Failed."));
-        _selectedStudentIds.Clear();
-        UpdateSelectionBar();
+        if (ids.Count == 0)
+        {
+            ShowBanner(InfoBarSeverity.Warning, "Select at least one student with a valid ID before sending reminders.");
+            return;
+        }
+
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            $"Send Document Reminders ({ids.Count})?",
+            $"Send missing-document reminder notifications to {ids.Count} selected student(s)?",
+            "Send Reminders"))
+        {
+            return;
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Sending...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Sending Reminders", $"Notifying {ids.Count} student(s)...");
+            var res = await _studentService.SendBulkDocumentRemindersAsync(ids);
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? $"Reminders sent to {ids.Count} student(s).";
+                progress.CompleteSuccess("Reminders Sent", ok);
+                SetLocalBanner(InfoBarSeverity.Success, ok);
+                _selectedStudentIds.Clear();
+                UpdateSelectionBar();
+                if (_hub is not null) RenderMatrixRows(_hub.Students, _hub.MatrixColumns);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not send reminders.";
+                progress.CompleteError("Reminder Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private async void PrevPage_Click(object sender, RoutedEventArgs e)
@@ -1346,11 +1444,17 @@ public sealed partial class StudentDocumentsHubPage : Page
         _ => (BrushOf("KoSurfaceSubtleBrush"), BrushOf("TextFillColorSecondaryBrush")),
     };
 
-    private void ShowBanner(InfoBarSeverity severity, string message)
+    private void SetLocalBanner(InfoBarSeverity severity, string message)
     {
         PageInfoBar.Severity = severity;
         PageInfoBar.Message = message;
         PageInfoBar.IsOpen = true;
+    }
+
+    private void ShowBanner(InfoBarSeverity severity, string message)
+    {
+        SetLocalBanner(severity, message);
+        _feedback.Show(severity, message);
     }
 
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);

@@ -4,7 +4,9 @@ using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -20,6 +22,7 @@ public sealed partial class EnrollmentsPage : Page
 {
     private readonly EnrollmentManagementService _enrollmentService;
     private readonly AppSessionContext _session;
+    private readonly AppFeedbackService _feedback;
 
     private string _activeStatus = "all";
     private string _selectedCourseId = "all";
@@ -43,6 +46,7 @@ public sealed partial class EnrollmentsPage : Page
 
         _enrollmentService = App.Services.GetRequiredService<EnrollmentManagementService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(EnrollmentsListView, 170);
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(BoardColumnsGrid, 170);
@@ -228,6 +232,11 @@ public sealed partial class EnrollmentsPage : Page
         SearchProgressBar.Visibility = Visibility.Collapsed;
         LoadingRing.IsActive = false;
         LoadingRing.Visibility = Visibility.Collapsed;
+
+        if (!result.IsSuccess)
+        {
+            ShowPageFeedback(ApiResult<string>.Failure(result.ErrorMessage ?? "Could not load enrollments from server."), title: "Load Failed");
+        }
 
         ApplyWorkspaceResult(result.IsSuccess ? result.Data : null);
 
@@ -762,18 +771,27 @@ public sealed partial class EnrollmentsPage : Page
 
     private async Task InlineVerifyEnrollmentAsync(EnrollmentListItemDto item, Button triggerButton)
     {
-        triggerButton.IsEnabled = false;
-        var res = await _enrollmentService.ExecuteTransitionAsync(item.Id);
-        triggerButton.IsEnabled = true;
-
-        ShowPageFeedback(res.IsSuccess
-            ? ApiResult<string>.Success($"{item.StudentName} verified and advanced to Cashier.")
-            : res);
-
-        if (res.IsSuccess)
+        await ActionModalHelper.RunButtonBusyAsync(triggerButton, "Verifying...", async () =>
         {
-            await LoadDataAsync(isSoftRefresh: true);
-        }
+            using var progress = _feedback.BeginProgress("Verifying Enrollment", $"Advancing {item.StudentName} to Cashier...");
+            var res = await _enrollmentService.ExecuteTransitionAsync(item.Id);
+
+            if (res.IsSuccess)
+            {
+                var msg = string.IsNullOrWhiteSpace(res.Data)
+                    ? $"{item.StudentName} verified and advanced to Cashier."
+                    : res.Data;
+                progress.CompleteSuccess("Enrollment Verified", msg);
+                SetLocalInfoBar(InfoBarSeverity.Success, msg);
+                await LoadDataAsync(isSoftRefresh: true);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? $"Could not verify {item.StudentName}.";
+                progress.CompleteError("Verification Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private void OpenEnrollmentPage(EnrollmentListItemDto summary)
@@ -823,11 +841,13 @@ public sealed partial class EnrollmentsPage : Page
             }
 
             System.IO.File.WriteAllText(fullPath, sb.ToString(), Encoding.UTF8);
-            ShowPageFeedback(ApiResult<string>.Success($"Exported {_items.Count} enrollment(s) to {fullPath}"));
+            var msg = $"Exported {_items.Count} enrollment(s) to {fileName}.";
+            SetLocalInfoBar(InfoBarSeverity.Success, $"Exported {_items.Count} enrollment(s) to {fullPath}");
+            _feedback.ShowSuccess("CSV Exported", msg, "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(fullPath));
         }
         catch (Exception ex)
         {
-            ShowPageFeedback(ApiResult<string>.Failure($"CSV export failed: {ex.Message}"));
+            ShowPageFeedback(ApiResult<string>.Failure($"CSV export failed: {ex.Message}"), title: "Export Failed");
         }
     }
 
@@ -849,7 +869,10 @@ public sealed partial class EnrollmentsPage : Page
     private void UpdateBulkBarButtons()
     {
         var isTrashed = _activeStatus == "trashed";
-        BulkAdvanceButton.Visibility = isTrashed || _activeStatus == "cancelled" ? Visibility.Collapsed : Visibility.Visible;
+        var isCancelled = _activeStatus == "cancelled";
+        BulkAdvanceButton.Visibility = isTrashed || isCancelled ? Visibility.Collapsed : Visibility.Visible;
+        BulkCancelButton.Visibility = isTrashed || isCancelled ? Visibility.Collapsed : Visibility.Visible;
+        BulkResendButton.Visibility = isTrashed || isCancelled ? Visibility.Collapsed : Visibility.Visible;
         BulkArchiveButton.Visibility = isTrashed ? Visibility.Collapsed : Visibility.Visible;
         BulkRestoreButton.Visibility = isTrashed ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -874,36 +897,163 @@ public sealed partial class EnrollmentsPage : Page
         return ids;
     }
 
-    private async void BulkAdvanceButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("advance");
-    private async void BulkArchiveButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("delete");
-    private async void BulkRestoreButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("restore");
+    private async void BulkAdvanceButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ids = GetSelectedEnrollmentIds();
+        if (ids.Count == 0)
+        {
+            _feedback.ShowWarning("No Enrollments Selected", "Select at least one enrollment first.");
+            return;
+        }
+
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            $"Advance {ids.Count} Enrollment(s)?",
+            $"This will advance {ids.Count} selected enrollment record(s) to their next workflow stage.",
+            "Advance Selected"))
+        {
+            return;
+        }
+
+        await ExecuteBulkAsync("advance", sender as Button, "Advancing...");
+    }
+
+    private async void BulkArchiveButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ids = GetSelectedEnrollmentIds();
+        if (ids.Count == 0)
+        {
+            _feedback.ShowWarning("No Enrollments Selected", "Select at least one enrollment first.");
+            return;
+        }
+
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            $"Move {ids.Count} Enrollment(s) to Trash?",
+            $"The {ids.Count} selected enrollment(s) will be moved to Trash and removed from active term lists.",
+            "Move to Trash",
+            consequenceNote: "Trashed enrollments can still be restored later from the Trashed tab.",
+            isDanger: true))
+        {
+            return;
+        }
+
+        await ExecuteBulkAsync("delete", sender as Button, "Archiving...");
+    }
+
+    private async void BulkRestoreButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ids = GetSelectedEnrollmentIds();
+        if (ids.Count == 0)
+        {
+            _feedback.ShowWarning("No Enrollments Selected", "Select at least one trashed enrollment first.");
+            return;
+        }
+
+        await ExecuteBulkAsync("restore", sender as Button, "Restoring...");
+    }
 
     private async void BulkCancelButton_Click(object sender, RoutedEventArgs e)
     {
         var ids = GetSelectedEnrollmentIds();
-        if (ids.Count == 0) return;
-        var res = await _enrollmentService.RunBulkActionAsync(ids, "cancel", "Bulk cancelled by registrar");
-        ShowPageFeedback(res);
-        if (res.IsSuccess)
+        if (ids.Count == 0)
         {
-            SelectModeToggle.IsChecked = false;
-            await LoadDataAsync();
+            _feedback.ShowWarning("No Enrollments Selected", "Select at least one enrollment to cancel.");
+            return;
         }
+
+        var reason = await ActionModalHelper.PromptReasonAsync(
+            XamlRoot,
+            $"Cancel {ids.Count} Enrollment(s)",
+            "Enter the registrar reason for cancelling these selected enrollments.",
+            "Cancel Enrollments",
+            "e.g. Student withdrew before classes started",
+            minLength: 3,
+            isDanger: true);
+        if (reason is null)
+        {
+            return;
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Cancelling...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Cancelling Enrollments", $"Processing {ids.Count} selected record(s)...");
+            var res = await _enrollmentService.RunBulkActionAsync(ids, "cancel", reason);
+            if (res.IsSuccess)
+            {
+                var msg = res.Data ?? $"Cancelled {ids.Count} enrollment(s).";
+                progress.CompleteSuccess("Enrollments Cancelled", msg);
+                SetLocalInfoBar(InfoBarSeverity.Success, msg);
+                SelectModeToggle.IsChecked = false;
+                await LoadDataAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not cancel selected enrollments.";
+                progress.CompleteError("Bulk Cancel Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private async void BulkResendButton_Click(object sender, RoutedEventArgs e)
     {
         var ids = GetSelectedEnrollmentIds();
-        if (ids.Count == 0) return;
-
-        var sent = 0;
-        foreach (var id in ids)
+        if (ids.Count == 0)
         {
-            var r = await _enrollmentService.ResendAssessmentAsync(id.ToString());
-            if (r.IsSuccess) sent++;
+            _feedback.ShowWarning("No Enrollments Selected", "Select at least one enrollment first.");
+            return;
         }
-        ShowPageFeedback(ApiResult<string>.Success($"Queued assessment email resend for {sent} of {ids.Count} enrollment(s)."));
-        SelectModeToggle.IsChecked = false;
+
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            $"Resend Assessment Emails ({ids.Count})?",
+            $"Queue assessment notification emails for {ids.Count} selected enrollment(s)?",
+            "Send Emails"))
+        {
+            return;
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Sending...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Resending Assessments", $"0 of {ids.Count} sent...");
+            var sent = 0;
+            var failures = new List<string>();
+            for (var i = 0; i < ids.Count; i++)
+            {
+                var id = ids[i];
+                progress.Update($"Sending {i + 1} of {ids.Count}...");
+                var r = await _enrollmentService.ResendAssessmentAsync(id.ToString());
+                if (r.IsSuccess)
+                {
+                    sent++;
+                }
+                else
+                {
+                    failures.Add($"Enrollment #{id}: {r.ErrorMessage ?? "Failed"}");
+                }
+            }
+
+            if (failures.Count == 0)
+            {
+                var msg = $"Queued assessment email resend for all {sent} enrollment(s).";
+                progress.CompleteSuccess("Assessments Queued", msg);
+                SetLocalInfoBar(InfoBarSeverity.Success, msg);
+                SelectModeToggle.IsChecked = false;
+            }
+            else if (sent > 0)
+            {
+                var msg = $"Queued {sent} of {ids.Count} email(s); {failures.Count} failed.";
+                progress.CompleteWarning("Partial Assessment Resend", msg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Assessment Resend Results", msg, failures, isWarning: true));
+                SetLocalInfoBar(InfoBarSeverity.Warning, msg);
+            }
+            else
+            {
+                var msg = $"Could not resend assessment emails ({failures.Count} failed).";
+                progress.CompleteError("Assessment Resend Failed", failures.FirstOrDefault() ?? msg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Assessment Resend Errors", msg, failures, isError: true));
+                SetLocalInfoBar(InfoBarSeverity.Error, msg);
+            }
+        });
     }
 
     private async void PrevPageButton_Click(object sender, RoutedEventArgs e)
@@ -920,18 +1070,34 @@ public sealed partial class EnrollmentsPage : Page
         await LoadDataAsync(isSoftRefresh: true);
     }
 
-    private async Task ExecuteBulkAsync(string action)
+    private async Task ExecuteBulkAsync(string action, Button? triggerButton = null, string busyLabel = "Applying...")
     {
         var ids = GetSelectedEnrollmentIds();
-        if (ids.Count == 0) return;
-
-        var res = await _enrollmentService.RunBulkActionAsync(ids, action);
-        ShowPageFeedback(res);
-        if (res.IsSuccess)
+        if (ids.Count == 0)
         {
-            SelectModeToggle.IsChecked = false;
-            await LoadDataAsync();
+            _feedback.ShowWarning("No Enrollments Selected", "Select at least one enrollment first.");
+            return;
         }
+
+        await ActionModalHelper.RunButtonBusyAsync(triggerButton, busyLabel, async () =>
+        {
+            using var progress = _feedback.BeginProgress("Applying Bulk Action", $"Updating {ids.Count} enrollment(s)...");
+            var res = await _enrollmentService.RunBulkActionAsync(ids, action);
+            if (res.IsSuccess)
+            {
+                var msg = res.Data ?? $"Updated {ids.Count} enrollment(s).";
+                progress.CompleteSuccess("Bulk Update Complete", msg);
+                SetLocalInfoBar(InfoBarSeverity.Success, msg);
+                SelectModeToggle.IsChecked = false;
+                await LoadDataAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Bulk action failed.";
+                progress.CompleteError("Bulk Action Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     // --- Filters & View Switching ---
@@ -1035,11 +1201,19 @@ public sealed partial class EnrollmentsPage : Page
 
     // --- Helpers ---
 
-    private void ShowPageFeedback(ApiResult<string> res)
+    private void SetLocalInfoBar(InfoBarSeverity severity, string message)
     {
-        PageActionInfoBar.Severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
-        PageActionInfoBar.Message = res.IsSuccess ? (res.Data ?? "Saved.") : (res.ErrorMessage ?? "Action failed.");
+        PageActionInfoBar.Severity = severity;
+        PageActionInfoBar.Message = message;
         PageActionInfoBar.IsOpen = true;
+    }
+
+    private void ShowPageFeedback(ApiResult<string> res, string? title = null)
+    {
+        var severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
+        var msg = res.IsSuccess ? (res.Data ?? "Saved.") : (res.ErrorMessage ?? "Action failed.");
+        SetLocalInfoBar(severity, msg);
+        _feedback.Show(severity, msg, title ?? (res.IsSuccess ? "Enrollments Updated" : "Enrollment Action Failed"));
     }
 
     private static string Csv(string? value)

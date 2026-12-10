@@ -2,8 +2,10 @@ using System.Globalization;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using KoAkademyDesktop.Views.Enrollments.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI;
@@ -22,6 +24,7 @@ public sealed partial class EnrollmentEditPage : Page
 {
     private readonly EnrollmentManagementService _service;
     private readonly AppSessionContext _session;
+    private readonly AppFeedbackService _feedback;
 
     private string _enrollmentId = string.Empty;
     private List<string> _queueIds = [];
@@ -56,6 +59,7 @@ public sealed partial class EnrollmentEditPage : Page
 
         _service = App.Services.GetRequiredService<EnrollmentManagementService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         EditTimetable.SubjectClicked += OnEditTimetableClicked;
         EditTimetable.SubjectHovered += OnEditTimetableHovered;
@@ -1380,58 +1384,91 @@ public sealed partial class EnrollmentEditPage : Page
 
     private async void RecordTransactionBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_detail is null) return;
+        if (_detail is null || IsTerminalLocked) return;
         var dlg = new TransactionEditorDialog(_options?.PaymentMethods ?? [], null, _detail.Balance) { XamlRoot = XamlRoot };
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
 
-        var res = await _service.StoreTransactionAsync(_detail.Id, new StoreEnrollmentTransactionRequest(
-            dlg.ResultInvoiceNumber, dlg.ResultPaymentMethod, dlg.ResultTotalAmount, dlg.ResultDescription, dlg.ResultSettlements));
-        if (!res.IsSuccess || res.Data is null)
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Recording...", async () =>
         {
-            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not record payment.");
-            return;
-        }
-        _detail = res.Data;
-        RenderTransactions();
-        RenderDiffRail();
-        ApplyGuardsAndLocks(_detail);
-        ShowFeedback(InfoBarSeverity.Success, $"Recorded payment {dlg.ResultInvoiceNumber} ({FormatPhp(dlg.ResultTotalAmount)}).");
+            using var progress = _feedback.BeginProgress("Recording Payment", $"Posting OR {dlg.ResultInvoiceNumber} ({FormatPhp(dlg.ResultTotalAmount)})...");
+            var res = await _service.StoreTransactionAsync(_detail.Id, new StoreEnrollmentTransactionRequest(
+                dlg.ResultInvoiceNumber, dlg.ResultPaymentMethod, dlg.ResultTotalAmount, dlg.ResultDescription, dlg.ResultSettlements));
+            if (!res.IsSuccess || res.Data is null)
+            {
+                var err = res.ErrorMessage ?? "Could not record payment.";
+                progress.CompleteError("Payment Failed", err);
+                PageInfoBar.Severity = InfoBarSeverity.Error;
+                PageInfoBar.Message = err;
+                PageInfoBar.IsOpen = true;
+                return;
+            }
+            _detail = res.Data;
+            RenderTransactions();
+            RenderDiffRail();
+            ApplyGuardsAndLocks(_detail);
+            var ok = $"Recorded payment {dlg.ResultInvoiceNumber} ({FormatPhp(dlg.ResultTotalAmount)}).";
+            progress.CompleteSuccess("Payment Recorded", ok);
+            PageInfoBar.Severity = InfoBarSeverity.Success;
+            PageInfoBar.Message = ok;
+            PageInfoBar.IsOpen = true;
+        });
     }
 
     private async Task OpenEditTransactionDialogAsync(EnrollmentTransactionDto tx)
     {
-        if (_detail is null) return;
+        if (_detail is null || IsTerminalLocked) return;
         var dlg = new TransactionEditorDialog(_options?.PaymentMethods ?? [], tx) { XamlRoot = XamlRoot };
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
 
+        using var progress = _feedback.BeginProgress("Updating Payment", $"Saving changes to OR {dlg.ResultInvoiceNumber}...");
         var res = await _service.UpdateTransactionAsync(_detail.Id, tx.Id, new UpdateEnrollmentTransactionRequest(
             dlg.ResultInvoiceNumber, dlg.ResultTotalAmount, dlg.ResultPaymentMethod, dlg.ResultDescription, dlg.ResultSettlements));
         if (!res.IsSuccess || res.Data is null)
         {
-            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not update transaction.");
+            var err = res.ErrorMessage ?? "Could not update transaction.";
+            progress.CompleteError("Update Failed", err);
+            PageInfoBar.Severity = InfoBarSeverity.Error;
+            PageInfoBar.Message = err;
+            PageInfoBar.IsOpen = true;
             return;
         }
         _detail = res.Data;
         RenderTransactions();
         RenderDiffRail();
         ApplyGuardsAndLocks(_detail);
-        ShowFeedback(InfoBarSeverity.Success, $"Updated transaction {dlg.ResultInvoiceNumber} and synced balance.");
+        var ok = $"Updated transaction {dlg.ResultInvoiceNumber} and synced balance.";
+        progress.CompleteSuccess("Payment Updated", ok);
+        PageInfoBar.Severity = InfoBarSeverity.Success;
+        PageInfoBar.Message = ok;
+        PageInfoBar.IsOpen = true;
     }
 
     private async void RecalculateBalanceBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_detail is null) return;
-        var res = await _service.RecalculateBalanceAsync(_detail.Id, recomputeAssessment: false);
-        if (!res.IsSuccess || res.Data is null)
+        if (_detail is null || IsTerminalLocked) return;
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Syncing...", async () =>
         {
-            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not recalculate balance.");
-            return;
-        }
-        _detail = res.Data;
-        RenderTransactions();
-        RenderDiffRail();
-        ApplyGuardsAndLocks(_detail);
-        ShowFeedback(InfoBarSeverity.Success, $"Tuition balance synced (Balance: {FormatPhp(_detail.Balance)}).");
+            using var progress = _feedback.BeginProgress("Recalculating Balance", "Syncing tuition ledger from server...");
+            var res = await _service.RecalculateBalanceAsync(_detail.Id, recomputeAssessment: false);
+            if (!res.IsSuccess || res.Data is null)
+            {
+                var err = res.ErrorMessage ?? "Could not recalculate balance.";
+                progress.CompleteError("Recalculation Failed", err);
+                PageInfoBar.Severity = InfoBarSeverity.Error;
+                PageInfoBar.Message = err;
+                PageInfoBar.IsOpen = true;
+                return;
+            }
+            _detail = res.Data;
+            RenderTransactions();
+            RenderDiffRail();
+            ApplyGuardsAndLocks(_detail);
+            var ok = $"Tuition balance synced (Balance: {FormatPhp(_detail.Balance)}).";
+            progress.CompleteSuccess("Balance Synced", ok);
+            PageInfoBar.Severity = InfoBarSeverity.Success;
+            PageInfoBar.Message = ok;
+            PageInfoBar.IsOpen = true;
+        });
     }
 
     private void RenderHistory()
@@ -1526,8 +1563,9 @@ public sealed partial class EnrollmentEditPage : Page
 
     private async void EditNewDiscountBtn_Click(object sender, RoutedEventArgs e)
     {
-        var nameBox = new TextBox { Header = "Discount name", PlaceholderText = "e.g., Athletic Scholarship" };
-        var pctBox = new NumberBox { Header = "Discount percentage (%)", Minimum = 1, Maximum = 100, Value = 20, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
+        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
+        var nameBox = new TextBox { Header = "Discount name *", PlaceholderText = "e.g., Athletic Scholarship" };
+        var pctBox = new NumberBox { Header = "Discount percentage (%) *", Minimum = 1, Maximum = 100, Value = 20, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
         var dlg = new ContentDialog
         {
             Title = "Create Discount Preset",
@@ -1535,25 +1573,63 @@ public sealed partial class EnrollmentEditPage : Page
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot,
-            Content = new StackPanel { Spacing = 10, MinWidth = 320, Children = { nameBox, pctBox } },
+            Content = new StackPanel { Spacing = 10, MinWidth = 340, Children = { errBar, nameBox, pctBox } },
         };
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(nameBox.Text)) return;
 
-        var res = await _service.CreateDiscountPresetAsync(new CreateDiscountPresetRequest(nameBox.Text.Trim(), (int)Math.Round(SafeNum(pctBox))));
-        if (!res.IsSuccess || res.Data is null)
+        EnrollmentDiscountOptionDto? created = null;
+        dlg.PrimaryButtonClick += async (_, args) =>
         {
-            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not create discount preset.");
-            return;
+            errBar.IsOpen = false;
+            var name = nameBox.Text?.Trim();
+            var pct = (int)Math.Round(SafeNum(pctBox));
+            if (string.IsNullOrWhiteSpace(name) || pct <= 0 || pct > 100)
+            {
+                args.Cancel = true;
+                errBar.Message = "Enter a discount name and a percentage between 1 and 100.";
+                errBar.IsOpen = true;
+                return;
+            }
+
+            var deferral = args.GetDeferral();
+            dlg.IsPrimaryButtonEnabled = false;
+            try
+            {
+                var res = await _service.CreateDiscountPresetAsync(new CreateDiscountPresetRequest(name, pct));
+                if (!res.IsSuccess || res.Data is null)
+                {
+                    args.Cancel = true;
+                    errBar.Message = res.ErrorMessage ?? "Could not create discount preset.";
+                    errBar.IsOpen = true;
+                    return;
+                }
+                created = res.Data;
+            }
+            catch (Exception ex)
+            {
+                args.Cancel = true;
+                errBar.Message = ex.Message;
+                errBar.IsOpen = true;
+            }
+            finally
+            {
+                dlg.IsPrimaryButtonEnabled = true;
+                deferral.Complete();
+            }
+        };
+
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary && created is not null)
+        {
+            var list = new List<EnrollmentDiscountOptionDto>(_options?.Discounts ?? []);
+            list.Add(created);
+            if (_options is not null) _options = _options with { Discounts = list };
+            _suppressEvents = true;
+            PopulateDiscountCombo(list, created.Id);
+            EditDiscountPctBox.Value = created.Percentage;
+            _suppressEvents = false;
+            MarkDirty();
+            ScheduleFeeRecalc();
+            ShowFeedback(InfoBarSeverity.Success, $"Created discount preset '{created.Name} ({created.Percentage}%)' and applied it.");
         }
-        var list = new List<EnrollmentDiscountOptionDto>(_options?.Discounts ?? []);
-        list.Add(res.Data);
-        if (_options is not null) _options = _options with { Discounts = list };
-        _suppressEvents = true;
-        PopulateDiscountCombo(list, res.Data.Id);
-        EditDiscountPctBox.Value = res.Data.Percentage;
-        _suppressEvents = false;
-        MarkDirty();
-        ScheduleFeeRecalc();
     }
 
     private void MarkDirty()
@@ -1838,6 +1914,7 @@ public sealed partial class EnrollmentEditPage : Page
 
         SaveChangesButton.IsEnabled = false;
         SaveChangesButtonText.Text = "Saving Changes...";
+        using var progress = _feedback.BeginProgress("Saving Enrollment", $"Updating {_detail.StudentName}'s enrollment...");
         try
         {
             int? courseId = int.TryParse(GetSelectedCourseId(), out var cid) ? cid : null;
@@ -1874,17 +1951,22 @@ public sealed partial class EnrollmentEditPage : Page
             {
                 if (res.RequiresGradeLossConfirmation && !confirmGradeLoss)
                 {
+                    progress.Dispose();
                     if (await PromptGradeLossAsync(res.GradedSubjects ?? ["Graded subject"]))
                     {
                         await SaveAsync(confirmGradeLoss: true);
                     }
                     return;
                 }
-                ShowFeedback(InfoBarSeverity.Error, res.Message);
+                progress.CompleteError("Save Failed", res.Message);
+                PageInfoBar.Severity = InfoBarSeverity.Error;
+                PageInfoBar.Message = res.Message;
+                PageInfoBar.IsOpen = true;
                 return;
             }
 
             _isDirty = false;
+            progress.CompleteSuccess("Enrollment Saved", res.Message);
             EnrollmentPageFeedback.PendingResult = ApiResult<string>.Success(res.Message);
             Frame?.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(_detail.Id, _queueIds));
         }
@@ -1972,6 +2054,7 @@ public sealed partial class EnrollmentEditPage : Page
         PageInfoBar.Severity = severity;
         PageInfoBar.Message = message;
         PageInfoBar.IsOpen = true;
+        _feedback.Show(severity, message);
     }
 
     private void RenderStudentIdentityBadges(EnrollmentDetailDto d)

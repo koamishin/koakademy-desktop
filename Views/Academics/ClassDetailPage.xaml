@@ -133,10 +133,16 @@
             </StackPanel>
         </Border>
 
-        <!-- 2. Scrollable Body: Health Strip + 2-Column Operational Workspace -->
+        <!-- 2. Pinned Feedback Banner + Scrollable Body: Health Strip + 2-Column Operational Workspace -->
         <Grid Grid.Row="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
             <ProgressBar
                 x:Name="TopProgressBar"
+                Grid.Row="0"
                 Height="2.5"
                 VerticalAlignment="Top"
                 Canvas.ZIndex="20"
@@ -144,13 +150,21 @@
                 IsIndeterminate="True"
                 Visibility="Collapsed" />
 
+            <InfoBar
+                x:Name="DossierInfoBar"
+                Grid.Row="0"
+                Margin="20,10,20,0"
+                IsClosable="True"
+                IsOpen="False"
+                Severity="Informational" />
+
             <ScrollViewer
-                Padding="20,16,20,28"
+                Grid.Row="1"
+                Padding="20,14,20,28"
                 HorizontalScrollBarVisibility="Disabled"
                 HorizontalScrollMode="Disabled"
                 VerticalScrollBarVisibility="Auto">
                 <StackPanel HorizontalAlignment="Stretch" Spacing="16">
-                    <InfoBar x:Name="DossierInfoBar" IsClosable="True" IsOpen="False" Severity="Informational" />
 
                     <!-- 4-Card Operational Health Strip -->
                     <Grid ColumnSpacing="12">

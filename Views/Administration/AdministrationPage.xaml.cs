@@ -1,6 +1,8 @@
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -12,6 +14,7 @@ namespace KoAkademyDesktop.Views.Administration;
 public sealed partial class AdministrationPage : Page
 {
     private readonly AdminWorkspaceService _workspaceService;
+    private readonly AppFeedbackService _feedback;
 
     private string _activeFilter = "all";
     private List<ManagedUserItemDto> _users = [];
@@ -22,6 +25,7 @@ public sealed partial class AdministrationPage : Page
     {
         InitializeComponent();
         _workspaceService = App.Services.GetRequiredService<AdminWorkspaceService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(UsersListView, 170);
 
         Loaded += AdministrationPage_Loaded;
@@ -79,11 +83,25 @@ public sealed partial class AdministrationPage : Page
         LoadingRing.IsActive = false;
         LoadingRing.Visibility = Visibility.Collapsed;
 
+        if (!res.IsSuccess)
+        {
+            _feedback.ShowError("Users Load Failed", res.ErrorMessage ?? "Could not fetch user accounts.");
+        }
+
         _users = res.IsSuccess && res.Data is not null ? res.Data : [];
         CountText.Text = $"{_users.Count:N0} {(_users.Count == 1 ? "account" : "accounts")}";
 
         RenderTable();
         UsersListView.Opacity = 1.0;
+
+        if (AdminSplitView.IsPaneOpen && _selectedUser is not null)
+        {
+            var refreshed = _users.FirstOrDefault(u => string.Equals(u.Id, _selectedUser.Id, StringComparison.OrdinalIgnoreCase));
+            if (refreshed is not null)
+            {
+                ShowInspector(refreshed, clearActionBar: false);
+            }
+        }
     }
 
     private void RenderTable()
@@ -227,10 +245,13 @@ public sealed partial class AdministrationPage : Page
         }
     }
 
-    private void ShowInspector(ManagedUserItemDto user)
+    private void ShowInspector(ManagedUserItemDto user, bool clearActionBar = true)
     {
         _selectedUser = user;
-        ActionBar.IsOpen = false;
+        if (clearActionBar)
+        {
+            ActionBar.IsOpen = false;
+        }
 
         DetailAvatar.DisplayName = user.Name;
         DetailNameText.Text = user.Name;
@@ -265,15 +286,39 @@ public sealed partial class AdministrationPage : Page
             return;
         }
 
-        var res = await _workspaceService.RevokeUserSessionsAsync(_selectedUser.Id);
-        ActionBar.Severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
-        ActionBar.Message = res.IsSuccess ? $"Signed out all sessions for {_selectedUser.Name}." : (res.ErrorMessage ?? "Failed to revoke sessions.");
-        ActionBar.IsOpen = true;
-
-        if (res.IsSuccess)
+        var user = _selectedUser;
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Revoke All Active Sessions?",
+            $"Sign out {user.Name} ({user.Email}) from all active web and desktop devices immediately?",
+            "Revoke Sessions",
+            isDanger: true))
         {
-            await LoadDataAsync(isSoftRefresh: true);
+            return;
         }
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Revoking...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Revoking Sessions", $"Signing out active devices for {user.Name}...");
+            var res = await _workspaceService.RevokeUserSessionsAsync(user.Id);
+            if (res.IsSuccess)
+            {
+                var ok = $"Signed out all sessions for {user.Name}.";
+                progress.CompleteSuccess("Sessions Revoked", ok);
+                ActionBar.Severity = InfoBarSeverity.Success;
+                ActionBar.Message = ok;
+                ActionBar.IsOpen = true;
+                await LoadDataAsync(isSoftRefresh: true);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Failed to revoke sessions.";
+                progress.CompleteError("Revoke Failed", err);
+                ActionBar.Severity = InfoBarSeverity.Error;
+                ActionBar.Message = err;
+                ActionBar.IsOpen = true;
+            }
+        });
     }
 
     private async void ToggleSuspendButton_Click(object sender, RoutedEventArgs e)
@@ -283,32 +328,47 @@ public sealed partial class AdministrationPage : Page
             return;
         }
 
-        var actionWord = _selectedUser.IsSuspended ? "restore" : "suspend";
-        var dialog = new ContentDialog
-        {
-            Title = _selectedUser.IsSuspended ? "Restore Account" : "Suspend Account",
-            Content = $"Are you sure you want to {actionWord} {_selectedUser.Name}?",
-            PrimaryButtonText = _selectedUser.IsSuspended ? "Restore" : "Suspend",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = XamlRoot,
-        };
-
-        var confirmed = await dialog.ShowAsync();
-        if (confirmed != ContentDialogResult.Primary)
+        var user = _selectedUser;
+        var actionWord = user.IsSuspended ? "restore" : "suspend";
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            user.IsSuspended ? "Restore Account?" : "Suspend Account?",
+            $"Are you sure you want to {actionWord} {user.Name} ({user.Email})?",
+            user.IsSuspended ? "Restore Account" : "Suspend Account",
+            consequenceNote: user.IsSuspended
+                ? "The user will be able to sign in again."
+                : "The user will be blocked from signing in until restored.",
+            isDanger: !user.IsSuspended))
         {
             return;
         }
 
-        var res = await _workspaceService.ToggleSuspendUserAsync(_selectedUser.Id);
-        ActionBar.Severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
-        ActionBar.Message = res.IsSuccess ? "Account access updated." : (res.ErrorMessage ?? "Could not update account.");
-        ActionBar.IsOpen = true;
-
-        if (res.IsSuccess)
+        await ActionModalHelper.RunButtonBusyAsync(ToggleSuspendButton, user.IsSuspended ? "Restoring..." : "Suspending...", async () =>
         {
-            await LoadDataAsync(isSoftRefresh: true);
-        }
+            using var progress = _feedback.BeginProgress(
+                user.IsSuspended ? "Restoring Account" : "Suspending Account",
+                $"Updating access for {user.Name}...");
+            var res = await _workspaceService.ToggleSuspendUserAsync(user.Id);
+            if (res.IsSuccess)
+            {
+                var ok = user.IsSuspended
+                    ? $"Restored account access for {user.Name}."
+                    : $"Suspended account access for {user.Name}.";
+                progress.CompleteSuccess(user.IsSuspended ? "Account Restored" : "Account Suspended", ok);
+                ActionBar.Severity = InfoBarSeverity.Success;
+                ActionBar.Message = ok;
+                ActionBar.IsOpen = true;
+                await LoadDataAsync(isSoftRefresh: true);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not update account.";
+                progress.CompleteError("Update Failed", err);
+                ActionBar.Severity = InfoBarSeverity.Error;
+                ActionBar.Message = err;
+                ActionBar.IsOpen = true;
+            }
+        });
     }
 
     private async void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)

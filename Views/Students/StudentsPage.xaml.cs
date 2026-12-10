@@ -6,6 +6,7 @@ using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
 using KoAkademyDesktop.Views.Enrollments;
@@ -27,6 +28,7 @@ public sealed partial class StudentsPage : Page
     private readonly StudentManagementService _studentService;
     private readonly DesktopDocumentService _documentService;
     private readonly AppSessionContext _session;
+    private readonly AppFeedbackService _feedback;
 
     private readonly (string Key, string Label, string Glyph, string ToneKey)[] _triageQueues =
     [
@@ -87,6 +89,7 @@ public sealed partial class StudentsPage : Page
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
         _documentService = App.Services.GetRequiredService<DesktopDocumentService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(StudentsListView, 170);
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(MasterRosterListView, 170);
@@ -1967,7 +1970,12 @@ public sealed partial class StudentsPage : Page
 
         MasterDossierEmptyPanel.Visibility = Visibility.Collapsed;
         MasterDossierContentGrid.Visibility = Visibility.Visible;
-        MasterActionInfoBar.IsOpen = false;
+        if (changed)
+        {
+            _selectedDetail = null;
+            MasterActionInfoBar.IsOpen = false;
+            MasterQuickSaveButton.IsEnabled = false;
+        }
 
         if (changed)
         {
@@ -2377,15 +2385,34 @@ public sealed partial class StudentsPage : Page
     {
         if (_selectedDetail is null) return;
 
-        var nextStatus = MasterQuickStatusCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? _selectedDetail.StatusKey) : _selectedDetail.StatusKey;
-        var nextYear = MasterQuickYearCombo.SelectedItem is ComboBoxItem yi && int.TryParse(yi.Tag?.ToString(), out var y) ? y : _selectedDetail.AcademicYear;
+        var detail = _selectedDetail;
+        var nextStatus = MasterQuickStatusCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? detail.StatusKey) : detail.StatusKey;
+        var nextYear = MasterQuickYearCombo.SelectedItem is ComboBoxItem yi && int.TryParse(yi.Tag?.ToString(), out var y) ? y : detail.AcademicYear;
 
-        MasterQuickSaveButton.IsEnabled = false;
-        var res = await _studentService.QuickUpdateStudentAsync(_selectedDetail.Id, nextStatus, nextYear);
-        ShowActionResult(res);
-        if (res.IsSuccess)
+        var succeeded = false;
+        await ActionModalHelper.RunButtonBusyAsync(MasterQuickSaveButton, "Saving...", async () =>
         {
-            await LoadStudentsAsync(_selectedDetail.Id, isSoftRefresh: true);
+            using var progress = _feedback.BeginProgress("Updating Student", $"Saving status & year level for {detail.FullName}...");
+            var res = await _studentService.QuickUpdateStudentAsync(detail.Id, nextStatus, nextYear);
+            if (res.IsSuccess)
+            {
+                succeeded = true;
+                var msg = res.Data ?? $"Updated {detail.FullName}.";
+                progress.CompleteSuccess("Student Updated", msg);
+                SetActionInfoBarOnly(InfoBarSeverity.Success, msg);
+                await LoadStudentsAsync(detail.Id, isSoftRefresh: true);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not update student.";
+                progress.CompleteError("Update Failed", err);
+                SetActionInfoBarOnly(InfoBarSeverity.Error, err);
+            }
+        }, restoreEnabled: true);
+
+        if (succeeded)
+        {
+            MasterQuickSaveButton.IsEnabled = false;
         }
     }
 
@@ -2396,38 +2423,69 @@ public sealed partial class StudentsPage : Page
             return;
         }
 
+        var detail = _selectedDetail;
         var nextCleared = MasterClearanceToggle.IsOn;
-        if (nextCleared == _selectedDetail.IsCleared)
+        if (nextCleared == detail.IsCleared)
         {
             return;
         }
 
         MasterClearanceToggle.IsEnabled = false;
-        var res = await _studentService.ManageClearanceAsync(
-            _selectedDetail.Id,
-            nextCleared,
-            nextCleared ? "Cleared via Desktop" : "Marked pending via Desktop");
-        MasterClearanceToggle.IsEnabled = true;
-        ShowActionResult(res);
-        if (res.IsSuccess)
+        using var progress = _feedback.BeginProgress(
+            nextCleared ? "Clearing Student" : "Updating Clearance",
+            $"Updating term clearance for {detail.FullName}...");
+        try
         {
-            await LoadStudentsAsync(_selectedDetail.Id, isSoftRefresh: true);
+            var res = await _studentService.ManageClearanceAsync(
+                detail.Id,
+                nextCleared,
+                nextCleared ? "Cleared via Desktop" : "Marked pending via Desktop");
+            if (res.IsSuccess)
+            {
+                var msg = res.Data ?? (nextCleared ? $"{detail.FullName} marked cleared." : $"{detail.FullName} clearance reverted to pending.");
+                progress.CompleteSuccess("Clearance Updated", msg);
+                SetActionInfoBarOnly(InfoBarSeverity.Success, msg);
+                await LoadStudentsAsync(detail.Id, isSoftRefresh: true);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not update term clearance.";
+                progress.CompleteError("Clearance Failed", err);
+                SetActionInfoBarOnly(InfoBarSeverity.Error, err);
+                _suppressMasterClearanceToggle = true;
+                MasterClearanceToggle.IsOn = detail.IsCleared;
+                _suppressMasterClearanceToggle = false;
+            }
         }
-        else
+        finally
         {
-            _suppressMasterClearanceToggle = true;
-            MasterClearanceToggle.IsOn = _selectedDetail.IsCleared;
-            _suppressMasterClearanceToggle = false;
+            MasterClearanceToggle.IsEnabled = true;
         }
     }
 
     private async void MasterProvisionPortal_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedDetail is null) return;
-        var mode = _selectedDetail.LinkedUser is null ? "create" : "repair";
-        var res = await _studentService.ProvisionPortalAccountAsync(_selectedDetail.Id, _selectedDetail.Email, mode, MasterPortalSendResetToggle.IsOn);
-        ShowActionResult(res);
-        if (res.IsSuccess) await LoadStudentsAsync(_selectedDetail.Id, isSoftRefresh: true);
+        var detail = _selectedDetail;
+        var mode = detail.LinkedUser is null ? "create" : "repair";
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, mode == "create" ? "Provisioning..." : "Resyncing...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Portal Account", $"Syncing portal account for {detail.FullName}...");
+            var res = await _studentService.ProvisionPortalAccountAsync(detail.Id, detail.Email, mode, MasterPortalSendResetToggle.IsOn);
+            if (res.IsSuccess)
+            {
+                var msg = res.Data ?? $"Portal account updated for {detail.FullName}.";
+                progress.CompleteSuccess("Portal Account Ready", msg);
+                SetActionInfoBarOnly(InfoBarSeverity.Success, msg);
+                await LoadStudentsAsync(detail.Id, isSoftRefresh: true);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not provision portal account.";
+                progress.CompleteError("Portal Action Failed", err);
+                SetActionInfoBarOnly(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private void MasterCopyIdButton_Click(object sender, RoutedEventArgs e)
@@ -2812,12 +2870,36 @@ public sealed partial class StudentsPage : Page
                 VerticalAlignment = VerticalAlignment.Center,
             };
             var holdId = hold.Id;
+            var holdTitle = hold.Title;
             releaseBtn.Click += async (_, _) =>
             {
-                releaseBtn.IsEnabled = false;
-                var res = await _studentService.ReleaseHoldAsync(studentId, holdId, $"Released via {BrandConfig.AppName}");
-                ShowActionResult(res);
-                if (res.IsSuccess) await LoadStudentsAsync(studentId, isSoftRefresh: true);
+                if (!await ActionModalHelper.ConfirmAsync(
+                    XamlRoot,
+                    "Release Student Hold?",
+                    $"Release the hold \"{holdTitle}\" on this student record?",
+                    "Release Hold"))
+                {
+                    return;
+                }
+
+                await ActionModalHelper.RunButtonBusyAsync(releaseBtn, "Releasing...", async () =>
+                {
+                    using var progress = _feedback.BeginProgress("Releasing Hold", $"Clearing \"{holdTitle}\"...");
+                    var res = await _studentService.ReleaseHoldAsync(studentId, holdId, $"Released via {BrandConfig.AppName}");
+                    if (res.IsSuccess)
+                    {
+                        var msg = res.Data ?? $"Hold \"{holdTitle}\" released.";
+                        progress.CompleteSuccess("Hold Released", msg);
+                        SetActionInfoBarOnly(InfoBarSeverity.Success, msg);
+                        await LoadStudentsAsync(studentId, isSoftRefresh: true);
+                    }
+                    else
+                    {
+                        var err = res.ErrorMessage ?? "Could not release hold.";
+                        progress.CompleteError("Release Failed", err);
+                        SetActionInfoBarOnly(InfoBarSeverity.Error, err);
+                    }
+                });
             };
 
             Grid.SetColumn(left, 0);
@@ -2849,15 +2931,34 @@ public sealed partial class StudentsPage : Page
             return;
         }
 
-        var nextStatus = DrawerQuickStatusCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? _selectedDetail.StatusKey) : _selectedDetail.StatusKey;
-        var nextYear = DrawerQuickYearCombo.SelectedItem is ComboBoxItem yi && int.TryParse(yi.Tag?.ToString(), out var y) ? y : _selectedDetail.AcademicYear;
+        var detail = _selectedDetail;
+        var nextStatus = DrawerQuickStatusCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? detail.StatusKey) : detail.StatusKey;
+        var nextYear = DrawerQuickYearCombo.SelectedItem is ComboBoxItem yi && int.TryParse(yi.Tag?.ToString(), out var y) ? y : detail.AcademicYear;
 
-        DrawerQuickSaveButton.IsEnabled = false;
-        var res = await _studentService.QuickUpdateStudentAsync(_selectedDetail.Id, nextStatus, nextYear);
-        ShowActionResult(res);
-        if (res.IsSuccess)
+        var succeeded = false;
+        await ActionModalHelper.RunButtonBusyAsync(DrawerQuickSaveButton, "Saving...", async () =>
         {
-            await LoadStudentsAsync(_selectedDetail.Id);
+            using var progress = _feedback.BeginProgress("Updating Student", $"Saving status & year level for {detail.FullName}...");
+            var res = await _studentService.QuickUpdateStudentAsync(detail.Id, nextStatus, nextYear);
+            if (res.IsSuccess)
+            {
+                succeeded = true;
+                var msg = res.Data ?? $"Updated {detail.FullName}.";
+                progress.CompleteSuccess("Student Updated", msg);
+                SetActionInfoBarOnly(InfoBarSeverity.Success, msg);
+                await LoadStudentsAsync(detail.Id);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not update student.";
+                progress.CompleteError("Update Failed", err);
+                SetActionInfoBarOnly(InfoBarSeverity.Error, err);
+            }
+        }, restoreEnabled: true);
+
+        if (succeeded)
+        {
+            DrawerQuickSaveButton.IsEnabled = false;
         }
     }
 
@@ -3251,7 +3352,7 @@ public sealed partial class StudentsPage : Page
         string? GetQuickDobIso() => dobPicker.Date?.DateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
         var checkDuplicatesChecked = false;
-        dialog.PrimaryButtonClick += async (_, args) =>
+        async Task ValidateQuickWalkInAsync(ContentDialogButtonClickEventArgs args)
         {
             var deferral = args.GetDeferral();
             try
@@ -3285,7 +3386,10 @@ public sealed partial class StudentsPage : Page
             {
                 deferral.Complete();
             }
-        };
+        }
+
+        dialog.PrimaryButtonClick += async (_, args) => await ValidateQuickWalkInAsync(args);
+        dialog.SecondaryButtonClick += async (_, args) => await ValidateQuickWalkInAsync(args);
 
         var confirmed = await dialog.ShowAsync();
         if (confirmed != ContentDialogResult.Primary && confirmed != ContentDialogResult.Secondary)
@@ -3293,15 +3397,12 @@ public sealed partial class StudentsPage : Page
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(firstBox.Text) || string.IsNullOrWhiteSpace(lastBox.Text))
-        {
-            ShowPageActionResult(ApiResult<string>.Failure("First name and last name are required."));
-            return;
-        }
-
         int? courseId = courseCombo.SelectedItem is ComboBoxItem ci && int.TryParse(ci.Tag?.ToString(), out var parsedCourse) ? parsedCourse : null;
         var yearVal = yearCombo.SelectedItem is ComboBoxItem yi && int.TryParse(yi.Tag?.ToString(), out var y) ? y : 1;
         var statusVal = statusCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? "enrolled") : "enrolled";
+
+        var fullNamePreview = $"{firstBox.Text.Trim()} {lastBox.Text.Trim()}".Trim();
+        using var progress = _feedback.BeginProgress("Registering Student", $"Creating record for {fullNamePreview}...");
 
         var req = new CreateStudentRequest(
             StudentId: autoIdSwitch.IsOn || string.IsNullOrWhiteSpace(idBox.Text) ? null : idBox.Text.Trim(),
@@ -3324,12 +3425,14 @@ public sealed partial class StudentsPage : Page
             SendActivationLink: portalSwitch.IsOn && activationSwitch.IsOn);
 
         var res = await _studentService.CreateStudentWithIdAsync(req);
-        ShowPageActionResult(res.IsSuccess
-            ? ApiResult<string>.Success(res.Data.Message)
-            : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not create student."));
-
         if (res.IsSuccess)
         {
+            var msg = res.Data.Message;
+            progress.CompleteSuccess("Student Created", msg);
+            PageActionInfoBar.Severity = InfoBarSeverity.Success;
+            PageActionInfoBar.Message = msg;
+            PageActionInfoBar.IsOpen = true;
+
             if (confirmed == ContentDialogResult.Secondary)
             {
                 Frame?.Navigate(typeof(EnrollmentCreatePage), new EnrollmentCreateNavArgs(PreselectStudentId: res.Data.CreatedId));
@@ -3338,6 +3441,14 @@ public sealed partial class StudentsPage : Page
             {
                 await LoadStudentsAsync();
             }
+        }
+        else
+        {
+            var err = res.ErrorMessage ?? "Could not create student.";
+            progress.CompleteError("Registration Failed", err);
+            PageActionInfoBar.Severity = InfoBarSeverity.Error;
+            PageActionInfoBar.Message = err;
+            PageActionInfoBar.IsOpen = true;
         }
     }
 
@@ -3387,8 +3498,10 @@ public sealed partial class StudentsPage : Page
             if (presetCombo.SelectedItem is string s) reasonBox.Text = s;
         };
 
+        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
         var notifyCheck = new CheckBox { Content = "Notify student to upload a replacement", IsChecked = true };
         var body = new StackPanel { Width = 400, Spacing = 10 };
+        body.Children.Add(errBar);
         body.Children.Add(presetCombo);
         body.Children.Add(reasonBox);
         body.Children.Add(notifyCheck);
@@ -3403,11 +3516,34 @@ public sealed partial class StudentsPage : Page
             XamlRoot = XamlRoot,
         };
 
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(reasonBox.Text))
+        dlg.PrimaryButtonClick += (_, args) =>
         {
+            if (string.IsNullOrWhiteSpace(reasonBox.Text))
+            {
+                args.Cancel = true;
+                errBar.Message = "Enter a rejection reason so the student knows what to re-upload.";
+                errBar.IsOpen = true;
+                reasonBox.Focus(FocusState.Programmatic);
+            }
+        };
+
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        {
+            using var progress = _feedback.BeginProgress("Rejecting Document", $"Returning {slot.Label}...");
             var res = await _studentService.ReviewDocumentSlotAsync(studentId, slot.Key, "reject", reasonBox.Text.Trim(), notifyCheck.IsChecked == true);
-            ShowActionResult(res.IsSuccess ? ApiResult<string>.Success($"Rejected {slot.Label}.") : ApiResult<string>.Failure(res.ErrorMessage ?? "Failed."));
-            if (res.IsSuccess) await LoadStudentsAsync(studentId);
+            if (res.IsSuccess)
+            {
+                var ok = $"Rejected {slot.Label}.";
+                progress.CompleteSuccess("Document Rejected", ok);
+                SetActionInfoBarOnly(InfoBarSeverity.Success, ok);
+                await LoadStudentsAsync(studentId, isSoftRefresh: true);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not reject document.";
+                progress.CompleteError("Reject Failed", err);
+                SetActionInfoBarOnly(InfoBarSeverity.Error, err);
+            }
         }
     }
 
@@ -3432,11 +3568,28 @@ public sealed partial class StudentsPage : Page
             var file = await picker.PickSingleFileAsync();
             if (file is null) return;
 
+            using var progress = _feedback.BeginProgress("Uploading Document", $"Uploading {file.Name}...");
             var bytes = await File.ReadAllBytesAsync(file.Path);
-            var ct = file.FileType.Equals(".pdf", StringComparison.OrdinalIgnoreCase) ? "application/pdf" : "image/jpeg";
+            var ct = file.FileType.ToLowerInvariant() switch
+            {
+                ".pdf" => "application/pdf",
+                ".png" => "image/png",
+                _ => "image/jpeg",
+            };
             var res = await _studentService.UploadFixedDocumentAsync(studentId, slotKey, file.Name, bytes, ct);
-            ShowActionResult(res.IsSuccess ? ApiResult<string>.Success($"Uploaded and verified {file.Name}.") : ApiResult<string>.Failure(res.ErrorMessage ?? "Upload failed."));
-            if (res.IsSuccess) await LoadStudentsAsync(studentId);
+            if (res.IsSuccess)
+            {
+                var ok = $"Uploaded and verified {file.Name}.";
+                progress.CompleteSuccess("Document Uploaded", ok);
+                SetActionInfoBarOnly(InfoBarSeverity.Success, ok);
+                await LoadStudentsAsync(studentId, isSoftRefresh: true);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Upload failed.";
+                progress.CompleteError("Upload Failed", err);
+                SetActionInfoBarOnly(InfoBarSeverity.Error, err);
+            }
         }
         catch (Exception ex)
         {
@@ -3543,7 +3696,9 @@ public sealed partial class StudentsPage : Page
         var blockAddDropCheck = new CheckBox { Content = "Block Add / Drop", IsChecked = true };
         var blockGradesCheck = new CheckBox { Content = "Block Grade Release", IsChecked = true };
 
+        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
         var body = new StackPanel { Width = 390, Spacing = 10 };
+        body.Children.Add(errBar);
         body.Children.Add(titleBox);
         body.Children.Add(officeCombo);
         body.Children.Add(severityCombo);
@@ -3562,13 +3717,26 @@ public sealed partial class StudentsPage : Page
             XamlRoot = XamlRoot,
         };
 
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(titleBox.Text))
+        dialog.PrimaryButtonClick += (_, args) =>
         {
+            if (string.IsNullOrWhiteSpace(titleBox.Text))
+            {
+                args.Cancel = true;
+                errBar.Message = "Hold Title is required before placing a hold.";
+                errBar.IsOpen = true;
+                titleBox.Focus(FocusState.Programmatic);
+            }
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            var detail = _selectedDetail;
             var office = officeCombo.SelectedItem is ComboBoxItem oi ? (oi.Tag?.ToString() ?? "registrar") : "registrar";
             var severity = severityCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? "blocking") : "blocking";
 
+            using var progress = _feedback.BeginProgress("Placing Hold", $"Recording hold on {detail.FullName}...");
             var res = await _studentService.PlaceHoldAsync(
-                _selectedDetail.Id,
+                detail.Id,
                 titleBox.Text.Trim(),
                 office,
                 severity,
@@ -3576,25 +3744,53 @@ public sealed partial class StudentsPage : Page
                 blockEnrollCheck.IsChecked == true,
                 blockAddDropCheck.IsChecked == true,
                 blockGradesCheck.IsChecked == true);
-            ShowActionResult(res);
-            if (res.IsSuccess) await LoadStudentsAsync(_selectedDetail.Id);
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? $"Hold placed on {detail.FullName}.";
+                progress.CompleteSuccess("Hold Placed", ok);
+                SetActionInfoBarOnly(InfoBarSeverity.Success, ok);
+                await LoadStudentsAsync(detail.Id, isSoftRefresh: true);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not place hold.";
+                progress.CompleteError("Hold Failed", err);
+                SetActionInfoBarOnly(InfoBarSeverity.Error, err);
+            }
         }
     }
 
     private async void MenuPortalAccount_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedDetail is null) return;
-        var mode = _selectedDetail.LinkedUser is null ? "create" : "repair";
-        var res = await _studentService.ProvisionPortalAccountAsync(_selectedDetail.Id, _selectedDetail.Email, mode, PortalSendResetCheckBox.IsChecked == true);
-        ShowActionResult(res);
-        if (res.IsSuccess) await LoadStudentsAsync(_selectedDetail.Id);
+        var detail = _selectedDetail;
+        var mode = detail.LinkedUser is null ? "create" : "repair";
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, mode == "create" ? "Provisioning..." : "Resyncing...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Portal Account", $"Syncing portal access for {detail.FullName}...");
+            var res = await _studentService.ProvisionPortalAccountAsync(detail.Id, detail.Email, mode, PortalSendResetCheckBox.IsChecked == true);
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? $"Portal account synced for {detail.FullName}.";
+                progress.CompleteSuccess("Portal Account Ready", ok);
+                SetActionInfoBarOnly(InfoBarSeverity.Success, ok);
+                await LoadStudentsAsync(detail.Id, isSoftRefresh: true);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Portal provisioning failed.";
+                progress.CompleteError("Portal Action Failed", err);
+                SetActionInfoBarOnly(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private async void MenuArchive_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedStudentId is not null)
         {
-            await ConfirmAndTrashStudentAsync(_selectedStudentId, DetailNameText.Text);
+            var name = _selectedDetail?.FullName ?? (_viewMode == "split" ? MasterDetailNameText.Text : DetailNameText.Text);
+            await ConfirmAndTrashStudentAsync(_selectedStudentId, string.IsNullOrWhiteSpace(name) ? "this student" : name);
         }
     }
 
@@ -3643,7 +3839,8 @@ public sealed partial class StudentsPage : Page
     {
         if (_selectedStudentId is not null)
         {
-            await ConfirmAndForceDeleteStudentAsync(_selectedStudentId, DetailNameText.Text);
+            var name = _selectedDetail?.FullName ?? (_viewMode == "split" ? MasterDetailNameText.Text : DetailNameText.Text);
+            await ConfirmAndForceDeleteStudentAsync(_selectedStudentId, string.IsNullOrWhiteSpace(name) ? "this student" : name);
         }
     }
 
@@ -3765,10 +3962,39 @@ public sealed partial class StudentsPage : Page
     private async void BulkRemindDocsButton_Click(object sender, RoutedEventArgs e)
     {
         var ids = GetSelectedStudentNumericIds();
-        if (ids.Count == 0) return;
-        var res = await _studentService.SendBulkDocumentRemindersAsync(ids);
-        ShowPageActionResult(res);
-        if (res.IsSuccess) SelectModeToggle.IsChecked = false;
+        if (ids.Count == 0)
+        {
+            _feedback.ShowWarning("No Students Selected", "Select at least one student first.");
+            return;
+        }
+
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            $"Send Document Reminders ({ids.Count})?",
+            $"Queue missing-document reminder emails for {ids.Count} selected student(s)?",
+            "Send Reminders"))
+        {
+            return;
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Sending...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Sending Reminders", $"Notifying {ids.Count} student(s)...");
+            var res = await _studentService.SendBulkDocumentRemindersAsync(ids);
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? $"Sent reminders to {ids.Count} student(s).";
+                progress.CompleteSuccess("Reminders Sent", ok);
+                SetPageInfoBarOnly(InfoBarSeverity.Success, ok);
+                SelectModeToggle.IsChecked = false;
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not send document reminders.";
+                progress.CompleteError("Reminder Failed", err);
+                SetPageInfoBarOnly(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private async void BulkPortalButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("provision_portal");
@@ -3776,8 +4002,13 @@ public sealed partial class StudentsPage : Page
     private async void BulkEmailButton_Click(object sender, RoutedEventArgs e)
     {
         var ids = GetSelectedStudentNumericIds();
-        if (ids.Count == 0) return;
+        if (ids.Count == 0)
+        {
+            _feedback.ShowWarning("No Students Selected", "Select at least one student first.");
+            return;
+        }
 
+        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
         var subjectBox = new TextBox
         {
             Header = "Subject *",
@@ -3793,6 +4024,7 @@ public sealed partial class StudentsPage : Page
         };
 
         var body = new StackPanel { Width = 440, Spacing = 10 };
+        body.Children.Add(errBar);
         body.Children.Add(new TextBlock
         {
             Text = $"Sending email to {ids.Count} selected student(s).",
@@ -3811,11 +4043,36 @@ public sealed partial class StudentsPage : Page
             XamlRoot = XamlRoot,
         };
 
+        dlg.PrimaryButtonClick += (_, args) =>
+        {
+            if (string.IsNullOrWhiteSpace(subjectBox.Text) || string.IsNullOrWhiteSpace(msgBox.Text))
+            {
+                args.Cancel = true;
+                errBar.Message = "Both email subject and message are required.";
+                errBar.IsOpen = true;
+            }
+        };
+
         if (await dlg.ShowAsync() == ContentDialogResult.Primary)
         {
-            var res = await _studentService.SendBulkEmailAsync(ids, subjectBox.Text, msgBox.Text);
-            ShowPageActionResult(res);
-            if (res.IsSuccess) SelectModeToggle.IsChecked = false;
+            await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Sending...", async () =>
+            {
+                using var progress = _feedback.BeginProgress("Sending Bulk Email", $"Queuing message for {ids.Count} student(s)...");
+                var res = await _studentService.SendBulkEmailAsync(ids, subjectBox.Text.Trim(), msgBox.Text.Trim());
+                if (res.IsSuccess)
+                {
+                    var ok = res.Data ?? $"Queued email to {ids.Count} student(s).";
+                    progress.CompleteSuccess("Bulk Email Queued", ok);
+                    SetPageInfoBarOnly(InfoBarSeverity.Success, ok);
+                    SelectModeToggle.IsChecked = false;
+                }
+                else
+                {
+                    var err = res.ErrorMessage ?? "Could not send bulk email.";
+                    progress.CompleteError("Email Failed", err);
+                    SetPageInfoBarOnly(InfoBarSeverity.Error, err);
+                }
+            });
         }
     }
 
@@ -3824,27 +4081,51 @@ public sealed partial class StudentsPage : Page
         var selected = GetSelectedStudents();
         if (selected.Count == 0) return;
 
-        var sb = new StringBuilder();
-        sb.AppendLine("Student ID,Full Name,Email,Phone,Program,Year Level,Status,Docs,Balance,Cleared,Portal Account");
-        foreach (var s in selected)
+        try
         {
-            sb.AppendLine(string.Join(",", new[]
+            var sb = new StringBuilder();
+            sb.AppendLine("Student ID,Full Name,Email,Phone,Program,Year Level,Status,Docs,Balance,Cleared,Portal Account");
+            foreach (var s in selected)
             {
-                Csv(s.StudentId), Csv(s.FullName), Csv(s.Email), Csv(s.Phone),
-                Csv(s.Program), Csv(s.YearLevel), Csv(s.Status), Csv(s.DocsBadgeText),
-                s.Balance.ToString("F2", CultureInfo.InvariantCulture),
-                s.IsCleared ? "Cleared" : "Not Cleared",
-                s.HasPortalAccount ? "Linked" : "Not Provisioned",
-            }));
-        }
+                sb.AppendLine(string.Join(",", new[]
+                {
+                    Csv(s.StudentId), Csv(s.FullName), Csv(s.Email), Csv(s.Phone),
+                    Csv(s.Program), Csv(s.YearLevel), Csv(s.Status), Csv(s.DocsBadgeText),
+                    s.Balance.ToString("F2", CultureInfo.InvariantCulture),
+                    s.IsCleared ? "Cleared" : "Not Cleared",
+                    s.HasPortalAccount ? "Linked" : "Not Provisioned",
+                }));
+            }
 
-        var path = await DesktopDocumentService.SaveToDownloadsAsync(
-            Encoding.UTF8.GetBytes(sb.ToString()),
-            $"KoAkademy_Students_{DateTime.Now:yyyyMMdd_HHmm}.csv");
-        ShowPageActionResult(ApiResult<string>.Success($"Exported {selected.Count} student(s) to {path}"));
+            var path = await DesktopDocumentService.SaveToDownloadsAsync(
+                Encoding.UTF8.GetBytes(sb.ToString()),
+                $"KoAkademy_Students_{DateTime.Now:yyyyMMdd_HHmm}.csv");
+            var fileName = Path.GetFileName(path);
+            SetPageInfoBarOnly(InfoBarSeverity.Success, $"Exported {selected.Count} student(s) to {path}");
+            _feedback.ShowSuccess("Students Exported", $"Exported {selected.Count} student(s) to {fileName}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
+        }
+        catch (Exception ex)
+        {
+            ShowPageActionResult(ApiResult<string>.Failure($"Could not export students CSV: {ex.Message}"));
+        }
     }
 
-    private async void BulkArchiveButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("archive");
+    private async void BulkArchiveButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ids = GetSelectedStudentNumericIds();
+        if (ids.Count == 0) return;
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            $"Move {ids.Count} Student(s) to Trash?",
+            $"Archive {ids.Count} selected student record(s) to the Trashed queue?",
+            "Move to Trash",
+            consequenceNote: "Archived students can be restored later from the Trashed triage queue.",
+            isDanger: true))
+        {
+            return;
+        }
+        await ExecuteBulkAsync("archive");
+    }
 
     private async void BulkRestoreButton_Click(object sender, RoutedEventArgs e) => await ExecuteBulkAsync("restore");
 
@@ -3912,14 +4193,37 @@ public sealed partial class StudentsPage : Page
         string? confirmText = null)
     {
         var ids = GetSelectedStudentNumericIds();
-        if (ids.Count == 0) return;
-
-        var res = await _studentService.RunBulkActionAsync(ids, action, status, null, targetYearLevel, force, confirmText);
-        ShowPageActionResult(res);
-        if (res.IsSuccess)
+        if (ids.Count == 0)
         {
-            SelectModeToggle.IsChecked = false;
-            await LoadStudentsAsync();
+            _feedback.ShowWarning("No Students Selected", "Select at least one valid student record first.");
+            return;
+        }
+
+        BulkActionBar.IsHitTestVisible = false;
+        BulkActionBar.Opacity = 0.65;
+        using var progress = _feedback.BeginProgress("Applying Bulk Action", $"Updating {ids.Count} selected student(s)...");
+        try
+        {
+            var res = await _studentService.RunBulkActionAsync(ids, action, status, null, targetYearLevel, force, confirmText);
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? $"Updated {ids.Count} student(s).";
+                progress.CompleteSuccess("Bulk Update Complete", ok);
+                SetPageInfoBarOnly(InfoBarSeverity.Success, ok);
+                SelectModeToggle.IsChecked = false;
+                await LoadStudentsAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Bulk action failed.";
+                progress.CompleteError("Bulk Action Failed", err);
+                SetPageInfoBarOnly(InfoBarSeverity.Error, err);
+            }
+        }
+        finally
+        {
+            BulkActionBar.IsHitTestVisible = true;
+            BulkActionBar.Opacity = 1.0;
         }
     }
 
@@ -4163,30 +4467,49 @@ public sealed partial class StudentsPage : Page
         }
     }
 
-    private void ShowActionResult(ApiResult<string> result)
+    private void SetActionInfoBarOnly(InfoBarSeverity severity, string message)
     {
-        var severity = result.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
-        var message = result.IsSuccess ? (result.Data ?? "Saved.") : (result.ErrorMessage ?? "Action failed.");
-
         if (_viewMode == "split")
         {
             MasterActionInfoBar.Severity = severity;
             MasterActionInfoBar.Message = message;
             MasterActionInfoBar.IsOpen = true;
         }
-        else
+        else if (InspectorSplitView.IsPaneOpen)
         {
             ActionInfoBar.Severity = severity;
             ActionInfoBar.Message = message;
             ActionInfoBar.IsOpen = true;
         }
+        else
+        {
+            SetPageInfoBarOnly(severity, message);
+        }
+    }
+
+    private void SetPageInfoBarOnly(InfoBarSeverity severity, string message)
+    {
+        PageActionInfoBar.Severity = severity;
+        PageActionInfoBar.Message = message;
+        PageActionInfoBar.IsOpen = true;
+    }
+
+    private void ShowActionResult(ApiResult<string> result)
+    {
+        var severity = result.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
+        var message = result.IsSuccess ? (result.Data ?? "Saved.") : (result.ErrorMessage ?? "Action failed.");
+
+        SetActionInfoBarOnly(severity, message);
+        _feedback.Show(severity, message, result.IsSuccess ? "Student Updated" : "Student Action Failed");
     }
 
     private void ShowPageActionResult(ApiResult<string> result)
     {
-        PageActionInfoBar.Severity = result.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
-        PageActionInfoBar.Message = result.IsSuccess ? (result.Data ?? "Saved.") : (result.ErrorMessage ?? "Action failed.");
-        PageActionInfoBar.IsOpen = true;
+        var severity = result.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
+        var message = result.IsSuccess ? (result.Data ?? "Saved.") : (result.ErrorMessage ?? "Action failed.");
+
+        SetPageInfoBarOnly(severity, message);
+        _feedback.Show(severity, message, result.IsSuccess ? "Students Updated" : "Student Action Failed");
     }
 
     private TextBlock CreateMutedLabel(string text) =>

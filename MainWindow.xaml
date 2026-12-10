@@ -4,6 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:auth="using:KoAkademyDesktop.Views.Auth"
+    xmlns:common="using:KoAkademyDesktop.Views.Common"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     Title="KoAkademy"
@@ -726,6 +727,13 @@
                 </StackPanel>
             </Grid>
         </Border>
+
+        <!-- Global Floating In-App Toast Notifications & Live Action Progress Stack -->
+        <common:InAppNotificationHost
+            x:Name="AppNotificationHost"
+            Grid.Row="1"
+            Grid.RowSpan="2"
+            Canvas.ZIndex="180" />
 
         <!-- Full-Window Fast Shift-Lock Overlay (Keeps Open Tabs, Drafts & Shift Totals Intact) -->
         <Grid

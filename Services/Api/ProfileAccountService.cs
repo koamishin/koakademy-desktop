@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -450,17 +451,7 @@ public sealed class ProfileAccountService
     private static string? ExtractMessage(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
-            {
-                return msg.GetString();
-            }
-        }
-        catch
-        {
-        }
-        return null;
+        var extracted = ApiErrorParser.ExtractErrorMessage(json, HttpStatusCode.BadRequest, string.Empty);
+        return string.IsNullOrWhiteSpace(extracted) ? null : extracted;
     }
 }

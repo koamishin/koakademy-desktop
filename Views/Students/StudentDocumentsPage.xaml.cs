@@ -2,6 +2,7 @@ using System.Globalization;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +23,7 @@ public sealed partial class StudentDocumentsPage : Page
 {
     private readonly StudentManagementService _studentService;
     private readonly DesktopDocumentService _documentService;
+    private readonly AppFeedbackService _feedback;
 
     private string _studentId = "1";
     private StudentDetailDto? _detail;
@@ -36,6 +38,7 @@ public sealed partial class StudentDocumentsPage : Page
         InitializeComponent();
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
         _documentService = App.Services.GetRequiredService<DesktopDocumentService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         ActualThemeChanged += (_, _) => RenderAll();
     }
@@ -554,19 +557,38 @@ public sealed partial class StudentDocumentsPage : Page
             btns.Children.Add(prev);
 
             var del = new Button { Height = 28, Padding = new Thickness(10, 0, 10, 0), Content = new TextBlock { Text = "Delete", FontSize = 11.5, Foreground = BrushOf("KoDangerBrush") } };
+            var capturedDoc = doc;
             del.Click += async (_, _) =>
             {
-                var res = await _studentService.DeleteDynamicDocumentAsync(_studentId, doc.Id);
-                if (res.IsSuccess && res.Data is not null)
+                if (!await ActionModalHelper.ConfirmAsync(
+                    XamlRoot,
+                    "Delete Supporting Document?",
+                    $"Permanently delete \"{capturedDoc.Type}\" ({capturedDoc.FileName})?",
+                    "Delete Document",
+                    isDanger: true))
                 {
-                    _dossier = res.Data;
-                    RenderAll();
-                    ShowBanner(InfoBarSeverity.Success, $"Deleted {doc.Type}.");
+                    return;
                 }
-                else
+
+                await ActionModalHelper.RunButtonBusyAsync(del, "Deleting...", async () =>
                 {
-                    ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Delete failed.");
-                }
+                    using var progress = _feedback.BeginProgress("Deleting Document", $"Removing {capturedDoc.Type}...");
+                    var res = await _studentService.DeleteDynamicDocumentAsync(_studentId, capturedDoc.Id);
+                    if (res.IsSuccess && res.Data is not null)
+                    {
+                        _dossier = res.Data;
+                        RenderAll();
+                        var ok = $"Deleted {capturedDoc.Type}.";
+                        progress.CompleteSuccess("Document Deleted", ok);
+                        SetLocalBanner(InfoBarSeverity.Success, ok);
+                    }
+                    else
+                    {
+                        var err = res.ErrorMessage ?? "Delete failed.";
+                        progress.CompleteError("Delete Failed", err);
+                        SetLocalBanner(InfoBarSeverity.Error, err);
+                    }
+                });
             };
             btns.Children.Add(del);
             Grid.SetColumn(btns, 1);
@@ -773,34 +795,61 @@ public sealed partial class StudentDocumentsPage : Page
 
     private async Task UploadFixedSlotAsync(string slotKey)
     {
-        var file = await PickFileAsync();
-        if (file is null) return;
-        var bytes = await File.ReadAllBytesAsync(file.Path);
-        var res = await _studentService.UploadFixedDocumentAsync(_studentId, slotKey, file.Name, bytes, file.ContentType);
-        if (res.IsSuccess && res.Data is not null)
+        try
         {
-            _dossier = res.Data;
-            RenderAll();
-            ShowBanner(InfoBarSeverity.Success, $"Uploaded & verified {file.Name}.");
+            var file = await PickFileAsync();
+            if (file is null) return;
+            using var progress = _feedback.BeginProgress("Uploading Document", $"Uploading {file.Name}...");
+            var bytes = await File.ReadAllBytesAsync(file.Path);
+            var res = await _studentService.UploadFixedDocumentAsync(_studentId, slotKey, file.Name, bytes, file.ContentType);
+            if (res.IsSuccess && res.Data is not null)
+            {
+                _dossier = res.Data;
+                RenderAll();
+                var ok = $"Uploaded & verified {file.Name}.";
+                progress.CompleteSuccess("Document Uploaded", ok);
+                SetLocalBanner(InfoBarSeverity.Success, ok);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Upload failed.";
+                progress.CompleteError("Upload Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
         }
-        else
+        catch (Exception ex)
         {
-            ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Upload failed.");
+            ShowBanner(InfoBarSeverity.Error, $"Could not read file for upload: {ex.Message}");
         }
     }
 
     private async Task RemoveFixedSlotFileAsync(string slotKey)
     {
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Remove Uploaded Document?",
+            "Remove the uploaded file for this required document slot?",
+            "Remove File",
+            isDanger: true))
+        {
+            return;
+        }
+
+        using var progress = _feedback.BeginProgress("Removing File", "Deleting uploaded document...");
         var res = await _studentService.RemoveFixedDocumentAsync(_studentId, slotKey);
         if (res.IsSuccess && res.Data is not null)
         {
             _dossier = res.Data;
             RenderAll();
-            ShowBanner(InfoBarSeverity.Success, "Removed uploaded file.");
+            const string ok = "Removed uploaded file.";
+            progress.CompleteSuccess("File Removed", ok);
+            SetLocalBanner(InfoBarSeverity.Success, ok);
         }
         else
         {
-            ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not remove file.");
+            var err = res.ErrorMessage ?? "Could not remove file.";
+            progress.CompleteError("Remove Failed", err);
+            SetLocalBanner(InfoBarSeverity.Error, err);
         }
     }
 
@@ -822,20 +871,32 @@ public sealed partial class StudentDocumentsPage : Page
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
 
         var docType = string.IsNullOrWhiteSpace(typeCombo.Text) ? (typeCombo.SelectedItem?.ToString() ?? "Supporting Document") : typeCombo.Text.Trim();
-        var file = await PickFileAsync();
-        if (file is null) return;
+        try
+        {
+            var file = await PickFileAsync();
+            if (file is null) return;
 
-        var bytes = await File.ReadAllBytesAsync(file.Path);
-        var res = await _studentService.UploadDynamicDocumentAsync(_studentId, docType, file.Name, bytes, file.ContentType);
-        if (res.IsSuccess && res.Data is not null)
-        {
-            _dossier = res.Data;
-            RenderAll();
-            ShowBanner(InfoBarSeverity.Success, $"Uploaded {docType} ({file.Name}).");
+            using var progress = _feedback.BeginProgress("Uploading Document", $"Uploading {docType} ({file.Name})...");
+            var bytes = await File.ReadAllBytesAsync(file.Path);
+            var res = await _studentService.UploadDynamicDocumentAsync(_studentId, docType, file.Name, bytes, file.ContentType);
+            if (res.IsSuccess && res.Data is not null)
+            {
+                _dossier = res.Data;
+                RenderAll();
+                var ok = $"Uploaded {docType} ({file.Name}).";
+                progress.CompleteSuccess("Document Uploaded", ok);
+                SetLocalBanner(InfoBarSeverity.Success, ok);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Upload failed.";
+                progress.CompleteError("Upload Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
         }
-        else
+        catch (Exception ex)
         {
-            ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Upload failed.");
+            ShowBanner(InfoBarSeverity.Error, $"Could not read file for upload: {ex.Message}");
         }
     }
 
@@ -909,9 +970,29 @@ public sealed partial class StudentDocumentsPage : Page
 
     private async void RemindMissing_Click(object sender, RoutedEventArgs e)
     {
-        var ids = int.TryParse(_studentId, out var id) ? new List<int> { id } : null;
-        var res = await _studentService.SendBulkDocumentRemindersAsync(ids);
-        ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? (res.Data ?? "Reminder sent.") : (res.ErrorMessage ?? "Failed."));
+        if (!int.TryParse(_studentId, out var id) || id <= 0)
+        {
+            ShowBanner(InfoBarSeverity.Error, "Cannot send reminder because this student does not have a valid server ID.");
+            return;
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Sending...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Sending Reminder", $"Sending missing-document reminder to {_detail?.FullName ?? "student"}...");
+            var res = await _studentService.SendBulkDocumentRemindersAsync([id]);
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? "Missing-document reminder sent.";
+                progress.CompleteSuccess("Reminder Sent", ok);
+                SetLocalBanner(InfoBarSeverity.Success, ok);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not send reminder.";
+                progress.CompleteError("Reminder Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private Border BuildPill(string text, Brush bg, Brush fg) => new()
@@ -930,11 +1011,17 @@ public sealed partial class StudentDocumentsPage : Page
         _ => (BrushOf("KoSurfaceSubtleBrush"), BrushOf("TextFillColorSecondaryBrush")),
     };
 
-    private void ShowBanner(InfoBarSeverity severity, string message)
+    private void SetLocalBanner(InfoBarSeverity severity, string message)
     {
         PageInfoBar.Severity = severity;
         PageInfoBar.Message = message;
         PageInfoBar.IsOpen = true;
+    }
+
+    private void ShowBanner(InfoBarSeverity severity, string message)
+    {
+        SetLocalBanner(severity, message);
+        _feedback.Show(severity, message);
     }
 
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);

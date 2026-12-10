@@ -178,7 +178,7 @@
                             <StackPanel Spacing="6">
                                 <TextBlock FontSize="14" FontWeight="SemiBold" Text="2. Review &amp; Commit Validated Students" />
                                 <StackPanel Orientation="Horizontal" Spacing="18">
-                                    <CheckBox x:Name="SkipDuplicatesCheck" IsChecked="True" Content="Skip potential duplicates automatically" />
+                                    <CheckBox x:Name="SkipDuplicatesCheck" IsChecked="True" Checked="SkipDuplicatesCheck_Changed" Unchecked="SkipDuplicatesCheck_Changed" Content="Skip potential duplicates automatically" />
                                     <CheckBox x:Name="ProvisionPortalsCheck" IsChecked="False" Content="Provision student portal accounts for created rows" />
                                 </StackPanel>
                             </StackPanel>

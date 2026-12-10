@@ -2,7 +2,9 @@ using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using KoAkademyDesktop.Views.Enrollments;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
@@ -17,6 +19,7 @@ public sealed partial class AdminOverviewPage : Page
     private readonly AppSessionContext _session;
     private readonly AuthSessionService _authService;
     private readonly EnrollmentManagementService _enrollmentService;
+    private readonly AppFeedbackService _feedback;
 
     private EnrollmentWorkspaceEnvelope? _workspace;
     private List<EnrollmentListItemDto> _items = [];
@@ -28,6 +31,7 @@ public sealed partial class AdminOverviewPage : Page
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _authService = App.Services.GetRequiredService<AuthSessionService>();
         _enrollmentService = App.Services.GetRequiredService<EnrollmentManagementService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         Loaded += AdminOverviewPage_Loaded;
         Unloaded += AdminOverviewPage_Unloaded;
@@ -71,6 +75,11 @@ public sealed partial class AdminOverviewPage : Page
 
         QueueLoadingRing.IsActive = false;
         QueueLoadingRing.Visibility = Visibility.Collapsed;
+
+        if (!res.IsSuccess)
+        {
+            _feedback.ShowWarning("Dashboard Refresh Incomplete", res.ErrorMessage ?? "Could not load latest enrollments overview from server.");
+        }
 
         _workspace = res.IsSuccess ? res.Data : null;
         _items = _workspace?.Data ?? [];
@@ -428,10 +437,19 @@ public sealed partial class AdminOverviewPage : Page
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
-        RefreshButton.IsEnabled = false;
-        await _authService.RefreshBootstrapAsync();
-        await LoadDashboardAsync();
-        RefreshButton.IsEnabled = true;
+        await ActionModalHelper.RunButtonBusyAsync(RefreshButton, "Refreshing...", async () =>
+        {
+            var synced = await _authService.RefreshBootstrapAsync();
+            await LoadDashboardAsync();
+            if (synced)
+            {
+                _feedback.ShowSuccess("Dashboard Synced", "Campus KPIs and attention queue are up to date.");
+            }
+            else
+            {
+                _feedback.ShowWarning("Offline or Sync Failed", "Could not refresh campus snapshot from the server.");
+            }
+        });
     }
 
     private void OpenEnrollments_Click(object sender, RoutedEventArgs e) =>

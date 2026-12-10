@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="KoAkademyDesktop.Views.Common.InAppNotificationHost"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    HorizontalAlignment="Right"
+    VerticalAlignment="Bottom"
+    mc:Ignorable="d">
+    <StackPanel
+        x:Name="ToastStack"
+        Width="396"
+        Margin="0,0,20,16"
+        HorizontalAlignment="Right"
+        VerticalAlignment="Bottom"
+        Spacing="8" />
+</UserControl>

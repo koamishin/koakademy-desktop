@@ -4,8 +4,10 @@ using System.Text;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using KoAkademyDesktop.Views.Students;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
@@ -22,6 +24,7 @@ public sealed partial class ClassDetailPage : Page
 {
     private readonly ClassManagementService _classService;
     private readonly AppSessionContext _session;
+    private readonly AppFeedbackService _feedback;
 
     private int _classId;
     private string _initialTab = "roster";
@@ -39,6 +42,7 @@ public sealed partial class ClassDetailPage : Page
         InitializeComponent();
         _classService = App.Services.GetRequiredService<ClassManagementService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         Loaded += ClassDetailPage_Loaded;
         ActualThemeChanged += (_, _) => RenderAll();
@@ -360,10 +364,35 @@ public sealed partial class ClassDetailPage : Page
                     var dropBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = "Drop", Foreground = BrushOf("KoDangerBrush") };
                     dropBtn.Click += async (_, _) =>
                     {
-                        var r = await _classService.DropEnrollmentAsync(capturedEnr.Id, _classId);
-                        ShowFeedback(r.IsSuccess ? $"Dropped {capturedEnr.StudentName}." : (r.ErrorMessage ?? "Drop failed."),
-                            r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-                        if (r.IsSuccess) await LoadDossierAsync(forceRefresh: true);
+                        if (!await ActionModalHelper.ConfirmAsync(
+                            XamlRoot,
+                            "Drop Student from Class?",
+                            $"Drop {capturedEnr.StudentName} from this class roster?",
+                            "Drop Student",
+                            consequenceNote: "Dropped enrollments remain on record and can be restored anytime.",
+                            isDanger: true))
+                        {
+                            return;
+                        }
+
+                        await ActionModalHelper.RunButtonBusyAsync(dropBtn, "Dropping...", async () =>
+                        {
+                            using var progress = _feedback.BeginProgress("Dropping Student", $"Removing {capturedEnr.StudentName}...");
+                            var r = await _classService.DropEnrollmentAsync(capturedEnr.Id, _classId);
+                            if (r.IsSuccess)
+                            {
+                                var ok = $"Dropped {capturedEnr.StudentName}.";
+                                progress.CompleteSuccess("Student Dropped", ok);
+                                SetLocalFeedback(ok, InfoBarSeverity.Success);
+                                await LoadDossierAsync(forceRefresh: true);
+                            }
+                            else
+                            {
+                                var err = r.ErrorMessage ?? "Drop failed.";
+                                progress.CompleteError("Drop Failed", err);
+                                SetLocalFeedback(err, InfoBarSeverity.Error);
+                            }
+                        });
                     };
                     acts.Children.Add(dropBtn);
                 }
@@ -372,10 +401,24 @@ public sealed partial class ClassDetailPage : Page
                     var resBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, Content = "Restore" };
                     resBtn.Click += async (_, _) =>
                     {
-                        var r = await _classService.RestoreEnrollmentAsync(capturedEnr.Id, _classId);
-                        ShowFeedback(r.IsSuccess ? $"Restored {capturedEnr.StudentName}." : (r.ErrorMessage ?? "Restore failed."),
-                            r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-                        if (r.IsSuccess) await LoadDossierAsync(forceRefresh: true);
+                        await ActionModalHelper.RunButtonBusyAsync(resBtn, "Restoring...", async () =>
+                        {
+                            using var progress = _feedback.BeginProgress("Restoring Enrollment", $"Restoring {capturedEnr.StudentName}...");
+                            var r = await _classService.RestoreEnrollmentAsync(capturedEnr.Id, _classId);
+                            if (r.IsSuccess)
+                            {
+                                var ok = $"Restored {capturedEnr.StudentName}.";
+                                progress.CompleteSuccess("Student Restored", ok);
+                                SetLocalFeedback(ok, InfoBarSeverity.Success);
+                                await LoadDossierAsync(forceRefresh: true);
+                            }
+                            else
+                            {
+                                var err = r.ErrorMessage ?? "Restore failed.";
+                                progress.CompleteError("Restore Failed", err);
+                                SetLocalFeedback(err, InfoBarSeverity.Error);
+                            }
+                        });
                     };
                     acts.Children.Add(resBtn);
                 }
@@ -473,12 +516,37 @@ public sealed partial class ClassDetailPage : Page
                 {
                     var delBtn = new Button { Height = 27, Padding = new Thickness(9, 0, 9, 0), FontSize = 11, Content = "Remove", Foreground = BrushOf("KoDangerBrush") };
                     var capturedSid = sid;
+                    var capturedSlotLabel = $"{slot.Day} ({slot.TimeRange ?? $"{slot.StartTime24}–{slot.EndTime24}"})";
                     delBtn.Click += async (_, _) =>
                     {
-                        var r = await _classService.DeleteScheduleSlotAsync(capturedSid, _classId);
-                        ShowFeedback(r.IsSuccess ? "Schedule slot removed." : (r.ErrorMessage ?? "Could not delete slot."),
-                            r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-                        if (r.IsSuccess) await LoadDossierAsync(forceRefresh: true);
+                        if (!await ActionModalHelper.ConfirmAsync(
+                            XamlRoot,
+                            "Remove Schedule Slot?",
+                            $"Delete the {capturedSlotLabel} meeting slot from this class?",
+                            "Remove Slot",
+                            isDanger: true))
+                        {
+                            return;
+                        }
+
+                        await ActionModalHelper.RunButtonBusyAsync(delBtn, "Removing...", async () =>
+                        {
+                            using var progress = _feedback.BeginProgress("Removing Slot", $"Deleting {capturedSlotLabel}...");
+                            var r = await _classService.DeleteScheduleSlotAsync(capturedSid, _classId);
+                            if (r.IsSuccess)
+                            {
+                                const string ok = "Schedule slot removed.";
+                                progress.CompleteSuccess("Slot Removed", ok);
+                                SetLocalFeedback(ok, InfoBarSeverity.Success);
+                                await LoadDossierAsync(forceRefresh: true);
+                            }
+                            else
+                            {
+                                var err = r.ErrorMessage ?? "Could not delete slot.";
+                                progress.CompleteError("Remove Failed", err);
+                                SetLocalFeedback(err, InfoBarSeverity.Error);
+                            }
+                        });
                     };
                     Grid.SetColumn(delBtn, 1);
                     g.Children.Add(delBtn);
@@ -625,12 +693,31 @@ public sealed partial class ClassDetailPage : Page
             var saveBtn = new Button { Height = 26, Padding = new Thickness(9, 0, 9, 0), FontSize = 11, Content = "Save", IsEnabled = editable, HorizontalAlignment = HorizontalAlignment.Right };
             saveBtn.Click += async (_, _) =>
             {
-                saveBtn.IsEnabled = false;
-                var r = await _classService.UpdateGradesAsync(captured.Id, _classId, ParseDouble(pBox.Text), ParseDouble(mBox.Text), ParseDouble(fBox.Text));
-                saveBtn.IsEnabled = editable;
-                ShowFeedback(r.IsSuccess ? $"Saved grades for {captured.StudentName}." : (r.ErrorMessage ?? "Could not save grade."),
-                    r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-                if (r.IsSuccess) await LoadDossierAsync(forceRefresh: true);
+                if (!TryParseGrade(pBox.Text, "Prelim", out var pVal)
+                    || !TryParseGrade(mBox.Text, "Midterm", out var mVal)
+                    || !TryParseGrade(fBox.Text, "Finals", out var fVal))
+                {
+                    return;
+                }
+
+                await ActionModalHelper.RunButtonBusyAsync(saveBtn, "Saving...", async () =>
+                {
+                    using var progress = _feedback.BeginProgress("Saving Grades", $"Updating grades for {captured.StudentName}...");
+                    var r = await _classService.UpdateGradesAsync(captured.Id, _classId, pVal, mVal, fVal);
+                    if (r.IsSuccess)
+                    {
+                        var ok = $"Saved grades for {captured.StudentName}.";
+                        progress.CompleteSuccess("Grades Saved", ok);
+                        SetLocalFeedback(ok, InfoBarSeverity.Success);
+                        await LoadDossierAsync(forceRefresh: true);
+                    }
+                    else
+                    {
+                        var err = r.ErrorMessage ?? "Could not save grade.";
+                        progress.CompleteError("Grade Save Failed", err);
+                        SetLocalFeedback(err, InfoBarSeverity.Error);
+                    }
+                }, restoreEnabled: editable);
             };
             Grid.SetColumn(saveBtn, 7);
             g.Children.Add(saveBtn);
@@ -725,10 +812,34 @@ public sealed partial class ClassDetailPage : Page
             var capturedPost = post;
             delBtn.Click += async (_, _) =>
             {
-                var r = await _classService.DeleteClassPostAsync(capturedPost.Id, _classId);
-                ShowFeedback(r.IsSuccess ? "Post deleted." : (r.ErrorMessage ?? "Could not delete post."),
-                    r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-                if (r.IsSuccess) await LoadDossierAsync(forceRefresh: true);
+                if (!await ActionModalHelper.ConfirmAsync(
+                    XamlRoot,
+                    "Delete Class Post?",
+                    $"Permanently delete \"{capturedPost.Title}\" from this class feed?",
+                    "Delete Post",
+                    isDanger: true))
+                {
+                    return;
+                }
+
+                await ActionModalHelper.RunButtonBusyAsync(delBtn, "Deleting...", async () =>
+                {
+                    using var progress = _feedback.BeginProgress("Deleting Post", $"Removing \"{capturedPost.Title}\"...");
+                    var r = await _classService.DeleteClassPostAsync(capturedPost.Id, _classId);
+                    if (r.IsSuccess)
+                    {
+                        const string ok = "Post deleted.";
+                        progress.CompleteSuccess("Post Deleted", ok);
+                        SetLocalFeedback(ok, InfoBarSeverity.Success);
+                        await LoadDossierAsync(forceRefresh: true);
+                    }
+                    else
+                    {
+                        var err = r.ErrorMessage ?? "Could not delete post.";
+                        progress.CompleteError("Delete Failed", err);
+                        SetLocalFeedback(err, InfoBarSeverity.Error);
+                    }
+                });
             };
             Grid.SetColumn(delBtn, 1);
             g.Children.Add(delBtn);
@@ -871,21 +982,54 @@ public sealed partial class ClassDetailPage : Page
     private void ExportCsvBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_bundle is null) return;
-        var csv = ClassManagementService.ExportRosterToCsv(_bundle.Detail, _bundle.Enrollments);
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-        Directory.CreateDirectory(dir);
-        var safe = $"roster_{_bundle.Detail.SubjectCode}_{_bundle.Detail.Section}".Replace(" ", "_");
-        var file = Path.Combine(dir, $"{safe}_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
-        File.WriteAllText(file, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        ShowFeedback($"Exported {_bundle.Enrollments.Count} row(s) to {file}", InfoBarSeverity.Success);
+        try
+        {
+            var csv = ClassManagementService.ExportRosterToCsv(_bundle.Detail, _bundle.Enrollments);
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            Directory.CreateDirectory(dir);
+            var rawName = $"roster_{_bundle.Detail.SubjectCode}_{_bundle.Detail.Section}".Replace(" ", "_");
+            var safe = string.Concat(rawName.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
+            var file = Path.Combine(dir, $"{safe}_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
+            File.WriteAllText(file, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            SetLocalFeedback($"Exported {_bundle.Enrollments.Count} row(s) to {file}", InfoBarSeverity.Success);
+            _feedback.ShowSuccess("Roster Exported", $"Saved {_bundle.Enrollments.Count} row(s) to {Path.GetFileName(file)}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(file));
+        }
+        catch (Exception ex)
+        {
+            ShowFeedback($"Could not export roster CSV: {ex.Message}", InfoBarSeverity.Error);
+        }
     }
 
     private async void PublishGradesBtn_Click(object sender, RoutedEventArgs e)
     {
-        var r = await _classService.PublishClassGradesAsync(_classId);
-        ShowFeedback(r.IsSuccess ? (r.Data ?? "Grades published.") : (r.ErrorMessage ?? "Publish failed."),
-            r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-        if (r.IsSuccess) await LoadDossierAsync(forceRefresh: true);
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Publish Class Grades?",
+            $"Release finalized grades for {_bundle?.Detail.SubjectCode} ({_bundle?.Detail.Section}) to student portals?",
+            "Publish Grades",
+            consequenceNote: "Enrolled students will immediately see their published grades."))
+        {
+            return;
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Publishing...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Publishing Grades", "Releasing grades to student portals...");
+            var r = await _classService.PublishClassGradesAsync(_classId);
+            if (r.IsSuccess)
+            {
+                var ok = r.Data ?? "Grades published.";
+                progress.CompleteSuccess("Grades Published", ok);
+                SetLocalFeedback(ok, InfoBarSeverity.Success);
+                await LoadDossierAsync(forceRefresh: true);
+            }
+            else
+            {
+                var err = r.ErrorMessage ?? "Publish failed.";
+                progress.CompleteError("Publish Failed", err);
+                SetLocalFeedback(err, InfoBarSeverity.Error);
+            }
+        });
     }
 
     private void GradesSelectAllCheckBox_Click(object sender, RoutedEventArgs e)
@@ -903,17 +1047,42 @@ public sealed partial class ClassDetailPage : Page
 
     private async void SaveAllGradesBtn_Click(object sender, RoutedEventArgs e)
     {
-        var rows = _gradeInputs.Select(kvp => new BulkGradeRowRequest(
-            kvp.Key,
-            ParseDouble(kvp.Value.Prelim.Text),
-            ParseDouble(kvp.Value.Midterm.Text),
-            ParseDouble(kvp.Value.Finals.Text))).ToList();
-        if (rows.Count == 0) return;
+        if (_gradeInputs.Count == 0)
+        {
+            ShowFeedback("No editable grade rows are currently unlocked to save.", InfoBarSeverity.Informational);
+            return;
+        }
 
-        var r = await _classService.BulkUpdateGradesAsync(_classId, rows);
-        ShowFeedback(r.IsSuccess ? (r.Data ?? "Saved grades.") : (r.ErrorMessage ?? "Bulk save failed."),
-            r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-        if (r.IsSuccess) await LoadDossierAsync(forceRefresh: true);
+        var rows = new List<BulkGradeRowRequest>();
+        foreach (var kvp in _gradeInputs)
+        {
+            if (!TryParseGrade(kvp.Value.Prelim.Text, "Prelim", out var pVal)
+                || !TryParseGrade(kvp.Value.Midterm.Text, "Midterm", out var mVal)
+                || !TryParseGrade(kvp.Value.Finals.Text, "Finals", out var fVal))
+            {
+                return;
+            }
+            rows.Add(new BulkGradeRowRequest(kvp.Key, pVal, mVal, fVal));
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Saving...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Saving Grades", $"Saving grades for {rows.Count} student(s)...");
+            var r = await _classService.BulkUpdateGradesAsync(_classId, rows);
+            if (r.IsSuccess)
+            {
+                var ok = r.Data ?? $"Saved grades for {rows.Count} student(s).";
+                progress.CompleteSuccess("Grades Saved", ok);
+                SetLocalFeedback(ok, InfoBarSeverity.Success);
+                await LoadDossierAsync(forceRefresh: true);
+            }
+            else
+            {
+                var err = r.ErrorMessage ?? "Bulk save failed.";
+                progress.CompleteError("Bulk Save Failed", err);
+                SetLocalFeedback(err, InfoBarSeverity.Error);
+            }
+        });
     }
 
     private async void FinalizeSelectedBtn_Click(object sender, RoutedEventArgs e)
@@ -923,15 +1092,47 @@ public sealed partial class ClassDetailPage : Page
             ShowFeedback("Select at least one student row first.", InfoBarSeverity.Warning);
             return;
         }
-        int ok = 0, fail = 0;
-        foreach (var id in _selectedGradeEnrollmentIds.ToList())
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Finalizing...", async () =>
         {
-            var r = await _classService.FinalizeGradesAsync(id, _classId);
-            if (r.IsSuccess) ok++; else fail++;
-        }
-        ShowFeedback($"Finalized {ok} record(s)" + (fail > 0 ? $" ({fail} skipped — ensure prelim/midterm/finals are entered)." : "."),
-            fail > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
-        await LoadDossierAsync(forceRefresh: true);
+            var ids = _selectedGradeEnrollmentIds.ToList();
+            using var progress = _feedback.BeginProgress("Finalizing Grades", $"Finalizing 0 of {ids.Count} record(s)...");
+            int ok = 0;
+            var failDetails = new List<string>();
+            for (var i = 0; i < ids.Count; i++)
+            {
+                var id = ids[i];
+                progress.Update($"Finalizing {i + 1} of {ids.Count}...");
+                var r = await _classService.FinalizeGradesAsync(id, _classId);
+                if (r.IsSuccess) ok++;
+                else failDetails.Add($"Enrollment #{id}: {r.ErrorMessage ?? "Could not finalize"}");
+            }
+
+            if (failDetails.Count == 0)
+            {
+                var msg = $"Finalized {ok} grade record(s).";
+                progress.CompleteSuccess("Grades Finalized", msg);
+                SetLocalFeedback(msg, InfoBarSeverity.Success);
+            }
+            else if (ok > 0)
+            {
+                var msg = $"Finalized {ok} record(s); {failDetails.Count} skipped.";
+                progress.CompleteWarning("Partial Finalization", msg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Grade Finalization Results", msg, failDetails, isWarning: true));
+                SetLocalFeedback(msg, InfoBarSeverity.Warning);
+            }
+            else
+            {
+                var msg = failDetails.FirstOrDefault() ?? "Could not finalize selected grades.";
+                progress.CompleteError("Finalize Failed", msg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Grade Finalization Errors", "None of the selected grades could be finalized.", failDetails, isError: true));
+                SetLocalFeedback(msg, InfoBarSeverity.Error);
+            }
+
+            if (ok > 0)
+            {
+                GradesSelectAllCheckBox.IsChecked = false;
+                await LoadDossierAsync(forceRefresh: true);
+            }
+        });
     }
 
     private async void VerifySelectedBtn_Click(object sender, RoutedEventArgs e)
@@ -941,57 +1142,130 @@ public sealed partial class ClassDetailPage : Page
             ShowFeedback("Select at least one finalized student row first.", InfoBarSeverity.Warning);
             return;
         }
-        var notes = VerificationNotesBox.Text.Trim();
-        int ok = 0, fail = 0;
-        foreach (var id in _selectedGradeEnrollmentIds.ToList())
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Verifying...", async () =>
         {
-            var r = await _classService.VerifyGradesAsync(id, _classId, notes);
-            if (r.IsSuccess) ok++; else fail++;
-        }
-        ShowFeedback($"Verified {ok} record(s)" + (fail > 0 ? $" ({fail} skipped — finalize grades first)." : "."),
-            fail > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
-        await LoadDossierAsync(forceRefresh: true);
+            var notes = VerificationNotesBox.Text.Trim();
+            var ids = _selectedGradeEnrollmentIds.ToList();
+            using var progress = _feedback.BeginProgress("Verifying Grades", $"Verifying 0 of {ids.Count} record(s)...");
+            int ok = 0;
+            var failDetails = new List<string>();
+            for (var i = 0; i < ids.Count; i++)
+            {
+                var id = ids[i];
+                progress.Update($"Verifying {i + 1} of {ids.Count}...");
+                var r = await _classService.VerifyGradesAsync(id, _classId, notes);
+                if (r.IsSuccess) ok++;
+                else failDetails.Add($"Enrollment #{id}: {r.ErrorMessage ?? "Could not verify"}");
+            }
+
+            if (failDetails.Count == 0)
+            {
+                var msg = $"Verified {ok} grade record(s).";
+                progress.CompleteSuccess("Grades Verified", msg);
+                SetLocalFeedback(msg, InfoBarSeverity.Success);
+            }
+            else if (ok > 0)
+            {
+                var msg = $"Verified {ok} record(s); {failDetails.Count} skipped.";
+                progress.CompleteWarning("Partial Verification", msg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Grade Verification Results", msg, failDetails, isWarning: true));
+                SetLocalFeedback(msg, InfoBarSeverity.Warning);
+            }
+            else
+            {
+                var msg = failDetails.FirstOrDefault() ?? "Could not verify selected grades.";
+                progress.CompleteError("Verification Failed", msg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Grade Verification Errors", "None of the selected grades could be verified.", failDetails, isError: true));
+                SetLocalFeedback(msg, InfoBarSeverity.Error);
+            }
+
+            if (ok > 0)
+            {
+                GradesSelectAllCheckBox.IsChecked = false;
+                await LoadDossierAsync(forceRefresh: true);
+            }
+        });
     }
 
     private async void EnrollStudentBtn_Click(object sender, RoutedEventArgs e)
     {
         if (XamlRoot is null) return;
 
+        var dlgErrBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = true, IsOpen = false };
         var searchBox = new AutoSuggestBox { PlaceholderText = "Search student name or ID...", QueryIcon = new SymbolIcon(Symbol.Find) };
         var resultsPanel = new StackPanel { Spacing = 6 };
         var status = new TextBlock { FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush"), Text = "Type at least 2 characters to search." };
         ContentDialog? dlg = null;
+        CancellationTokenSource? searchCts = null;
 
         searchBox.TextChanged += async (s, a) =>
         {
             if (a.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+            searchCts?.Cancel();
             var q = s.Text.Trim();
-            if (q.Length < 2) return;
-            var res = await _classService.SearchStudentsAsync(q);
-            resultsPanel.Children.Clear();
-            if (!res.IsSuccess || res.Data is null || res.Data.Count == 0)
+            if (q.Length < 2)
             {
-                status.Text = "No matching students found.";
+                resultsPanel.Children.Clear();
+                status.Text = "Type at least 2 characters to search.";
                 return;
             }
-            status.Text = $"{res.Data.Count} student(s) found:";
-            foreach (var stu in res.Data.Take(10))
+
+            searchCts = new CancellationTokenSource();
+            var token = searchCts.Token;
+            status.Text = "Searching students...";
+            try
             {
-                var btn = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Content = $"{stu.FullName} ({stu.StudentId}) · {stu.Program}" };
-                var captured = stu;
-                btn.Click += async (_, _) =>
+                await Task.Delay(180, token);
+                var res = await _classService.SearchStudentsAsync(q, token);
+                if (token.IsCancellationRequested) return;
+
+                resultsPanel.Children.Clear();
+                if (!res.IsSuccess)
                 {
-                    if (!int.TryParse(captured.Id, out var sid)) return;
-                    var r = await _classService.EnrollStudentAsync(_classId, sid);
-                    ShowFeedback(r.IsSuccess ? $"Enrolled {captured.FullName}." : (r.ErrorMessage ?? "Enrollment failed."),
-                        r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-                    if (r.IsSuccess)
+                    status.Text = res.ErrorMessage ?? "Student search failed.";
+                    return;
+                }
+                if (res.Data is null || res.Data.Count == 0)
+                {
+                    status.Text = "No matching students found.";
+                    return;
+                }
+                status.Text = $"{res.Data.Count} student(s) found — click to enroll:";
+                foreach (var stu in res.Data.Take(10))
+                {
+                    var btn = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Content = $"{stu.FullName} ({stu.StudentId}) · {stu.Program}" };
+                    var captured = stu;
+                    btn.Click += async (_, _) =>
                     {
-                        dlg?.Hide();
-                        await LoadDossierAsync(forceRefresh: true);
-                    }
-                };
-                resultsPanel.Children.Add(btn);
+                        if (!int.TryParse(captured.Id, out var sid))
+                        {
+                            dlgErrBar.Message = $"Cannot enroll {captured.FullName}: invalid student ID.";
+                            dlgErrBar.IsOpen = true;
+                            return;
+                        }
+
+                        dlgErrBar.IsOpen = false;
+                        await ActionModalHelper.RunButtonBusyAsync(btn, "Enrolling...", async () =>
+                        {
+                            var r = await _classService.EnrollStudentAsync(_classId, sid);
+                            if (r.IsSuccess)
+                            {
+                                dlg?.Hide();
+                                ShowFeedback($"Enrolled {captured.FullName} into this class.", InfoBarSeverity.Success);
+                                await LoadDossierAsync(forceRefresh: true);
+                            }
+                            else
+                            {
+                                dlgErrBar.Message = r.ErrorMessage ?? "Enrollment failed.";
+                                dlgErrBar.IsOpen = true;
+                                _feedback.ShowError("Enrollment Failed", dlgErrBar.Message);
+                            }
+                        });
+                    };
+                    resultsPanel.Children.Add(btn);
+                }
+            }
+            catch (TaskCanceledException)
+            {
             }
         };
 
@@ -1002,19 +1276,21 @@ public sealed partial class ClassDetailPage : Page
             {
                 Spacing = 10,
                 MinWidth = 420,
-                Children = { searchBox, status, new ScrollViewer { MaxHeight = 280, Content = resultsPanel } },
+                Children = { dlgErrBar, searchBox, status, new ScrollViewer { MaxHeight = 280, Content = resultsPanel } },
             },
             CloseButtonText = "Close",
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
         };
         await dlg.ShowAsync();
+        searchCts?.Cancel();
     }
 
     private async void AddScheduleSlotBtn_Click(object sender, RoutedEventArgs e)
     {
         if (XamlRoot is null || _bundle is null) return;
 
+        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
         var dayCombo = new ComboBox { Header = "Day", HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var d in new[] { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" })
         {
@@ -1034,14 +1310,14 @@ public sealed partial class ClassDetailPage : Page
         }
         roomCombo.SelectedIndex = roomCombo.Items.Count > 1 ? 1 : 0;
 
-        var startBox = new TextBox { Header = "Start (HH:mm)", Text = "09:00" };
-        var endBox = new TextBox { Header = "End (HH:mm)", Text = "10:30" };
+        var startBox = new TextBox { Header = "Start (HH:mm) *", Text = "09:00" };
+        var endBox = new TextBox { Header = "End (HH:mm) *", Text = "10:30" };
         var forceCheck = new CheckBox { Content = "Force save even if conflict detected" };
 
         var dlg = new ContentDialog
         {
             Title = "Add Weekly Schedule Slot",
-            Content = new StackPanel { Spacing = 10, MinWidth = 400, Children = { dayCombo, startBox, endBox, deliveryCombo, roomCombo, forceCheck } },
+            Content = new StackPanel { Spacing = 10, MinWidth = 400, Children = { errBar, dayCombo, startBox, endBox, deliveryCombo, roomCombo, forceCheck } },
             PrimaryButtonText = "Add Slot",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
@@ -1049,17 +1325,52 @@ public sealed partial class ClassDetailPage : Page
             RequestedTheme = ActualTheme,
         };
 
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        var added = false;
+        dlg.PrimaryButtonClick += async (_, args) =>
         {
-            var day = (dayCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Monday";
-            var delivery = (deliveryCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "face_to_face";
-            var rTag = (roomCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-            int? rid = (!delivery.Contains("online") && int.TryParse(rTag, out var parsed) && parsed > 0) ? parsed : null;
+            errBar.IsOpen = false;
+            var startMin = ScheduleConflictEngine.ParseTimeToMinutes(startBox.Text.Trim());
+            var endMin = ScheduleConflictEngine.ParseTimeToMinutes(endBox.Text.Trim());
+            if (startMin < 0 || endMin <= startMin)
+            {
+                args.Cancel = true;
+                errBar.Message = "Enter valid 24-hour Start and End times (HH:mm) where End is after Start.";
+                errBar.IsOpen = true;
+                return;
+            }
 
-            var r = await _classService.AddScheduleSlotAsync(new StoreClassScheduleRequest(_classId, day, startBox.Text.Trim(), endBox.Text.Trim(), rid, delivery, "published", forceCheck.IsChecked == true));
-            ShowFeedback(r.IsSuccess ? "Added schedule slot." : (r.ErrorMessage ?? "Could not add schedule slot."),
-                r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-            if (r.IsSuccess) await LoadDossierAsync(forceRefresh: true);
+            var deferral = args.GetDeferral();
+            dlg.IsPrimaryButtonEnabled = false;
+            try
+            {
+                var day = (dayCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Monday";
+                var delivery = (deliveryCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "face_to_face";
+                var rTag = (roomCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+                int? rid = (!delivery.Contains("online") && int.TryParse(rTag, out var parsed) && parsed > 0) ? parsed : null;
+                var startIso = $"{startMin / 60:00}:{startMin % 60:00}";
+                var endIso = $"{endMin / 60:00}:{endMin % 60:00}";
+
+                var r = await _classService.AddScheduleSlotAsync(new StoreClassScheduleRequest(_classId, day, startIso, endIso, rid, delivery, "published", forceCheck.IsChecked == true));
+                if (!r.IsSuccess)
+                {
+                    args.Cancel = true;
+                    errBar.Message = r.ErrorMessage ?? "Could not add schedule slot.";
+                    errBar.IsOpen = true;
+                    return;
+                }
+                added = true;
+            }
+            finally
+            {
+                dlg.IsPrimaryButtonEnabled = true;
+                deferral.Complete();
+            }
+        };
+
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary && added)
+        {
+            ShowFeedback("Added weekly schedule slot.", InfoBarSeverity.Success);
+            await LoadDossierAsync(forceRefresh: true);
         }
     }
 
@@ -1067,7 +1378,8 @@ public sealed partial class ClassDetailPage : Page
     {
         if (XamlRoot is null) return;
 
-        var titleBox = new TextBox { Header = "Post Title", PlaceholderText = "e.g., Midterm Review Schedule" };
+        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
+        var titleBox = new TextBox { Header = "Post Title *", PlaceholderText = "e.g., Midterm Review Schedule" };
         var typeCombo = new ComboBox { Header = "Type", HorizontalAlignment = HorizontalAlignment.Stretch };
         typeCombo.Items.Add(new ComboBoxItem { Content = "Announcement", IsSelected = true, Tag = "announcement" });
         typeCombo.Items.Add(new ComboBoxItem { Content = "Assignment", Tag = "assignment" });
@@ -1078,7 +1390,7 @@ public sealed partial class ClassDetailPage : Page
         var dlg = new ContentDialog
         {
             Title = "New Class Post",
-            Content = new StackPanel { Spacing = 10, MinWidth = 420, Children = { titleBox, typeCombo, contentBox } },
+            Content = new StackPanel { Spacing = 10, MinWidth = 420, Children = { errBar, titleBox, typeCombo, contentBox } },
             PrimaryButtonText = "Publish Post",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
@@ -1086,13 +1398,45 @@ public sealed partial class ClassDetailPage : Page
             RequestedTheme = ActualTheme,
         };
 
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(titleBox.Text))
+        var published = false;
+        dlg.PrimaryButtonClick += async (_, args) =>
         {
-            var type = (typeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "announcement";
-            var r = await _classService.CreateClassPostAsync(_classId, titleBox.Text, contentBox.Text, type);
-            ShowFeedback(r.IsSuccess ? "Class post published." : (r.ErrorMessage ?? "Could not publish post."),
-                r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-            if (r.IsSuccess) await LoadDossierAsync(forceRefresh: true);
+            errBar.IsOpen = false;
+            if (string.IsNullOrWhiteSpace(titleBox.Text))
+            {
+                args.Cancel = true;
+                errBar.Message = "Enter a post title before publishing.";
+                errBar.IsOpen = true;
+                titleBox.Focus(FocusState.Programmatic);
+                return;
+            }
+
+            var deferral = args.GetDeferral();
+            dlg.IsPrimaryButtonEnabled = false;
+            try
+            {
+                var type = (typeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "announcement";
+                var r = await _classService.CreateClassPostAsync(_classId, titleBox.Text.Trim(), contentBox.Text, type);
+                if (!r.IsSuccess)
+                {
+                    args.Cancel = true;
+                    errBar.Message = r.ErrorMessage ?? "Could not publish post.";
+                    errBar.IsOpen = true;
+                    return;
+                }
+                published = true;
+            }
+            finally
+            {
+                dlg.IsPrimaryButtonEnabled = true;
+                deferral.Complete();
+            }
+        };
+
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary && published)
+        {
+            ShowFeedback("Class post published.", InfoBarSeverity.Success);
+            await LoadDossierAsync(forceRefresh: true);
         }
     }
 
@@ -1106,11 +1450,34 @@ public sealed partial class ClassDetailPage : Page
             "\uE77B");
     }
 
-    private void ShowFeedback(string message, InfoBarSeverity severity)
+    private void SetLocalFeedback(string message, InfoBarSeverity severity)
     {
         DossierInfoBar.Message = message;
         DossierInfoBar.Severity = severity;
         DossierInfoBar.IsOpen = true;
+    }
+
+    private void ShowFeedback(string message, InfoBarSeverity severity)
+    {
+        SetLocalFeedback(message, severity);
+        _feedback.Show(severity, message);
+    }
+
+    private bool TryParseGrade(string? raw, string label, out double? val)
+    {
+        val = null;
+        if (string.IsNullOrWhiteSpace(raw)) return true;
+        if (double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            && !double.IsNaN(parsed)
+            && !double.IsInfinity(parsed)
+            && parsed >= 0
+            && parsed <= 100)
+        {
+            val = parsed;
+            return true;
+        }
+        ShowFeedback($"{label} grade '{raw.Trim()}' is not a valid number (0–100).", InfoBarSeverity.Warning);
+        return false;
     }
 
     private Border CreatePill(string text, string bgKey, string fgKey) => new()

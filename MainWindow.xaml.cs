@@ -64,6 +64,7 @@ public sealed partial class MainWindow : Window
     private readonly SystemTrayService _trayService;
     private readonly IdleLockMonitorService _idleLockService;
     private readonly AppUpdateService _updateService;
+    private readonly AppFeedbackService _feedback;
 
     private CancellationTokenSource? _heartbeatCts;
     private bool _handlingUnauthorized;
@@ -133,6 +134,7 @@ public sealed partial class MainWindow : Window
         _trayService = App.Services.GetRequiredService<SystemTrayService>();
         _idleLockService = App.Services.GetRequiredService<IdleLockMonitorService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
@@ -1842,14 +1844,20 @@ public sealed partial class MainWindow : Window
 
     private async void RefreshNotificationsButton_Click(object sender, RoutedEventArgs e)
     {
-        await _notificationService.RefreshNowAsync();
-        RefreshNotificationsBadgeAndList();
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, string.Empty, async () =>
+        {
+            await _notificationService.RefreshNowAsync();
+            RefreshNotificationsBadgeAndList();
+        });
     }
 
     private async void MarkAllReadButton_Click(object sender, RoutedEventArgs e)
     {
-        await _notificationService.MarkAllReadAsync();
-        RefreshNotificationsBadgeAndList();
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Marking...", async () =>
+        {
+            await _notificationService.MarkAllReadAsync();
+            RefreshNotificationsBadgeAndList();
+        });
     }
 
     // ── Today on This PC Workstation Activity Log ──────────────────────────
@@ -2057,20 +2065,37 @@ public sealed partial class MainWindow : Window
         try
         {
             var path = await _activityService.ExportTodayCsvAsync();
+            ActivityStatusText.Foreground = ThemeBrushHelper.GetBrush(RootLayout, "KoSuccessBrush");
             ActivityStatusText.Text = $"Exported to Downloads: {Path.GetFileName(path)}";
             ActivityStatusText.Visibility = Visibility.Visible;
+            _feedback.ShowSuccess("Activity Exported", $"Saved {Path.GetFileName(path)} to Downloads.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
         }
         catch (Exception ex)
         {
+            ActivityStatusText.Foreground = ThemeBrushHelper.GetBrush(RootLayout, "KoDangerBrush");
             ActivityStatusText.Text = $"Export failed: {ex.Message}";
             ActivityStatusText.Visibility = Visibility.Visible;
+            _feedback.ShowError("Export Failed", ex.Message);
         }
     }
 
-    private void ActivityClearButton_Click(object sender, RoutedEventArgs e)
+    private async void ActivityClearButton_Click(object sender, RoutedEventArgs e)
     {
+        ActivityLogFlyout.Hide();
+        if (!await ActionModalHelper.ConfirmAsync(
+            RootLayout.XamlRoot,
+            "Clear Today's Activity Log?",
+            "Remove today's locally recorded prints, payments, and scans from this workstation?",
+            "Clear Log",
+            consequenceNote: "Export a CSV first if you need a copy for reconciliation.",
+            isDanger: true))
+        {
+            return;
+        }
+
         _activityService.ClearToday();
         RenderActivityLogFlyout();
+        _feedback.ShowSuccess("Activity Log Cleared", "Today's workstation activity log was cleared.");
     }
 
     private void IdleLockService_IdleLockTriggered()
@@ -2717,7 +2742,21 @@ public sealed partial class MainWindow : Window
             : null;
 
         ContextFlyout.Hide();
-        await _authService.SwitchContextAsync(selectedSchool, selectedSem, selectedYear);
+        using var progress = _feedback.BeginProgress("Switching Context", "Loading campus and academic term...");
+        var res = await _authService.SwitchContextAsync(selectedSchool, selectedSem, selectedYear);
+        ReportContextSwitch(progress, res);
+    }
+
+    private static void ReportContextSwitch(ActionProgressScope progress, ApiResult<DesktopContextDto> res)
+    {
+        if (res.IsSuccess)
+        {
+            progress.CompleteSuccess("Context Updated", "Campus and academic term applied. Workspace data is reloading.");
+        }
+        else
+        {
+            progress.CompleteError("Could Not Switch Context", res.ErrorMessage ?? "The server rejected the campus / term selection.");
+        }
     }
 
     private async void ResetActiveTermButton_Click(object sender, RoutedEventArgs e)
@@ -2729,9 +2768,11 @@ public sealed partial class MainWindow : Window
         }
 
         ContextFlyout.Hide();
-        await _authService.SwitchContextAsync(
+        using var progress = _feedback.BeginProgress("Switching Term", "Returning to the institution's current term...");
+        var res = await _authService.SwitchContextAsync(
             semester: ctx.InstitutionSemester,
             schoolYearStart: ctx.InstitutionSchoolYearStart);
+        ReportContextSwitch(progress, res);
     }
 
     private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
@@ -3041,16 +3082,27 @@ public sealed partial class MainWindow : Window
 
     private async Task RefreshWorkspaceNowAsync()
     {
-        await _authService.RefreshBootstrapAsync();
+        var ok = await _authService.RefreshBootstrapAsync();
         _quickSearchService.NotifyDataMutated(triggerBackgroundRefresh: true);
-        StatusSyncText.Text = $"Synced {DateTime.Now:h:mm tt}";
+        if (ok)
+        {
+            StatusSyncText.Text = $"Synced {DateTime.Now:h:mm tt}";
+            _feedback.ShowSuccess("Workspace Refreshed", "Live server context and sidebar counts are up to date.", durationMs: 2500);
+        }
+        else
+        {
+            StatusSyncText.Text = $"Sync failed {DateTime.Now:h:mm tt}";
+            _feedback.ShowWarning("Refresh Failed", "Could not reach the KoAkademy server. Showing last known data.");
+        }
     }
 
     private async Task TriggerManualUpdateCheckAsync()
     {
+        using var progress = _feedback.BeginProgress("Checking for Updates", "Querying GitHub Releases...");
         var result = await _updateService.CheckForUpdatesAsync(includeSkipped: true);
         if (result.IsSuccess && result.IsUpdateAvailable && result.LatestRelease is not null && RootLayout.XamlRoot is not null)
         {
+            progress.CompleteSuccess("Update Available", $"Version {result.LatestRelease.VersionString} is ready to install.");
             var dlg = new UpdateAvailableDialog(_updateService, result.LatestRelease)
             {
                 XamlRoot = RootLayout.XamlRoot,
@@ -3059,9 +3111,15 @@ public sealed partial class MainWindow : Window
         }
         else if (result.IsSuccess)
         {
+            var msg = $"{BrandConfig.AppName} v{result.CurrentVersion} is up to date.";
+            progress.CompleteSuccess("You're Up to Date", msg);
             ShellInfoBar.Severity = InfoBarSeverity.Success;
-            ShellInfoBar.Message = $"{BrandConfig.AppName} v{result.CurrentVersion} is up to date.";
+            ShellInfoBar.Message = msg;
             ShellInfoBar.IsOpen = true;
+        }
+        else
+        {
+            progress.CompleteError("Update Check Failed", result.Message ?? "Could not reach GitHub Releases.");
         }
     }
 

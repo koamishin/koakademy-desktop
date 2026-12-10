@@ -3,6 +3,7 @@ using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Notifications;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -19,6 +20,7 @@ public sealed partial class IdMakerPage : Page
 {
     private readonly AppSessionContext _session;
     private readonly StudentManagementService _students;
+    private readonly AppFeedbackService _feedback;
     private CancellationTokenSource? _search;
     private int _draftVersion;
     private bool _active;
@@ -33,6 +35,7 @@ public sealed partial class IdMakerPage : Page
     {
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _students = App.Services.GetRequiredService<StudentManagementService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
         InitializeComponent();
         Loaded += Page_Loaded;
         Unloaded += Page_Unloaded;
@@ -281,5 +284,6 @@ public sealed partial class IdMakerPage : Page
         Notice.Severity = severity;
         Notice.Message = message;
         Notice.IsOpen = true;
+        _feedback.Show(severity, message, title: "ID Maker");
     }
 }

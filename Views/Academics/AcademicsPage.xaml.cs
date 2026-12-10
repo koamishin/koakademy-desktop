@@ -5,6 +5,7 @@ using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Hardware;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
@@ -27,6 +28,7 @@ public sealed partial class AcademicsPage : Page
 {
     private readonly ClassManagementService _classService;
     private readonly AppSessionContext _session;
+    private readonly AppFeedbackService _feedback;
 
     private ClassesWorkspaceSnapshot? _snapshot;
     private List<EnrichedClassRow> _filteredClasses = [];
@@ -89,6 +91,7 @@ public sealed partial class AcademicsPage : Page
 
         _classService = App.Services.GetRequiredService<ClassManagementService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         Loaded += AcademicsPage_Loaded;
         Unloaded += AcademicsPage_Unloaded;
@@ -258,11 +261,17 @@ public sealed partial class AcademicsPage : Page
             : "Manage enrollees, inline grades, room schedules, conflict fixes, and parallel sections in one workspace.";
     }
 
-    private void ShowBanner(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
+    private void SetLocalBannerOnly(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
     {
         PageInfoBar.Message = message;
         PageInfoBar.Severity = severity;
         PageInfoBar.IsOpen = true;
+    }
+
+    private void ShowBanner(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
+    {
+        SetLocalBannerOnly(message, severity);
+        _feedback.Show(severity, message);
     }
 
     // ───────────────────────────────────────────────────────────────────────
@@ -1398,23 +1407,31 @@ public sealed partial class AcademicsPage : Page
             var saveBtn = new Button { Height = 26, Padding = new Thickness(7, 0, 7, 0), FontSize = 11, Content = "Save" };
             saveBtn.Click += async (_, _) =>
             {
-                saveBtn.IsEnabled = false;
-                var res = await _classService.UpdateGradesAsync(
-                    enr.Id,
-                    cls.NumericId,
-                    ParseOptionalDouble(prelimBox.Text),
-                    ParseOptionalDouble(midtermBox.Text),
-                    ParseOptionalDouble(finalsBox.Text));
-                saveBtn.IsEnabled = true;
-                if (res.IsSuccess)
+                if (!TryParseOptionalGrade(prelimBox.Text, "Prelim", out var prelim)
+                    || !TryParseOptionalGrade(midtermBox.Text, "Midterm", out var midterm)
+                    || !TryParseOptionalGrade(finalsBox.Text, "Finals", out var finals))
                 {
-                    ShowBanner($"Saved grades for {enr.StudentName}.", InfoBarSeverity.Success);
-                    await ReloadInlineRosterAsync(cls.NumericId);
+                    return;
                 }
-                else
+
+                await ActionModalHelper.RunButtonBusyAsync(saveBtn, "Saving...", async () =>
                 {
-                    ShowBanner(res.ErrorMessage ?? "Could not save grades.", InfoBarSeverity.Error);
-                }
+                    using var progress = _feedback.BeginProgress("Saving Grades", $"Updating grades for {enr.StudentName}...");
+                    var res = await _classService.UpdateGradesAsync(enr.Id, cls.NumericId, prelim, midterm, finals);
+                    if (res.IsSuccess)
+                    {
+                        var ok = $"Saved grades for {enr.StudentName}.";
+                        progress.CompleteSuccess("Grades Saved", ok);
+                        SetLocalBannerOnly(ok, InfoBarSeverity.Success);
+                        await ReloadInlineRosterAsync(cls.NumericId);
+                    }
+                    else
+                    {
+                        var err = res.ErrorMessage ?? "Could not save grades.";
+                        progress.CompleteError("Grade Save Failed", err);
+                        SetLocalBannerOnly(err, InfoBarSeverity.Error);
+                    }
+                });
             };
             actRow.Children.Add(saveBtn);
         }
@@ -1486,13 +1503,32 @@ public sealed partial class AcademicsPage : Page
                 var dropItem = new MenuFlyoutItem { Text = "Drop from Class", Icon = new FontIcon { Glyph = "\uE74D" } };
                 dropItem.Click += async (_, _) =>
                 {
+                    if (!await ActionModalHelper.ConfirmAsync(
+                        XamlRoot,
+                        "Drop Student from Class?",
+                        $"Drop {enr.StudentName} from {cls.RecordTitle}?",
+                        "Drop Student",
+                        consequenceNote: "The student will be marked dropped on this class roster and can be restored later.",
+                        isDanger: true))
+                    {
+                        return;
+                    }
+
+                    using var progress = _feedback.BeginProgress("Dropping Student", $"Removing {enr.StudentName} from {cls.RecordTitle}...");
                     var r = await _classService.DropEnrollmentAsync(enr.Id, cls.NumericId);
-                    ShowBanner(r.IsSuccess ? $"Dropped {enr.StudentName} from {cls.RecordTitle}." : (r.ErrorMessage ?? "Drop failed."),
-                        r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
                     if (r.IsSuccess)
                     {
+                        var ok = $"Dropped {enr.StudentName} from {cls.RecordTitle}.";
+                        progress.CompleteSuccess("Student Dropped", ok);
+                        SetLocalBannerOnly(ok, InfoBarSeverity.Success);
                         await ReloadInlineRosterAsync(cls.NumericId);
                         await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
+                    }
+                    else
+                    {
+                        var err = r.ErrorMessage ?? "Drop failed.";
+                        progress.CompleteError("Drop Failed", err);
+                        SetLocalBannerOnly(err, InfoBarSeverity.Error);
                     }
                 };
                 mf.Items.Add(dropItem);
@@ -2149,6 +2185,24 @@ public sealed partial class AcademicsPage : Page
         },
     };
 
+    private bool TryParseOptionalGrade(string? raw, string label, out double? value)
+    {
+        value = null;
+        if (string.IsNullOrWhiteSpace(raw)) return true;
+        if (double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            && !double.IsNaN(parsed)
+            && !double.IsInfinity(parsed)
+            && parsed >= 0
+            && parsed <= 100)
+        {
+            value = parsed;
+            return true;
+        }
+
+        ShowBanner($"{label} grade '{raw.Trim()}' is not a valid number (0–100).", InfoBarSeverity.Warning);
+        return false;
+    }
+
     private static double? ParseOptionalDouble(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
@@ -2165,17 +2219,31 @@ public sealed partial class AcademicsPage : Page
 
     private async Task ExportClassRosterCsvAsync(EnrichedClassRow cls)
     {
+        using var progress = _feedback.BeginProgress("Exporting Roster CSV", $"Fetching roster for {cls.RecordTitle}...");
         var res = await _classService.GetClassEnrollmentsAsync(cls.NumericId);
         if (!res.IsSuccess || res.Data is null)
         {
-            ShowBanner(res.ErrorMessage ?? "Could not load roster for export.", InfoBarSeverity.Error);
+            var err = res.ErrorMessage ?? "Could not load roster for export.";
+            progress.CompleteError("Export Failed", err);
+            SetLocalBannerOnly(err, InfoBarSeverity.Error);
             return;
         }
 
-        var detail = new ClassDetailDto(cls.Id, cls.SubjectCode, cls.SubjectTitle, cls.Section);
-        var csv = ClassManagementService.ExportRosterToCsv(detail, res.Data);
-        var path = SaveCsvToDownloads($"roster_{cls.SubjectCode}_{cls.Section}".Replace(" ", "_"), csv);
-        ShowBanner($"Exported {res.Data.Count} student(s) to {path}", InfoBarSeverity.Success);
+        try
+        {
+            var detail = new ClassDetailDto(cls.Id, cls.SubjectCode, cls.SubjectTitle, cls.Section);
+            var csv = ClassManagementService.ExportRosterToCsv(detail, res.Data);
+            var path = SaveCsvToDownloads($"roster_{cls.SubjectCode}_{cls.Section}".Replace(" ", "_"), csv);
+            var fileName = Path.GetFileName(path);
+            SetLocalBannerOnly($"Exported {res.Data.Count} student(s) to {path}", InfoBarSeverity.Success);
+            progress.CompleteSuccess("Roster Exported", $"Exported {res.Data.Count} student(s) to {fileName}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
+        }
+        catch (Exception ex)
+        {
+            var err = $"Could not save CSV file: {ex.Message}";
+            progress.CompleteError("Export Failed", err);
+            SetLocalBannerOnly(err, InfoBarSeverity.Error);
+        }
     }
 
     private static string SaveCsvToDownloads(string baseFileName, string csv)
@@ -2190,10 +2258,30 @@ public sealed partial class AcademicsPage : Page
 
     private async Task PublishGradesForClassAsync(EnrichedClassRow cls)
     {
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            $"Publish Grades · {cls.RecordTitle}?",
+            $"Release finalized grades for {cls.RecordTitle} to student portals now?",
+            "Publish Grades",
+            consequenceNote: "Students in this section will be able to view their published grades immediately."))
+        {
+            return;
+        }
+
+        using var progress = _feedback.BeginProgress("Publishing Grades", $"Releasing grades for {cls.RecordTitle}...");
         var res = await _classService.PublishClassGradesAsync(cls.NumericId);
-        ShowBanner(
-            res.IsSuccess ? (res.Data ?? $"Published grades for {cls.RecordTitle}.") : (res.ErrorMessage ?? "Could not publish grades."),
-            res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+        if (res.IsSuccess)
+        {
+            var ok = res.Data ?? $"Published grades for {cls.RecordTitle}.";
+            progress.CompleteSuccess("Grades Published", ok);
+            SetLocalBannerOnly(ok, InfoBarSeverity.Success);
+        }
+        else
+        {
+            var err = res.ErrorMessage ?? "Could not publish grades.";
+            progress.CompleteError("Publish Failed", err);
+            SetLocalBannerOnly(err, InfoBarSeverity.Error);
+        }
     }
 
     private sealed record StagedSectionMove(

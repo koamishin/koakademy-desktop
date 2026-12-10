@@ -2,7 +2,9 @@ using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -24,6 +26,7 @@ public sealed partial class ProfilePage : Page
     private readonly ServerProfileService _serverProfiles;
     private readonly AppBrandingService _brandingService;
     private readonly AppSessionContext _session;
+    private readonly AppFeedbackService _feedback;
 
     private ProfilePayloadDto? _profile;
     private MfaAppSetupData? _activeTotpSetup;
@@ -38,6 +41,7 @@ public sealed partial class ProfilePage : Page
         _serverProfiles = App.Services.GetRequiredService<ServerProfileService>();
         _brandingService = App.Services.GetRequiredService<AppBrandingService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         Loaded += ProfilePage_Loaded;
     }
@@ -414,23 +418,33 @@ public sealed partial class ProfilePage : Page
 
     private async void RefreshProfileButton_Click(object sender, RoutedEventArgs e)
     {
-        RefreshProfileButton.IsEnabled = false;
-        await LoadProfileAndDevicesAsync();
-        RefreshProfileButton.IsEnabled = true;
-        ShowFeedback(InfoBarSeverity.Informational, "Profile and security status refreshed.");
+        await ActionModalHelper.RunButtonBusyAsync(RefreshProfileButton, "Refreshing...", async () =>
+        {
+            ProfileFeedbackBar.IsOpen = false;
+            await LoadProfileAndDevicesAsync();
+            if (!ProfileFeedbackBar.IsOpen)
+            {
+                ShowFeedback(InfoBarSeverity.Success, "Profile and security status refreshed.");
+            }
+        });
     }
 
     private async void ProfileSignOutButton_Click(object sender, RoutedEventArgs e)
     {
-        ProfileSignOutButton.IsEnabled = false;
-        try
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Sign Out of KoAkademy?",
+            "You will be returned to the sign-in screen on this workstation.",
+            "Sign Out",
+            isDanger: true))
+        {
+            return;
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(ProfileSignOutButton, "Signing Out...", async () =>
         {
             await _authService.SignOutAsync();
-        }
-        finally
-        {
-            ProfileSignOutButton.IsEnabled = true;
-        }
+        });
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -575,18 +589,34 @@ public sealed partial class ProfilePage : Page
 
     private async void RemoveAvatarButton_Click(object sender, RoutedEventArgs e)
     {
-        RemoveAvatarButton.IsEnabled = false;
-        var res = await _profileApi.DeleteAvatarAsync();
-        if (res.IsSuccess && res.Data is not null)
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Remove Profile Photo?",
+            "Remove your uploaded profile avatar and revert to initials?",
+            "Remove Photo",
+            isDanger: true))
         {
-            ApplyProfilePayload(res.Data);
-            ShowFeedback(InfoBarSeverity.Success, "Profile photo removed.");
+            return;
         }
-        else
+
+        await ActionModalHelper.RunButtonBusyAsync(RemoveAvatarButton, "Removing...", async () =>
         {
-            RemoveAvatarButton.IsEnabled = true;
-            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not remove photo.");
-        }
+            using var progress = _feedback.BeginProgress("Removing Photo", "Updating profile avatar...");
+            var res = await _profileApi.DeleteAvatarAsync();
+            if (res.IsSuccess && res.Data is not null)
+            {
+                ApplyProfilePayload(res.Data);
+                const string ok = "Profile photo removed.";
+                progress.CompleteSuccess("Photo Removed", ok);
+                SetLocalFeedback(InfoBarSeverity.Success, ok);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not remove photo.";
+                progress.CompleteError("Remove Failed", err);
+                SetLocalFeedback(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -603,31 +633,36 @@ public sealed partial class ProfilePage : Page
             return;
         }
 
-        SaveProfileButton.IsEnabled = false;
-        var req = new UpdateProfileRequest(
-            Name: name,
-            Email: email,
-            Phone: NullIfEmpty(PhoneBox.Text),
-            Address: NullIfEmpty(AddressBox.Text),
-            City: NullIfEmpty(CityBox.Text),
-            State: NullIfEmpty(StateBox.Text),
-            Country: NullIfEmpty(CountryBox.Text),
-            PostalCode: NullIfEmpty(PostalCodeBox.Text),
-            Bio: NullIfEmpty(BioBox.Text),
-            Website: NullIfEmpty(WebsiteBox.Text));
-
-        var res = await _profileApi.UpdateProfileAsync(req);
-        SaveProfileButton.IsEnabled = true;
-
-        if (res.IsSuccess && res.Data is not null)
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button ?? SaveProfileButton, "Saving...", async () =>
         {
-            ApplyProfilePayload(res.Data);
-            ShowFeedback(InfoBarSeverity.Success, "Profile details saved and synced.");
-        }
-        else
-        {
-            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not save profile.");
-        }
+            using var progress = _feedback.BeginProgress("Saving Profile", "Syncing account details with server...");
+            var req = new UpdateProfileRequest(
+                Name: name,
+                Email: email,
+                Phone: NullIfEmpty(PhoneBox.Text),
+                Address: NullIfEmpty(AddressBox.Text),
+                City: NullIfEmpty(CityBox.Text),
+                State: NullIfEmpty(StateBox.Text),
+                Country: NullIfEmpty(CountryBox.Text),
+                PostalCode: NullIfEmpty(PostalCodeBox.Text),
+                Bio: NullIfEmpty(BioBox.Text),
+                Website: NullIfEmpty(WebsiteBox.Text));
+
+            var res = await _profileApi.UpdateProfileAsync(req);
+            if (res.IsSuccess && res.Data is not null)
+            {
+                ApplyProfilePayload(res.Data);
+                const string ok = "Profile details saved and synced.";
+                progress.CompleteSuccess("Profile Saved", ok);
+                SetLocalFeedback(InfoBarSeverity.Success, ok);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not save profile.";
+                progress.CompleteError("Profile Save Failed", err);
+                SetLocalFeedback(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private void SaveCounterIdentityButton_Click(object sender, RoutedEventArgs e)
@@ -655,28 +690,39 @@ public sealed partial class ProfilePage : Page
             return;
         }
 
+        if (next.Length < 8)
+        {
+            ShowFeedback(InfoBarSeverity.Warning, "New password must be at least 8 characters long.");
+            return;
+        }
+
         if (!string.Equals(next, confirm, StringComparison.Ordinal))
         {
             ShowFeedback(InfoBarSeverity.Warning, "New password and confirmation do not match.");
             return;
         }
 
-        ChangePasswordButton.IsEnabled = false;
-        var res = await _profileApi.UpdatePasswordAsync(new ChangePasswordRequest(current, next, confirm));
-        ChangePasswordButton.IsEnabled = true;
-
-        if (res.IsSuccess)
+        await ActionModalHelper.RunButtonBusyAsync(ChangePasswordButton, "Updating...", async () =>
         {
-            CurrentPasswordBox.Password = string.Empty;
-            NewPasswordBox.Password = string.Empty;
-            ConfirmPasswordBox.Password = string.Empty;
-            PasswordInputs_PasswordChanged(this, new RoutedEventArgs());
-            ShowFeedback(InfoBarSeverity.Success, res.Data ?? "Password updated successfully.");
-        }
-        else
-        {
-            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Password update failed.");
-        }
+            using var progress = _feedback.BeginProgress("Updating Password", "Changing account password...");
+            var res = await _profileApi.UpdatePasswordAsync(new ChangePasswordRequest(current, next, confirm));
+            if (res.IsSuccess)
+            {
+                CurrentPasswordBox.Password = string.Empty;
+                NewPasswordBox.Password = string.Empty;
+                ConfirmPasswordBox.Password = string.Empty;
+                PasswordInputs_PasswordChanged(this, new RoutedEventArgs());
+                var ok = res.Data ?? "Password updated successfully.";
+                progress.CompleteSuccess("Password Updated", ok);
+                SetLocalFeedback(InfoBarSeverity.Success, ok);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Password update failed.";
+                progress.CompleteError("Password Update Failed", err);
+                SetLocalFeedback(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -886,42 +932,50 @@ public sealed partial class ProfilePage : Page
 
     private async void SignOutAllDevicesButton_Click(object sender, RoutedEventArgs e)
     {
-        if (XamlRoot is null) return;
-        var confirm = new ContentDialog
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Sign Out All Active Devices?",
+            "This revokes every desktop and mobile token on your account, including this workstation.",
+            "Sign Out All",
+            isDanger: true))
         {
-            Title = "Sign Out All Active Devices?",
-            Content = "This revokes every desktop and mobile token on your account, including this workstation.",
-            PrimaryButtonText = "Sign Out All",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = XamlRoot,
-        };
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+            return;
+        }
 
-        var res = await _profileApi.LogoutAllDevicesAsync();
-        if (res.IsSuccess)
+        await ActionModalHelper.RunButtonBusyAsync(SignOutAllDevicesButton, "Signing Out...", async () =>
         {
-            ShowFeedback(InfoBarSeverity.Success, res.Data ?? "All devices signed out.");
-            if (!_session.IsDemoPreview)
+            using var progress = _feedback.BeginProgress("Revoking Devices", "Signing out all active sessions...");
+            var res = await _profileApi.LogoutAllDevicesAsync();
+            if (res.IsSuccess)
             {
-                _authService.ForceLocalSignOut();
+                var ok = res.Data ?? "All devices signed out.";
+                progress.CompleteSuccess("All Devices Signed Out", ok);
+                SetLocalFeedback(InfoBarSeverity.Success, ok);
+                if (!_session.IsDemoPreview)
+                {
+                    _authService.ForceLocalSignOut(ok);
+                }
+                else
+                {
+                    RenderActiveDevices([]);
+                }
             }
             else
             {
-                RenderActiveDevices([]);
+                var err = res.ErrorMessage ?? "Could not sign out devices.";
+                progress.CompleteError("Sign Out Failed", err);
+                SetLocalFeedback(InfoBarSeverity.Error, err);
             }
-        }
-        else
-        {
-            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not sign out devices.");
-        }
+        });
     }
 
     private async Task<string?> PromptPasswordConfirmationAsync(string title, string prompt)
     {
         if (XamlRoot is null) return null;
+        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
         var box = new PasswordBox { PlaceholderText = "Account password..." };
         var stack = new StackPanel { Spacing = 10 };
+        stack.Children.Add(errBar);
         stack.Children.Add(new TextBlock { Text = prompt, TextWrapping = TextWrapping.Wrap });
         stack.Children.Add(box);
 
@@ -935,14 +989,31 @@ public sealed partial class ProfilePage : Page
             XamlRoot = XamlRoot,
         };
 
+        dlg.PrimaryButtonClick += (_, args) =>
+        {
+            if (string.IsNullOrWhiteSpace(box.Password))
+            {
+                args.Cancel = true;
+                errBar.Message = "Enter your account password to confirm.";
+                errBar.IsOpen = true;
+                box.Focus(FocusState.Programmatic);
+            }
+        };
+
         return await dlg.ShowAsync() == ContentDialogResult.Primary ? box.Password : null;
     }
 
-    private void ShowFeedback(InfoBarSeverity severity, string message)
+    private void SetLocalFeedback(InfoBarSeverity severity, string message)
     {
         ProfileFeedbackBar.Severity = severity;
         ProfileFeedbackBar.Message = message;
         ProfileFeedbackBar.IsOpen = true;
+    }
+
+    private void ShowFeedback(InfoBarSeverity severity, string message)
+    {
+        SetLocalFeedback(severity, message);
+        _feedback.Show(severity, message);
     }
 
     private static string? NullIfEmpty(string? value) =>

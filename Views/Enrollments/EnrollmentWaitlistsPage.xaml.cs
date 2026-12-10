@@ -1,7 +1,9 @@
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -15,6 +17,7 @@ public sealed partial class EnrollmentWaitlistsPage : Page
 {
     private readonly EnrollmentManagementService _service;
     private readonly AppSessionContext _session;
+    private readonly AppFeedbackService _feedback;
 
     private WaitlistSnapshotDto? _snapshot;
     private string _activeMode = "unassigned"; // "unassigned" | "queue"
@@ -25,6 +28,7 @@ public sealed partial class EnrollmentWaitlistsPage : Page
         InitializeComponent();
         _service = App.Services.GetRequiredService<EnrollmentManagementService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(RowsContainer, 160);
 
@@ -41,7 +45,7 @@ public sealed partial class EnrollmentWaitlistsPage : Page
         await LoadDataAsync();
     }
 
-    private async Task LoadDataAsync()
+    private async Task LoadDataAsync(bool preserveBannerOnError = false)
     {
         LoadingRing.IsActive = true;
         LoadingRing.Visibility = Visibility.Visible;
@@ -54,9 +58,15 @@ public sealed partial class EnrollmentWaitlistsPage : Page
 
         if (!res.IsSuccess || res.Data is null)
         {
-            PageInfoBar.Severity = InfoBarSeverity.Error;
-            PageInfoBar.Message = res.ErrorMessage ?? "Could not load unassigned seats and waitlists.";
-            PageInfoBar.IsOpen = true;
+            var err = res.ErrorMessage ?? "Could not load unassigned seats and waitlists.";
+            if (!preserveBannerOnError)
+            {
+                PageInfoBar.Severity = InfoBarSeverity.Error;
+                PageInfoBar.Message = err;
+                PageInfoBar.IsOpen = true;
+            }
+            _feedback.ShowError("Waitlists Load Failed", err);
+            AutoAssignAllButton.IsEnabled = (_snapshot?.Stats?.AutoAssignableCount ?? 0) > 0;
             return;
         }
 
@@ -197,14 +207,21 @@ public sealed partial class EnrollmentWaitlistsPage : Page
 
                 var assignBtn = new Button { Content = "Assign Seat", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Padding = new Thickness(12, 5, 12, 5) };
                 var seId = item.SubjectEnrollmentId;
+                var studentName = item.StudentName;
                 assignBtn.Click += async (_, _) =>
                 {
-                    if (secCombo.SelectedItem is not ComboBoxItem sci || sci.Tag is not WaitlistOpenClassDto chosenCls) return;
-                    assignBtn.IsEnabled = false;
-                    var r = await _service.AssignSeatAsync(seId, chosenCls.Id, forceOverload: false);
-                    ShowFeedback(r);
-                    if (r.IsSuccess) await LoadDataAsync();
-                    else assignBtn.IsEnabled = true;
+                    if (secCombo.SelectedItem is not ComboBoxItem sci || sci.Tag is not WaitlistOpenClassDto chosenCls)
+                    {
+                        _feedback.ShowWarning("Select Section", "Choose an open class section first.");
+                        return;
+                    }
+
+                    await ActionModalHelper.RunButtonBusyAsync(assignBtn, "Assigning...", async () =>
+                    {
+                        var r = await _service.AssignSeatAsync(seId, chosenCls.Id, forceOverload: false);
+                        ShowFeedback(r, $"Assigned {studentName} to {chosenCls.Section}");
+                        if (r.IsSuccess) await LoadDataAsync(preserveBannerOnError: true);
+                    });
                 };
                 actionControl = assignBtn;
             }
@@ -231,6 +248,7 @@ public sealed partial class EnrollmentWaitlistsPage : Page
 
                 var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
                 var seId = item.SubjectEnrollmentId;
+                var studentName = item.StudentName;
                 if (!item.IsWaitlisted)
                 {
                     var wlBtn = new Button { Content = "Waitlist", FontSize = 11.5, Padding = new Thickness(9, 4, 9, 4) };
@@ -238,11 +256,12 @@ public sealed partial class EnrollmentWaitlistsPage : Page
                     wlBtn.Click += async (_, _) =>
                     {
                         var prefId = fullCombo.SelectedItem is ComboBoxItem fci && fci.Tag is WaitlistOpenClassDto fc ? (int?)fc.Id : null;
-                        wlBtn.IsEnabled = false;
-                        var r = await _service.AddToWaitlistAsync(seId, prefId);
-                        ShowFeedback(r);
-                        if (r.IsSuccess) await LoadDataAsync();
-                        else wlBtn.IsEnabled = true;
+                        await ActionModalHelper.RunButtonBusyAsync(wlBtn, "Adding...", async () =>
+                        {
+                            var r = await _service.AddToWaitlistAsync(seId, prefId);
+                            ShowFeedback(r, $"{studentName} Waitlisted");
+                            if (r.IsSuccess) await LoadDataAsync(preserveBannerOnError: true);
+                        });
                     };
                     btnRow.Children.Add(wlBtn);
                 }
@@ -251,12 +270,29 @@ public sealed partial class EnrollmentWaitlistsPage : Page
                 AutomationProperties.SetName(ovBtn, $"Force Overload for {item.StudentName}");
                 ovBtn.Click += async (_, _) =>
                 {
-                    if (fullCombo.SelectedItem is not ComboBoxItem fci || fci.Tag is not WaitlistOpenClassDto chosenCls) return;
-                    ovBtn.IsEnabled = false;
-                    var r = await _service.AssignSeatAsync(seId, chosenCls.Id, forceOverload: true);
-                    ShowFeedback(r);
-                    if (r.IsSuccess) await LoadDataAsync();
-                    else ovBtn.IsEnabled = true;
+                    if (fullCombo.SelectedItem is not ComboBoxItem fci || fci.Tag is not WaitlistOpenClassDto chosenCls)
+                    {
+                        _feedback.ShowWarning("Select Section", "Choose a class section first.");
+                        return;
+                    }
+
+                    if (!await ActionModalHelper.ConfirmAsync(
+                        XamlRoot,
+                        "Confirm Force Capacity Overload?",
+                        $"Assign {studentName} into full section {chosenCls.Section} ({chosenCls.EnrolledCount}/{chosenCls.MaxSlots})?",
+                        "Force Overload",
+                        consequenceNote: "This exceeds the class section's maximum room/slot capacity.",
+                        isDanger: true))
+                    {
+                        return;
+                    }
+
+                    await ActionModalHelper.RunButtonBusyAsync(ovBtn, "Overloading...", async () =>
+                    {
+                        var r = await _service.AssignSeatAsync(seId, chosenCls.Id, forceOverload: true);
+                        ShowFeedback(r, $"Overloaded {studentName} into {chosenCls.Section}");
+                        if (r.IsSuccess) await LoadDataAsync(preserveBannerOnError: true);
+                    });
                 };
                 btnRow.Children.Add(ovBtn);
                 actionControl = btnRow;
@@ -273,14 +309,16 @@ public sealed partial class EnrollmentWaitlistsPage : Page
                     Child = new TextBlock { Text = "No sections scheduled", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = BrushOf("KoDangerBrush") },
                 };
                 var seId = item.SubjectEnrollmentId;
+                var studentName = item.StudentName;
                 var wlOnlyBtn = new Button { Content = item.IsWaitlisted ? $"Queue #{item.WaitlistPosition}" : "Add to Waitlist", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 11.5, Padding = new Thickness(10, 4, 10, 4), IsEnabled = !item.IsWaitlisted };
                 wlOnlyBtn.Click += async (_, _) =>
                 {
-                    wlOnlyBtn.IsEnabled = false;
-                    var r = await _service.AddToWaitlistAsync(seId, null);
-                    ShowFeedback(r);
-                    if (r.IsSuccess) await LoadDataAsync();
-                    else wlOnlyBtn.IsEnabled = true;
+                    await ActionModalHelper.RunButtonBusyAsync(wlOnlyBtn, "Adding...", async () =>
+                    {
+                        var r = await _service.AddToWaitlistAsync(seId, null);
+                        ShowFeedback(r, $"{studentName} Waitlisted");
+                        if (r.IsSuccess) await LoadDataAsync(preserveBannerOnError: true);
+                    });
                 };
                 actionControl = wlOnlyBtn;
             }
@@ -407,24 +445,47 @@ public sealed partial class EnrollmentWaitlistsPage : Page
                 AutomationProperties.SetName(promoteBtn, $"Promote {captured.StudentName}");
                 promoteBtn.Click += async (_, _) =>
                 {
-                    promoteBtn.IsEnabled = false;
                     var targetClass = captured.OpenClasses?.FirstOrDefault()?.Id ?? captured.PreferredClassId;
                     var force = (captured.OpenClasses is null || captured.OpenClasses.Count == 0);
-                    var r = await _service.PromoteWaitlistAsync(captured.Id, targetClass, forceOverload: force);
-                    ShowFeedback(r);
-                    if (r.IsSuccess) await LoadDataAsync();
-                    else promoteBtn.IsEnabled = true;
+                    if (force && !await ActionModalHelper.ConfirmAsync(
+                        XamlRoot,
+                        "Promote with Capacity Overload?",
+                        $"No open seats remain for {captured.StudentName}. Promote into the preferred section using Force Overload?",
+                        "Promote & Overload",
+                        consequenceNote: "This will exceed the section's configured seat limit.",
+                        isDanger: true))
+                    {
+                        return;
+                    }
+
+                    await ActionModalHelper.RunButtonBusyAsync(promoteBtn, "Promoting...", async () =>
+                    {
+                        var r = await _service.PromoteWaitlistAsync(captured.Id, targetClass, forceOverload: force);
+                        ShowFeedback(r, $"Promoted {captured.StudentName}");
+                        if (r.IsSuccess) await LoadDataAsync(preserveBannerOnError: true);
+                    });
                 };
 
                 var removeBtn = new Button { Content = "Remove", FontSize = 11.5, Padding = new Thickness(9, 4, 9, 4) };
                 AutomationProperties.SetName(removeBtn, $"Remove {captured.StudentName} from Waitlist");
                 removeBtn.Click += async (_, _) =>
                 {
-                    removeBtn.IsEnabled = false;
-                    var r = await _service.CancelWaitlistAsync(captured.Id);
-                    ShowFeedback(r);
-                    if (r.IsSuccess) await LoadDataAsync();
-                    else removeBtn.IsEnabled = true;
+                    if (!await ActionModalHelper.ConfirmAsync(
+                        XamlRoot,
+                        "Remove from Waitlist?",
+                        $"Permanently remove {captured.StudentName} from the waitlist queue for {captured.SubjectCode}?",
+                        "Remove",
+                        isDanger: true))
+                    {
+                        return;
+                    }
+
+                    await ActionModalHelper.RunButtonBusyAsync(removeBtn, "Removing...", async () =>
+                    {
+                        var r = await _service.CancelWaitlistAsync(captured.Id);
+                        ShowFeedback(r, $"Removed {captured.StudentName}");
+                        if (r.IsSuccess) await LoadDataAsync(preserveBannerOnError: true);
+                    });
                 };
 
                 actions.Children.Add(promoteBtn);
@@ -457,11 +518,14 @@ public sealed partial class EnrollmentWaitlistsPage : Page
         }
     }
 
-    private void ShowFeedback(ApiResult<string> res)
+    private void ShowFeedback(ApiResult<string> res, string? successTitle = null)
     {
-        PageInfoBar.Severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
-        PageInfoBar.Message = res.IsSuccess ? (res.Data ?? "Completed.") : (res.ErrorMessage ?? "Operation failed.");
+        var severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
+        var msg = res.IsSuccess ? (res.Data ?? "Completed.") : (res.ErrorMessage ?? "Operation failed.");
+        PageInfoBar.Severity = severity;
+        PageInfoBar.Message = msg;
         PageInfoBar.IsOpen = true;
+        _feedback.Show(severity, msg, res.IsSuccess ? (successTitle ?? "Waitlist Updated") : "Waitlist Action Failed");
     }
 
     private async void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -486,10 +550,38 @@ public sealed partial class EnrollmentWaitlistsPage : Page
 
     private async void AutoAssignAllButton_Click(object sender, RoutedEventArgs e)
     {
-        AutoAssignAllButton.IsEnabled = false;
-        var res = await _service.AutoAssignSeatsAsync();
-        ShowFeedback(res);
-        await LoadDataAsync();
+        var count = _snapshot?.Stats?.AutoAssignableCount ?? 0;
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Auto-Assign Open Seats?",
+            $"Automatically place {(count > 0 ? count.ToString("N0") : "eligible")} unassigned student subject(s) into available open class sections?",
+            "Auto-Assign Seats"))
+        {
+            return;
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(AutoAssignAllButton, "Assigning...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Auto-Assigning Seats", "Placing students into open class sections...");
+            var res = await _service.AutoAssignSeatsAsync();
+            if (res.IsSuccess)
+            {
+                var msg = res.Data ?? "Open seats assigned.";
+                progress.CompleteSuccess("Seats Assigned", msg);
+                PageInfoBar.Severity = InfoBarSeverity.Success;
+                PageInfoBar.Message = msg;
+                PageInfoBar.IsOpen = true;
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not auto-assign open seats.";
+                progress.CompleteError("Auto-Assign Failed", err);
+                PageInfoBar.Severity = InfoBarSeverity.Error;
+                PageInfoBar.Message = err;
+                PageInfoBar.IsOpen = true;
+            }
+            await LoadDataAsync(preserveBannerOnError: true);
+        });
     }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await LoadDataAsync();

@@ -7,15 +7,24 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="980" Padding="28,22,28,44" Spacing="18">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
 
-            <!-- Persistent Feedback Banner -->
-            <InfoBar
-                x:Name="ProfileFeedbackBar"
-                IsClosable="True"
-                IsOpen="False"
-                Severity="Success" />
+        <!-- Pinned Feedback Banner (Always visible regardless of scroll position) -->
+        <InfoBar
+            x:Name="ProfileFeedbackBar"
+            Grid.Row="0"
+            MaxWidth="980"
+            Margin="28,14,28,0"
+            IsClosable="True"
+            IsOpen="False"
+            Severity="Success" />
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel MaxWidth="980" Padding="28,18,28,44" Spacing="18">
 
             <!-- Accent-Tinted Hero Profile Hub Card -->
             <Border
@@ -774,6 +783,7 @@
                     </StackPanel>
                 </Border>
             </StackPanel>
-        </StackPanel>
-    </ScrollViewer>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </Page>

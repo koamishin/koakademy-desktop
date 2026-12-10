@@ -2,6 +2,7 @@ using System.Globalization;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
@@ -26,6 +27,7 @@ public sealed partial class StudentDetailPage : Page
 {
     private readonly StudentManagementService _studentService;
     private readonly DesktopDocumentService _documentService;
+    private readonly AppFeedbackService _feedback;
 
     private string _studentId = "1";
     private List<string> _queueIds = [];
@@ -39,6 +41,7 @@ public sealed partial class StudentDetailPage : Page
     private bool _checklistQuickPublishStacked;
     private string _activeTab = "academic";
     private bool _isLoading;
+    private bool _pendingReload;
     private bool _suppressInlineEdit;
     private bool _scheduleWideMode;
     private string? _signatureFileName;
@@ -48,6 +51,7 @@ public sealed partial class StudentDetailPage : Page
         InitializeComponent();
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
         _documentService = App.Services.GetRequiredService<DesktopDocumentService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         ActualThemeChanged += (_, _) =>
         {
@@ -133,8 +137,13 @@ public sealed partial class StudentDetailPage : Page
 
     private async Task LoadAllAsync()
     {
-        if (_isLoading) return;
+        if (_isLoading)
+        {
+            _pendingReload = true;
+            return;
+        }
         _isLoading = true;
+        _pendingReload = false;
         LoadingRing.IsActive = true;
         LoadingRing.Visibility = Visibility.Visible;
 
@@ -164,6 +173,11 @@ public sealed partial class StudentDetailPage : Page
             _isLoading = false;
             LoadingRing.IsActive = false;
             LoadingRing.Visibility = Visibility.Collapsed;
+            if (_pendingReload)
+            {
+                _pendingReload = false;
+                _ = LoadAllAsync();
+            }
         }
     }
 
@@ -292,28 +306,73 @@ public sealed partial class StudentDetailPage : Page
         if (_detail is null) return;
         var selYr = (InlineYearCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
         var selSt = (InlineStatusCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-        InlineQuickSaveButton.IsEnabled = false;
         var yearVal = int.TryParse(selYr, out var y) ? y : _detail.AcademicYear;
-        var res = await _studentService.QuickUpdateStudentAsync(_studentId, status: selSt ?? _detail.StatusKey, academicYear: yearVal);
-        ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error,
-            res.IsSuccess ? (res.Data ?? "Updated student level & status.") : (res.ErrorMessage ?? "Quick update failed."));
-        await LoadAllAsync();
+
+        var succeeded = false;
+        await ActionModalHelper.RunButtonBusyAsync(InlineQuickSaveButton, "Saving...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Updating Student", $"Saving year level & status for {_detail.FullName}...");
+            var res = await _studentService.QuickUpdateStudentAsync(_studentId, status: selSt ?? _detail.StatusKey, academicYear: yearVal);
+            if (res.IsSuccess)
+            {
+                succeeded = true;
+                var msg = res.Data ?? "Updated student level & status.";
+                progress.CompleteSuccess("Student Updated", msg);
+                SetLocalBanner(InfoBarSeverity.Success, msg);
+                await LoadAllAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Quick update failed.";
+                progress.CompleteError("Update Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
+        }, restoreEnabled: true);
+
+        if (succeeded)
+        {
+            InlineQuickSaveButton.IsEnabled = false;
+        }
     }
 
     private async void UploadProfilePhoto_Click(object sender, RoutedEventArgs e)
     {
-        var file = await PickFileAsync();
-        if (file is null) return;
-        var bytes = await File.ReadAllBytesAsync(file.Path);
-        var res = await _studentService.UploadFixedDocumentAsync(_studentId, "picture_1x1", file.Name, bytes, file.ContentType);
-        ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error,
-            res.IsSuccess ? $"Updated 1×1 profile photo ({file.Name})." : (res.ErrorMessage ?? "Photo upload failed."));
-        await LoadAllAsync();
+        try
+        {
+            var file = await PickFileAsync(imagesOnly: true);
+            if (file is null) return;
+
+            using var progress = _feedback.BeginProgress("Uploading Photo", $"Uploading 1×1 photo ({file.Name})...");
+            var bytes = await File.ReadAllBytesAsync(file.Path);
+            var ct = string.IsNullOrWhiteSpace(file.ContentType)
+                ? (file.FileType.Equals(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg")
+                : file.ContentType;
+            var res = await _studentService.UploadFixedDocumentAsync(_studentId, "picture_1x1", file.Name, bytes, ct);
+            if (res.IsSuccess)
+            {
+                var msg = $"Updated 1×1 profile photo ({file.Name}).";
+                progress.CompleteSuccess("Photo Updated", msg);
+                SetLocalBanner(InfoBarSeverity.Success, msg);
+                await LoadAllAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Photo upload failed.";
+                progress.CompleteError("Photo Upload Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, $"Could not upload photo: {ex.Message}");
+        }
     }
 
     private async void OpenSignatureDialog_Click(object sender, RoutedEventArgs e)
     {
+        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
         var sp = new StackPanel { Spacing = 10, MinWidth = 400 };
+        sp.Children.Add(errBar);
         sp.Children.Add(new TextBlock
         {
             Text = "Upload a transparent PNG/JPG signature image for official school forms, ID cards, and registrar documents (max 5 MB).",
@@ -331,11 +390,12 @@ public sealed partial class StudentDetailPage : Page
         var pickBtn = new Button { Content = "Browse Signature Image (PNG / JPG)..." };
         pickBtn.Click += async (_, _) =>
         {
-            var f = await PickFileAsync();
+            var f = await PickFileAsync(imagesOnly: true);
             if (f is not null)
             {
                 pickedFile = f;
                 chosenText.Text = $"Selected: {f.Name}";
+                errBar.IsOpen = false;
             }
         };
         sp.Children.Add(pickBtn);
@@ -351,18 +411,44 @@ public sealed partial class StudentDetailPage : Page
             XamlRoot = XamlRoot,
         };
 
+        dlg.PrimaryButtonClick += (_, args) =>
+        {
+            if (pickedFile is null)
+            {
+                args.Cancel = true;
+                errBar.Message = "Choose a PNG or JPG signature image before saving.";
+                errBar.IsOpen = true;
+            }
+        };
+
         if (await dlg.ShowAsync() != ContentDialogResult.Primary || pickedFile is null) return;
-        var bytes = await File.ReadAllBytesAsync(pickedFile.Path);
-        var res = await _studentService.UploadDynamicDocumentAsync(_studentId, "Student Signature", pickedFile.Name, bytes, pickedFile.ContentType);
-        if (res.IsSuccess)
+
+        try
         {
-            _signatureFileName = pickedFile.Name;
-            SignatureStatusText.Text = $"Signed ({pickedFile.Name})";
-            ShowBanner(InfoBarSeverity.Success, $"Saved signature ({pickedFile.Name}).");
+            using var progress = _feedback.BeginProgress("Uploading Signature", $"Saving {pickedFile.Name}...");
+            var bytes = await File.ReadAllBytesAsync(pickedFile.Path);
+            var ct = string.IsNullOrWhiteSpace(pickedFile.ContentType)
+                ? (pickedFile.FileType.Equals(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg")
+                : pickedFile.ContentType;
+            var res = await _studentService.UploadDynamicDocumentAsync(_studentId, "Student Signature", pickedFile.Name, bytes, ct);
+            if (res.IsSuccess)
+            {
+                _signatureFileName = pickedFile.Name;
+                SignatureStatusText.Text = $"Signed ({pickedFile.Name})";
+                var msg = $"Saved signature ({pickedFile.Name}).";
+                progress.CompleteSuccess("Signature Saved", msg);
+                SetLocalBanner(InfoBarSeverity.Success, msg);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not save signature.";
+                progress.CompleteError("Signature Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
         }
-        else
+        catch (Exception ex)
         {
-            ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not save signature.");
+            ShowBanner(InfoBarSeverity.Error, $"Could not read signature image: {ex.Message}");
         }
     }
 
@@ -2288,18 +2374,37 @@ public sealed partial class StudentDetailPage : Page
                 btns.Children.Add(prevBtn);
 
                 var delBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Content = new TextBlock { Text = "Delete", FontSize = 11.5, Foreground = BrushOf("KoDangerBrush") } };
+                var capturedDyn = dyn;
                 delBtn.Click += async (_, _) =>
                 {
-                    var res = await _studentService.DeleteDynamicDocumentAsync(_studentId, dyn.Id);
-                    if (res.IsSuccess)
+                    if (!await ActionModalHelper.ConfirmAsync(
+                        XamlRoot,
+                        "Delete Supporting Document?",
+                        $"Permanently delete \"{capturedDyn.Type}\" ({capturedDyn.FileName}) from this student's vault?",
+                        "Delete Document",
+                        isDanger: true))
                     {
-                        ShowBanner(InfoBarSeverity.Success, $"Deleted {dyn.Type}.");
-                        await LoadAllAsync();
+                        return;
                     }
-                    else
+
+                    await ActionModalHelper.RunButtonBusyAsync(delBtn, "Deleting...", async () =>
                     {
-                        ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not delete document.");
-                    }
+                        using var progress = _feedback.BeginProgress("Deleting Document", $"Removing {capturedDyn.Type}...");
+                        var res = await _studentService.DeleteDynamicDocumentAsync(_studentId, capturedDyn.Id);
+                        if (res.IsSuccess)
+                        {
+                            var msg = $"Deleted {capturedDyn.Type}.";
+                            progress.CompleteSuccess("Document Deleted", msg);
+                            SetLocalBanner(InfoBarSeverity.Success, msg);
+                            await LoadAllAsync();
+                        }
+                        else
+                        {
+                            var err = res.ErrorMessage ?? "Could not delete document.";
+                            progress.CompleteError("Delete Failed", err);
+                            SetLocalBanner(InfoBarSeverity.Error, err);
+                        }
+                    });
                 };
                 btns.Children.Add(delBtn);
 
@@ -2557,11 +2662,36 @@ public sealed partial class StudentDetailPage : Page
                 }
 
                 var relBtn = new Button { Height = 24, Padding = new Thickness(8, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Right, Content = new TextBlock { Text = "Release Hold", FontSize = 11 } };
+                var capturedHold = h;
                 relBtn.Click += async (_, _) =>
                 {
-                    var res = await _studentService.ReleaseHoldAsync(_studentId, h.Id);
-                    ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? (res.Data ?? "Hold released.") : (res.ErrorMessage ?? "Failed."));
-                    await LoadAllAsync();
+                    if (!await ActionModalHelper.ConfirmAsync(
+                        XamlRoot,
+                        "Release Student Hold?",
+                        $"Release hold \"{capturedHold.Title}\" on this student record?",
+                        "Release Hold"))
+                    {
+                        return;
+                    }
+
+                    await ActionModalHelper.RunButtonBusyAsync(relBtn, "Releasing...", async () =>
+                    {
+                        using var progress = _feedback.BeginProgress("Releasing Hold", $"Clearing \"{capturedHold.Title}\"...");
+                        var res = await _studentService.ReleaseHoldAsync(_studentId, capturedHold.Id);
+                        if (res.IsSuccess)
+                        {
+                            var msg = res.Data ?? $"Hold \"{capturedHold.Title}\" released.";
+                            progress.CompleteSuccess("Hold Released", msg);
+                            SetLocalBanner(InfoBarSeverity.Success, msg);
+                            await LoadAllAsync();
+                        }
+                        else
+                        {
+                            var err = res.ErrorMessage ?? "Could not release hold.";
+                            progress.CompleteError("Release Failed", err);
+                            SetLocalBanner(InfoBarSeverity.Error, err);
+                        }
+                    });
                 };
                 sp.Children.Add(relBtn);
                 hb.Child = sp;
@@ -3020,13 +3150,31 @@ public sealed partial class StudentDetailPage : Page
 
     private async Task PickAndUploadFixedSlotAsync(string slotKey)
     {
-        var file = await PickFileAsync();
-        if (file is null) return;
-        var bytes = await File.ReadAllBytesAsync(file.Path);
-        var res = await _studentService.UploadFixedDocumentAsync(_studentId, slotKey, file.Name, bytes, file.ContentType);
-        ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error,
-            res.IsSuccess ? $"Uploaded & verified {file.Name}." : (res.ErrorMessage ?? "Upload failed."));
-        await LoadAllAsync();
+        try
+        {
+            var file = await PickFileAsync();
+            if (file is null) return;
+            using var progress = _feedback.BeginProgress("Uploading Document", $"Uploading {file.Name}...");
+            var bytes = await File.ReadAllBytesAsync(file.Path);
+            var res = await _studentService.UploadFixedDocumentAsync(_studentId, slotKey, file.Name, bytes, file.ContentType);
+            if (res.IsSuccess)
+            {
+                var msg = $"Uploaded & verified {file.Name}.";
+                progress.CompleteSuccess("Document Uploaded", msg);
+                SetLocalBanner(InfoBarSeverity.Success, msg);
+                await LoadAllAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Upload failed.";
+                progress.CompleteError("Upload Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, $"Could not read file for upload: {ex.Message}");
+        }
     }
 
     // =========================================================================
@@ -3162,10 +3310,14 @@ public sealed partial class StudentDetailPage : Page
 
     private void CopyText(string text, string message)
     {
-        var dp = new DataPackage();
-        dp.SetText(text);
-        Clipboard.SetContent(dp);
-        ShowBanner(InfoBarSeverity.Informational, message);
+        if (ActionModalHelper.TryCopyToClipboard(text))
+        {
+            ShowBanner(InfoBarSeverity.Informational, message);
+        }
+        else
+        {
+            ShowBanner(InfoBarSeverity.Warning, "Could not access the Windows clipboard right now.");
+        }
     }
 
     private void EditStudent_Click(object sender, RoutedEventArgs e)
@@ -3555,25 +3707,59 @@ public sealed partial class StudentDetailPage : Page
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
 
         var docType = string.IsNullOrWhiteSpace(typeCombo.Text) ? (typeCombo.SelectedItem?.ToString() ?? "Supporting Document") : typeCombo.Text.Trim();
-        var file = await PickFileAsync();
-        if (file is null) return;
+        try
+        {
+            var file = await PickFileAsync();
+            if (file is null) return;
 
-        var bytes = await File.ReadAllBytesAsync(file.Path);
-        var res = await _studentService.UploadDynamicDocumentAsync(_studentId, docType, file.Name, bytes, file.ContentType);
-        ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error,
-            res.IsSuccess ? $"Uploaded {docType} ({file.Name})." : (res.ErrorMessage ?? "Upload failed."));
-        await LoadAllAsync();
+            using var progress = _feedback.BeginProgress("Uploading Document", $"Uploading {docType} ({file.Name})...");
+            var bytes = await File.ReadAllBytesAsync(file.Path);
+            var res = await _studentService.UploadDynamicDocumentAsync(_studentId, docType, file.Name, bytes, file.ContentType);
+            if (res.IsSuccess)
+            {
+                var msg = $"Uploaded {docType} ({file.Name}).";
+                progress.CompleteSuccess("Document Uploaded", msg);
+                SetLocalBanner(InfoBarSeverity.Success, msg);
+                await LoadAllAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Upload failed.";
+                progress.CompleteError("Upload Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, $"Could not read file for upload: {ex.Message}");
+        }
     }
 
     private async void RemindMissingDocs_Click(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(_studentId, out var numericId))
+        if (!int.TryParse(_studentId, out var numericId) || numericId <= 0)
         {
-            ShowBanner(InfoBarSeverity.Success, "Missing-document reminder queued for this student.");
+            ShowBanner(InfoBarSeverity.Error, "Cannot send reminder because this student record does not have a valid server ID.");
             return;
         }
-        var res = await _studentService.SendBulkDocumentRemindersAsync([numericId]);
-        ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? (res.Data ?? "Reminder sent.") : (res.ErrorMessage ?? "Failed."));
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Sending...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Sending Reminder", $"Notifying {_detail?.FullName ?? "student"} of missing documents...");
+            var res = await _studentService.SendBulkDocumentRemindersAsync([numericId]);
+            if (res.IsSuccess)
+            {
+                var msg = res.Data ?? "Missing-document reminder sent.";
+                progress.CompleteSuccess("Reminder Sent", msg);
+                SetLocalBanner(InfoBarSeverity.Success, msg);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not send reminder.";
+                progress.CompleteError("Reminder Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private async void ActionTrash_Click(object sender, RoutedEventArgs e)
@@ -3602,31 +3788,45 @@ public sealed partial class StudentDetailPage : Page
 
     private async void ActionForceDelete_Click(object sender, RoutedEventArgs e)
     {
+        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
         var confirmBox = new TextBox { Header = "Type DELETE to permanently erase this student record", PlaceholderText = "DELETE", MinWidth = 360 };
+        var panel = new StackPanel { Spacing = 10 };
+        panel.Children.Add(errBar);
+        panel.Children.Add(confirmBox);
         var dlg = new ContentDialog
         {
             Title = "Permanently Delete Student",
-            Content = confirmBox,
+            Content = panel,
             PrimaryButtonText = "Permanently Delete",
             CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
             XamlRoot = XamlRoot,
         };
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
-        if (!string.Equals(confirmBox.Text.Trim(), "DELETE", StringComparison.Ordinal))
+        dlg.PrimaryButtonClick += (_, args) =>
         {
-            ShowBanner(InfoBarSeverity.Warning, "Confirmation text did not match DELETE.");
-            return;
-        }
+            if (!string.Equals(confirmBox.Text.Trim(), "DELETE", StringComparison.Ordinal))
+            {
+                args.Cancel = true;
+                errBar.Message = "Type DELETE in uppercase to confirm permanent deletion.";
+                errBar.IsOpen = true;
+            }
+        };
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
 
+        using var progress = _feedback.BeginProgress("Deleting Student", $"Permanently deleting {_detail?.FullName ?? "student"}...");
         var res = await _studentService.ForceDeleteStudentAsync(_studentId);
         if (res.IsSuccess)
         {
+            var msg = res.Data ?? "Student permanently deleted.";
+            progress.CompleteSuccess("Student Deleted", msg);
             StudentPageFeedback.PendingResult = res;
-            BackToStudents_Click(this, new RoutedEventArgs());
+            Frame.Navigate(typeof(StudentsPage));
         }
         else
         {
-            ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Permanent deletion failed.");
+            var err = res.ErrorMessage ?? "Permanent deletion failed.";
+            progress.CompleteError("Deletion Failed", err);
+            SetLocalBanner(InfoBarSeverity.Error, err);
         }
     }
 
@@ -3719,10 +3919,13 @@ public sealed partial class StudentDetailPage : Page
         await dlg.ShowAsync();
     }
 
-    private async Task<Windows.Storage.StorageFile?> PickFileAsync()
+    private async Task<Windows.Storage.StorageFile?> PickFileAsync(bool imagesOnly = false)
     {
         var picker = new FileOpenPicker();
-        picker.FileTypeFilter.Add(".pdf");
+        if (!imagesOnly)
+        {
+            picker.FileTypeFilter.Add(".pdf");
+        }
         picker.FileTypeFilter.Add(".jpg");
         picker.FileTypeFilter.Add(".jpeg");
         picker.FileTypeFilter.Add(".png");
@@ -3802,11 +4005,17 @@ public sealed partial class StudentDetailPage : Page
         TextWrapping = TextWrapping.Wrap,
     };
 
-    private void ShowBanner(InfoBarSeverity severity, string message)
+    private void SetLocalBanner(InfoBarSeverity severity, string message)
     {
         PageInfoBar.Severity = severity;
         PageInfoBar.Message = message;
         PageInfoBar.IsOpen = true;
+    }
+
+    private void ShowBanner(InfoBarSeverity severity, string message)
+    {
+        SetLocalBanner(severity, message);
+        _feedback.Show(severity, message);
     }
 
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);

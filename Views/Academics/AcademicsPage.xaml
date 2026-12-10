@@ -736,6 +736,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
 
@@ -827,10 +828,18 @@
                                     </Grid>
                                 </Border>
 
+                                <!-- Pinned Studio Feedback Banner (Always visible even when scrolled) -->
+                                <InfoBar
+                                    x:Name="StudioInfoBar"
+                                    Grid.Row="2"
+                                    Margin="12,8,12,0"
+                                    IsClosable="True"
+                                    IsOpen="False"
+                                    Severity="Informational" />
+
                                 <!-- Studio Scrollable Body -->
-                                <ScrollViewer Grid.Row="2" Padding="14,12,14,24" VerticalScrollBarVisibility="Auto">
+                                <ScrollViewer Grid.Row="3" Padding="14,12,14,24" VerticalScrollBarVisibility="Auto">
                                     <StackPanel Spacing="12">
-                                        <InfoBar x:Name="StudioInfoBar" IsClosable="True" IsOpen="False" Severity="Informational" />
 
                                         <!-- STUDIO TAB 1: ENROLL & COHORT -->
                                         <StackPanel x:Name="StudioEnrollPanel" Spacing="12">

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -1628,7 +1629,7 @@ public sealed class ClassManagementService
 
             if (!res.IsSuccessStatusCode)
             {
-                return ApiResult<T>.Failure(ExtractErrorMessage(body, $"Server returned HTTP {(int)res.StatusCode}"), status: res.StatusCode);
+                return ApiResult<T>.Failure(ApiErrorParser.ExtractErrorMessage(body, res.StatusCode, $"Server returned HTTP {(int)res.StatusCode}"), status: res.StatusCode);
             }
 
             var parsed = JsonSerializer.Deserialize(body, typeInfo);
@@ -1664,7 +1665,7 @@ public sealed class ClassManagementService
 
             if (!res.IsSuccessStatusCode)
             {
-                return ApiResult<TRes>.Failure(ExtractErrorMessage(body, $"Request failed (HTTP {(int)res.StatusCode})"), status: res.StatusCode);
+                return ApiResult<TRes>.Failure(ApiErrorParser.ExtractErrorMessage(body, res.StatusCode, $"Request failed (HTTP {(int)res.StatusCode})"), status: res.StatusCode);
             }
 
             if (string.IsNullOrWhiteSpace(body))
@@ -1702,7 +1703,7 @@ public sealed class ClassManagementService
 
             if (!res.IsSuccessStatusCode)
             {
-                return ApiResult<string>.Failure(ExtractErrorMessage(body, $"Request failed (HTTP {(int)res.StatusCode})"), status: res.StatusCode);
+                return ApiResult<string>.Failure(ApiErrorParser.ExtractErrorMessage(body, res.StatusCode, $"Request failed (HTTP {(int)res.StatusCode})"), status: res.StatusCode);
             }
 
             var msg = ExtractSuccessMessage(body, "Action completed.");
@@ -1728,7 +1729,7 @@ public sealed class ClassManagementService
 
             if (!res.IsSuccessStatusCode)
             {
-                return ApiResult<string>.Failure(ExtractErrorMessage(body, $"Request failed (HTTP {(int)res.StatusCode})"), status: res.StatusCode);
+                return ApiResult<string>.Failure(ApiErrorParser.ExtractErrorMessage(body, res.StatusCode, $"Request failed (HTTP {(int)res.StatusCode})"), status: res.StatusCode);
             }
 
             return ApiResult<string>.Success(ExtractSuccessMessage(body, "Action completed."), res.StatusCode);
@@ -1744,34 +1745,7 @@ public sealed class ClassManagementService
     }
 
     private static string ExtractErrorMessage(string body, string fallback)
-    {
-        if (string.IsNullOrWhiteSpace(body)) return fallback;
-        try
-        {
-            using var doc = JsonDocument.Parse(body);
-            var root = doc.RootElement;
-            if (root.TryGetProperty("errors", out var errs) && errs.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var prop in errs.EnumerateObject())
-                {
-                    if (prop.Value.ValueKind == JsonValueKind.Array && prop.Value.GetArrayLength() > 0)
-                    {
-                        var first = prop.Value[0].GetString();
-                        if (!string.IsNullOrWhiteSpace(first)) return first;
-                    }
-                }
-            }
-            if (root.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
-            {
-                var s = msg.GetString();
-                if (!string.IsNullOrWhiteSpace(s)) return s;
-            }
-        }
-        catch
-        {
-        }
-        return fallback;
-    }
+        => ApiErrorParser.ExtractErrorMessage(body, HttpStatusCode.BadRequest, fallback);
 
     private static string ExtractSuccessMessage(string body, string fallback)
     {

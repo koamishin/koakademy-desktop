@@ -1129,7 +1129,14 @@ public sealed class EnrollmentManagementService
             if (resp.IsSuccessStatusCode)
             {
                 InvalidateCaches();
-                var env = JsonSerializer.Deserialize(raw, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope);
+                EnrollmentDetailEnvelope? env = null;
+                try
+                {
+                    env = JsonSerializer.Deserialize(raw, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope);
+                }
+                catch (JsonException)
+                {
+                }
                 return new EnrollmentUpdateApiResult(true, env?.Data, env?.Message ?? "Enrollment updated successfully.");
             }
 
@@ -1142,9 +1149,9 @@ public sealed class EnrollmentManagementService
             {
             }
 
-            var failMessage = ExplainUnsupportedEndpoint(HttpMethod.Put, url, resp.StatusCode, err?.Message)
-                ?? err?.Message
-                ?? $"Update failed ({(int)resp.StatusCode}).";
+            var parsedError = ApiErrorParser.ExtractErrorMessage(raw, resp.StatusCode, $"Update failed (HTTP {(int)resp.StatusCode}).");
+            var failMessage = ExplainUnsupportedEndpoint(HttpMethod.Put, url, resp.StatusCode, parsedError)
+                ?? parsedError;
             return new EnrollmentUpdateApiResult(
                 false,
                 null,
@@ -1154,7 +1161,7 @@ public sealed class EnrollmentManagementService
         }
         catch (Exception ex)
         {
-            return new EnrollmentUpdateApiResult(false, null, $"Network error: {ex.Message}");
+            return new EnrollmentUpdateApiResult(false, null, ApiErrorParser.DescribeTransportException(ex, "update this enrollment"));
         }
     }
 
@@ -1527,13 +1534,15 @@ public sealed class EnrollmentManagementService
                 }
 
                 store[idx] = store[idx] with { TerminalOutcome = "cancelled", IsCancelled = true, NextStageStatus = string.Empty, NextStageLabel = string.Empty, Remarks = $"Cancelled: {reason}" };
+                PreviewDetails.Remove(enrollmentId);
             }
             return new CancelEnrollmentResult(true, "Enrollment cancelled (preview).");
         }
 
         try
         {
-            using var req = BuildHttpRequest(HttpMethod.Post, $"{BaseUrl}/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId)}/cancel");
+            var url = $"{BaseUrl}/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId)}/cancel";
+            using var req = BuildHttpRequest(HttpMethod.Post, url);
             req.Content = new StringContent(
                 JsonSerializer.Serialize(new CancelEnrollmentRequest(reason, acknowledgeOutstandingPayments), EnrollmentManagementJsonContext.Default.CancelEnrollmentRequest),
                 Encoding.UTF8,
@@ -1543,16 +1552,34 @@ public sealed class EnrollmentManagementService
 
             if (resp.IsSuccessStatusCode)
             {
-                var ok = JsonSerializer.Deserialize(raw, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope);
+                InvalidateCaches();
+                EnrollmentDetailEnvelope? ok = null;
+                try
+                {
+                    ok = JsonSerializer.Deserialize(raw, EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope);
+                }
+                catch (JsonException)
+                {
+                }
                 return new CancelEnrollmentResult(true, ok?.Message ?? "Enrollment cancelled.");
             }
 
-            var err = JsonSerializer.Deserialize(raw, EnrollmentManagementJsonContext.Default.EnrollmentCancelErrorResponse);
-            return new CancelEnrollmentResult(false, err?.Message ?? $"Cancel failed ({(int)resp.StatusCode}).", err?.RequiresPaymentAcknowledgment == true);
+            EnrollmentCancelErrorResponse? err = null;
+            try
+            {
+                err = JsonSerializer.Deserialize(raw, EnrollmentManagementJsonContext.Default.EnrollmentCancelErrorResponse);
+            }
+            catch (JsonException)
+            {
+            }
+
+            var parsedMessage = ApiErrorParser.ExtractErrorMessage(raw, resp.StatusCode, $"Cancel failed (HTTP {(int)resp.StatusCode}).");
+            var finalMessage = ExplainUnsupportedEndpoint(HttpMethod.Post, url, resp.StatusCode, parsedMessage) ?? parsedMessage;
+            return new CancelEnrollmentResult(false, finalMessage, err?.RequiresPaymentAcknowledgment == true);
         }
         catch (Exception ex)
         {
-            return new CancelEnrollmentResult(false, ex.Message);
+            return new CancelEnrollmentResult(false, ApiErrorParser.DescribeTransportException(ex, "cancel this enrollment"));
         }
     }
 
@@ -1680,8 +1707,10 @@ public sealed class EnrollmentManagementService
                     var next = cur.Status == "Pending" ? "Verified" : "Enrolled";
                     store[i] = cur with { Status = next, IsCompleted = next == "Enrolled" };
                 }
+                else if (action == "cancel") store[i] = cur with { TerminalOutcome = "cancelled", IsCancelled = true, NextStageStatus = string.Empty, NextStageLabel = string.Empty, Remarks = string.IsNullOrWhiteSpace(reason) ? "Cancelled" : $"Cancelled: {reason}" };
                 else if (action == "delete") store[i] = cur with { IsTrashed = true };
                 else if (action == "restore") store[i] = cur with { IsTrashed = false };
+                PreviewDetails.Remove(cur.Id);
             }
             return ApiResult<string>.Success($"Applied '{action}' to {ids.Count} enrollment(s) (preview).");
         }
@@ -1953,6 +1982,10 @@ public sealed class EnrollmentManagementService
 
         var url = $"{BaseUrl}/api/v1/admin/enrollments/period";
         var res = await SendAsync(HttpMethod.Put, url, EnrollmentManagementJsonContext.Default.EnrollmentPeriodEnvelope, request, EnrollmentManagementJsonContext.Default.UpsertEnrollmentPeriodRequest, ct);
+        if (res.IsSuccess)
+        {
+            InvalidateCaches(includeOptions: true);
+        }
         return res.IsSuccess && res.Data?.Data is not null
             ? ApiResult<EnrollmentPeriodDto>.Success(res.Data.Data)
             : ApiResult<EnrollmentPeriodDto>.Failure(res.ErrorMessage ?? "Could not save enrollment window.", status: res.StatusCode);
@@ -2222,7 +2255,7 @@ public sealed class EnrollmentManagementService
             }
 
             var raw = await resp.Content.ReadAsStringAsync(ct);
-            var message = TryExtractError(raw) ?? $"Request failed ({(int)resp.StatusCode}).";
+            var message = ApiErrorParser.ExtractErrorMessage(raw, resp.StatusCode, $"Request failed (HTTP {(int)resp.StatusCode}).");
             message = ExplainUnsupportedEndpoint(method, url, resp.StatusCode, message) ?? message;
             return ApiResult<TResponse>.Failure(message, status: resp.StatusCode);
         }
@@ -2230,31 +2263,17 @@ public sealed class EnrollmentManagementService
         {
             return ApiResult<TResponse>.Failure("Cancelled.");
         }
-        catch (TaskCanceledException)
-        {
-            return ApiResult<TResponse>.Failure("Request timed out.", status: HttpStatusCode.RequestTimeout);
-        }
-        catch (HttpRequestException ex)
-        {
-            return ApiResult<TResponse>.Failure($"Network error: {ex.Message}");
-        }
         catch (Exception ex)
         {
-            return ApiResult<TResponse>.Failure($"Unexpected error: {ex.Message}");
+            return ApiResult<TResponse>.Failure(
+                ApiErrorParser.DescribeTransportException(ex, "process this enrollment request"),
+                status: ex is TaskCanceledException ? HttpStatusCode.RequestTimeout : null);
         }
     }
 
     private static string? TryExtractError(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
-        try
-        {
-            var err = JsonSerializer.Deserialize(raw, EnrollmentManagementJsonContext.Default.ApiErrorResponse);
-            return err?.Message;
-        }
-        catch
-        {
-            return null;
-        }
+        return ApiErrorParser.ExtractErrorMessage(raw, HttpStatusCode.BadRequest, string.Empty);
     }
 }

@@ -2,7 +2,9 @@ using System.Text;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -16,6 +18,7 @@ namespace KoAkademyDesktop.Views.Students;
 public sealed partial class StudentBatchIntakePage : Page
 {
     private readonly StudentManagementService _studentService;
+    private readonly AppFeedbackService _feedback;
     private List<BatchInputRowDto> _parsedRows = [];
     private BatchValidateResponseDto? _lastValidation;
     private bool _isBusy;
@@ -24,6 +27,7 @@ public sealed partial class StudentBatchIntakePage : Page
     {
         InitializeComponent();
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
         ActualThemeChanged += (_, _) =>
         {
             if (_lastValidation is not null) RenderValidation(_lastValidation);
@@ -43,9 +47,20 @@ public sealed partial class StudentBatchIntakePage : Page
 
     private async void DownloadTemplate_Click(object sender, RoutedEventArgs e)
     {
-        var csv = StudentManagementService.BuildBatchTemplateCsv("BSCS");
-        var path = await DesktopDocumentService.SaveToDownloadsAsync(Encoding.UTF8.GetBytes(csv), "koakademy_student_batch_template.csv");
-        ShowBanner(InfoBarSeverity.Success, $"Saved CSV template to {path}");
+        try
+        {
+            var csv = StudentManagementService.BuildBatchTemplateCsv("BSCS");
+            var path = await DesktopDocumentService.SaveToDownloadsAsync(Encoding.UTF8.GetBytes(csv), "koakademy_student_batch_template.csv");
+            var fileName = Path.GetFileName(path);
+            PageInfoBar.Severity = InfoBarSeverity.Success;
+            PageInfoBar.Message = $"Saved CSV template to {path}";
+            PageInfoBar.IsOpen = true;
+            _feedback.ShowSuccess("Template Saved", $"Saved {fileName} to Downloads.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, $"Could not save CSV template: {ex.Message}");
+        }
     }
 
     private void LoadSample_Click(object sender, RoutedEventArgs e)
@@ -72,13 +87,20 @@ public sealed partial class StudentBatchIntakePage : Page
             InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
         }
 
-        var file = await picker.PickSingleFileAsync();
-        if (file is null) return;
+        try
+        {
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
 
-        var text = await File.ReadAllTextAsync(file.Path);
-        BatchInputBox.Text = text;
-        InputStatsText.Text = $"Loaded {file.Name}. Click Validate Rows to inspect.";
-        await RunValidationAsync();
+            var text = await File.ReadAllTextAsync(file.Path);
+            BatchInputBox.Text = text;
+            InputStatsText.Text = $"Loaded {file.Name}. Click Validate Rows to inspect.";
+            await RunValidationAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, $"Could not read CSV file (make sure it is not locked by Excel): {ex.Message}");
+        }
     }
 
     private void ClearInput_Click(object sender, RoutedEventArgs e)
@@ -233,12 +255,41 @@ public sealed partial class StudentBatchIntakePage : Page
         }
     }
 
+    private void SkipDuplicatesCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_lastValidation is not null)
+        {
+            var committable = _lastValidation.Rows.Count(r => r.Valid && (SkipDuplicatesCheck.IsChecked != true || !r.IsDuplicate));
+            CommitButton.IsEnabled = committable > 0 && !_isBusy;
+            CommitButtonText.Text = $"Commit {committable} Valid Row{(committable == 1 ? "" : "s")}";
+        }
+    }
+
     private async void Commit_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBusy || _parsedRows.Count == 0) return;
+        if (_isBusy || _parsedRows.Count == 0 || _lastValidation is null) return;
+
+        var committable = _lastValidation.Rows.Count(r => r.Valid && (SkipDuplicatesCheck.IsChecked != true || !r.IsDuplicate));
+        if (committable <= 0)
+        {
+            ShowBanner(InfoBarSeverity.Warning, "No valid rows are eligible to import with the current duplicate setting.");
+            return;
+        }
+
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            $"Import {committable} Student{(committable == 1 ? "" : "s")}?",
+            $"Create {committable} validated student record(s) in KoAkademy?{(ProvisionPortalsCheck.IsChecked == true ? " Portal accounts will also be provisioned." : "")}",
+            "Commit Import"))
+        {
+            return;
+        }
 
         _isBusy = true;
         CommitButton.IsEnabled = false;
+        var origText = CommitButtonText.Text;
+        CommitButtonText.Text = "Importing...";
+        using var progress = _feedback.BeginProgress("Importing Students", $"Creating {committable} student record(s)...");
         try
         {
             var res = await _studentService.CommitBatchImportAsync(
@@ -248,7 +299,12 @@ public sealed partial class StudentBatchIntakePage : Page
 
             if (!res.IsSuccess || res.Data is null)
             {
-                ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Batch commit failed.");
+                var err = res.ErrorMessage ?? "Batch commit failed.";
+                progress.CompleteError("Batch Import Failed", err);
+                PageInfoBar.Severity = InfoBarSeverity.Error;
+                PageInfoBar.Message = err;
+                PageInfoBar.IsOpen = true;
+                CommitButton.IsEnabled = true;
                 return;
             }
 
@@ -281,22 +337,55 @@ public sealed partial class StudentBatchIntakePage : Page
             }
 
             CommitFailedPanel.Children.Clear();
+            var failLines = new List<string>();
             foreach (var f in result.Failed)
             {
+                var line = $"Row #{f.RowNumber} ({f.Name}): {f.Error}";
+                failLines.Add(line);
                 CommitFailedPanel.Children.Add(new TextBlock
                 {
-                    Text = $"Row #{f.RowNumber} ({f.Name}): {f.Error}",
+                    Text = line,
                     FontSize = 12,
                     Foreground = BrushOf("KoWarningBrush"),
                 });
             }
 
-            ShowBanner(InfoBarSeverity.Success, $"Batch import completed: {result.CreatedCount} created.");
+            if (result.CreatedCount > 0 && result.FailedCount == 0)
+            {
+                var ok = $"Batch import completed: {result.CreatedCount} student(s) created.";
+                progress.CompleteSuccess("Batch Import Complete", ok, alsoWindowsToast: true, routeTag: "students");
+                PageInfoBar.Severity = InfoBarSeverity.Success;
+                PageInfoBar.Message = ok;
+                PageInfoBar.IsOpen = true;
+                _parsedRows = [];
+                _lastValidation = null;
+                CommitButton.IsEnabled = false;
+            }
+            else if (result.CreatedCount > 0)
+            {
+                var warn = $"Imported {result.CreatedCount} student(s); {result.FailedCount} skipped or failed.";
+                progress.CompleteWarning("Partial Batch Import", warn, "View Failures", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Batch Import Failures", warn, failLines, isWarning: true));
+                PageInfoBar.Severity = InfoBarSeverity.Warning;
+                PageInfoBar.Message = warn;
+                PageInfoBar.IsOpen = true;
+                _parsedRows = [];
+                _lastValidation = null;
+                CommitButton.IsEnabled = false;
+            }
+            else
+            {
+                var errMsg = $"No students were imported ({result.FailedCount} skipped or failed).";
+                progress.CompleteError("Batch Import Failed", failLines.FirstOrDefault() ?? errMsg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Batch Import Errors", errMsg, failLines, isError: true));
+                PageInfoBar.Severity = InfoBarSeverity.Error;
+                PageInfoBar.Message = errMsg;
+                PageInfoBar.IsOpen = true;
+                CommitButton.IsEnabled = true;
+            }
         }
         finally
         {
             _isBusy = false;
-            CommitButton.IsEnabled = true;
+            CommitButtonText.Text = _parsedRows.Count == 0 ? "Import Completed" : origText;
         }
     }
 
@@ -305,6 +394,7 @@ public sealed partial class StudentBatchIntakePage : Page
         PageInfoBar.Severity = severity;
         PageInfoBar.Message = message;
         PageInfoBar.IsOpen = true;
+        _feedback.Show(severity, message);
     }
 
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);

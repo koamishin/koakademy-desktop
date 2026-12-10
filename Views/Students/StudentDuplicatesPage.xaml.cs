@@ -1,6 +1,8 @@
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -13,6 +15,7 @@ namespace KoAkademyDesktop.Views.Students;
 public sealed partial class StudentDuplicatesPage : Page
 {
     private readonly StudentManagementService _studentService;
+    private readonly AppFeedbackService _feedback;
     private StudentDuplicatesWorkspaceDto? _workspace;
     private string _matchFilter = "all";
     private readonly Dictionary<string, (string? SourceId, string? TargetId)> _clusterSelections = new(StringComparer.OrdinalIgnoreCase);
@@ -24,6 +27,7 @@ public sealed partial class StudentDuplicatesPage : Page
     {
         InitializeComponent();
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
         ActualThemeChanged += (_, _) =>
         {
             if (_workspace is not null) RenderClusters(_workspace);
@@ -166,7 +170,7 @@ public sealed partial class StudentDuplicatesPage : Page
             IsEnabled = !string.IsNullOrWhiteSpace(sourceId) && !string.IsNullOrWhiteSpace(targetId) && sourceId != targetId,
             Content = new TextBlock { Text = preview is null ? "Preview Transfer Impact" : "Refresh Impact Preview", FontSize = 12 },
         };
-        previewBtn.Click += async (_, _) => await LoadMergePreviewAsync(cluster.Id, sourceId!, targetId!);
+        previewBtn.Click += async (_, _) => await LoadMergePreviewAsync(cluster.Id, sourceId!, targetId!, previewBtn);
         Grid.SetColumn(previewBtn, 1);
         head.Children.Add(previewBtn);
         root.Children.Add(head);
@@ -339,7 +343,7 @@ public sealed partial class StudentDuplicatesPage : Page
                 Style = (Style)Application.Current.Resources["AccentButtonStyle"],
                 Content = new TextBlock { Text = "Execute Merge →", FontSize = 12 },
             };
-            mergeBtn.Click += async (_, _) => await ConfirmAndMergeAsync(preview, _clusterArchiveSource.GetValueOrDefault(cluster.Id, true));
+            mergeBtn.Click += async (_, _) => await ConfirmAndMergeAsync(preview, _clusterArchiveSource.GetValueOrDefault(cluster.Id, true), mergeBtn);
             Grid.SetColumn(mergeBtn, 1);
             footer.Children.Add(mergeBtn);
 
@@ -352,36 +356,64 @@ public sealed partial class StudentDuplicatesPage : Page
         return card;
     }
 
-    private async Task LoadMergePreviewAsync(string clusterId, string sourceId, string targetId)
+    private async Task LoadMergePreviewAsync(string clusterId, string sourceId, string targetId, Button? triggerButton = null)
     {
-        var res = await _studentService.PreviewDuplicateMergeAsync(sourceId, targetId);
-        if (res.IsSuccess && res.Data is not null)
+        await ActionModalHelper.RunButtonBusyAsync(triggerButton, "Analyzing...", async () =>
         {
-            _clusterPreviews[clusterId] = res.Data;
-            if (_workspace is not null) RenderClusters(_workspace);
-        }
-        else
-        {
-            ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not generate merge impact preview.");
-        }
+            using var progress = _feedback.BeginProgress("Analyzing Merge Impact", "Checking enrollments, grades, and documents to transfer...");
+            var res = await _studentService.PreviewDuplicateMergeAsync(sourceId, targetId);
+            if (res.IsSuccess && res.Data is not null)
+            {
+                _clusterPreviews[clusterId] = res.Data;
+                if (_workspace is not null) RenderClusters(_workspace);
+                progress.CompleteSuccess("Impact Preview Ready", $"{res.Data.RecordsToTransfer.Total} related record(s) found for transfer.");
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not generate merge impact preview.";
+                progress.CompleteError("Preview Failed", err);
+                PageInfoBar.Severity = InfoBarSeverity.Error;
+                PageInfoBar.Message = err;
+                PageInfoBar.IsOpen = true;
+            }
+        });
     }
 
-    private async Task ConfirmAndMergeAsync(DuplicateTransferPreviewDto preview, bool archiveSource)
+    private async Task ConfirmAndMergeAsync(DuplicateTransferPreviewDto preview, bool archiveSource, Button? triggerButton = null)
     {
-        var dlg = new ContentDialog
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Confirm Student Record Merge",
+            $"Merge {preview.SourceName} ({preview.SourceStudentId}) into {preview.TargetName} ({preview.TargetStudentId})?",
+            "Merge Records",
+            consequenceNote: $"{preview.RecordsToTransfer.Total} related record(s) will be reassigned to the target student.{(archiveSource ? " The source record will be moved to Trash." : "")}",
+            isDanger: true))
         {
-            Title = "Confirm Student Record Merge",
-            Content = $"Merge {preview.SourceName} ({preview.SourceStudentId}) into {preview.TargetName} ({preview.TargetStudentId})?\n\n{preview.RecordsToTransfer.Total} related record(s) will be reassigned to the target student.{(archiveSource ? " The source record will be archived to Trash." : "")}",
-            PrimaryButtonText = "Merge Records",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = XamlRoot,
-        };
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+            return;
+        }
 
-        var res = await _studentService.MergeDuplicateStudentsAsync(preview.SourceId, preview.TargetId, archiveSource);
-        ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? (res.Data ?? "Merged student records.") : (res.ErrorMessage ?? "Merge failed."));
-        await ScanAsync();
+        await ActionModalHelper.RunButtonBusyAsync(triggerButton, "Merging...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Merging Student Records", $"Transferring records into {preview.TargetName}...");
+            var res = await _studentService.MergeDuplicateStudentsAsync(preview.SourceId, preview.TargetId, archiveSource);
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? $"Merged {preview.SourceName} into {preview.TargetName}.";
+                progress.CompleteSuccess("Students Merged", ok);
+                PageInfoBar.Severity = InfoBarSeverity.Success;
+                PageInfoBar.Message = ok;
+                PageInfoBar.IsOpen = true;
+                await ScanAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Merge failed.";
+                progress.CompleteError("Merge Failed", err);
+                PageInfoBar.Severity = InfoBarSeverity.Error;
+                PageInfoBar.Message = err;
+                PageInfoBar.IsOpen = true;
+            }
+        });
     }
 
     private void BackToStudents_Click(object sender, RoutedEventArgs e)
@@ -411,6 +443,7 @@ public sealed partial class StudentDuplicatesPage : Page
         PageInfoBar.Severity = severity;
         PageInfoBar.Message = message;
         PageInfoBar.IsOpen = true;
+        _feedback.Show(severity, message);
     }
 
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);

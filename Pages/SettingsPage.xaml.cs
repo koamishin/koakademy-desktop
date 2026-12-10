@@ -67,6 +67,7 @@ public sealed partial class SettingsPage : Page
     private readonly AppSessionContext _session;
     private readonly AuthSessionService _authService;
     private readonly AppUpdateService _updateService;
+    private readonly AppFeedbackService _feedback;
 
     private List<ServerProfile> _serverList = [];
     private List<InstalledPrinterInfo> _installedPrinters = [];
@@ -89,6 +90,7 @@ public sealed partial class SettingsPage : Page
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _authService = App.Services.GetRequiredService<AuthSessionService>();
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
         _assessmentDocuments = App.Services.GetRequiredService<DesktopDocumentService>();
 
         Loaded += SettingsPage_Loaded;
@@ -96,6 +98,19 @@ public sealed partial class SettingsPage : Page
     }
 
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);
+
+    private void StatusToast(TextBlock target, string message, InfoBarSeverity severity, string title)
+    {
+        target.Text = message;
+        target.Foreground = severity switch
+        {
+            InfoBarSeverity.Error => BrushOf("KoDangerBrush"),
+            InfoBarSeverity.Warning => BrushOf("KoWarningBrush"),
+            InfoBarSeverity.Success => BrushOf("KoSuccessBrush"),
+            _ => BrushOf("TextFillColorSecondaryBrush"),
+        };
+        _feedback.Show(severity, message, title);
+    }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
@@ -689,8 +704,14 @@ public sealed partial class SettingsPage : Page
         };
 
         var result = await dialog.ShowAsync();
-        if (result != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(urlBox.Text))
+        if (result != ContentDialogResult.Primary)
         {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(urlBox.Text))
+        {
+            StatusToast(SettingsBrandingStatusText, "Enter a server URL (e.g. https://campus.koakademy.edu) to add an institution server.", InfoBarSeverity.Warning, "Server URL Required");
             return;
         }
 
@@ -727,10 +748,14 @@ public sealed partial class SettingsPage : Page
         RefreshBrandingButton.Content = "Refresh Icon & Name";
         RefreshBrandingButton.IsEnabled = true;
         RefreshServerBrandingCard();
-        SettingsBrandingStatusText.Text = sync.Message ?? (sync.IsSuccess ? "Server branding updated." : "Unable to refresh server branding.");
+        StatusToast(
+            SettingsBrandingStatusText,
+            sync.Message ?? (sync.IsSuccess ? "Server branding updated." : "Unable to refresh server branding."),
+            sync.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error,
+            sync.IsSuccess ? "Branding Updated" : "Branding Refresh Failed");
     }
 
-    private void RemoveServerButton_Click(object sender, RoutedEventArgs e)
+    private async void RemoveServerButton_Click(object sender, RoutedEventArgs e)
     {
         var target = GetSelectedServerProfile();
         if (target is null)
@@ -738,10 +763,24 @@ public sealed partial class SettingsPage : Page
             return;
         }
 
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Remove Server Profile?",
+            $"Remove {target.Name} ({target.BaseUrl}) from this workstation?",
+            "Remove Server",
+            isDanger: true))
+        {
+            return;
+        }
+
         if (_profileService.DeleteProfile(target.Id))
         {
             RefreshServerBrandingCard();
-            SettingsBrandingStatusText.Text = $"Removed server profile {target.BaseUrl}.";
+            StatusToast(SettingsBrandingStatusText, $"Removed server profile {target.BaseUrl}.", InfoBarSeverity.Success, "Server Removed");
+        }
+        else
+        {
+            StatusToast(SettingsBrandingStatusText, "This server profile could not be removed (it may be the only remaining profile).", InfoBarSeverity.Warning, "Remove Failed");
         }
     }
 
@@ -1082,11 +1121,11 @@ public sealed partial class SettingsPage : Page
 
             var json = _profileService.ExportPreferencesJson();
             await File.WriteAllTextAsync(file.Path, json);
-            PortableProfileStatusText.Text = $"Exported workstation profile to {file.Name}.";
+            StatusToast(PortableProfileStatusText, $"Exported workstation profile to {file.Name}.", InfoBarSeverity.Success, "Profile Exported");
         }
         catch (Exception ex)
         {
-            PortableProfileStatusText.Text = $"Export failed: {ex.Message}";
+            StatusToast(PortableProfileStatusText, $"Export failed: {ex.Message}", InfoBarSeverity.Error, "Export Failed");
         }
     }
 
@@ -1109,7 +1148,6 @@ public sealed partial class SettingsPage : Page
 
             var json = await File.ReadAllTextAsync(file.Path);
             var (ok, message) = _profileService.ImportPreferencesJson(json);
-            PortableProfileStatusText.Text = message;
 
             if (ok)
             {
@@ -1117,10 +1155,12 @@ public sealed partial class SettingsPage : Page
                 App.MainWindowInstance?.ApplyWorkspacePreferences();
                 SettingsPage_Loaded(this, new RoutedEventArgs());
             }
+
+            StatusToast(PortableProfileStatusText, message, ok ? InfoBarSeverity.Success : InfoBarSeverity.Error, ok ? "Profile Imported" : "Import Failed");
         }
         catch (Exception ex)
         {
-            PortableProfileStatusText.Text = $"Import failed: {ex.Message}";
+            StatusToast(PortableProfileStatusText, $"Import failed: {ex.Message}", InfoBarSeverity.Error, "Import Failed");
         }
     }
 
@@ -1298,45 +1338,45 @@ public sealed partial class SettingsPage : Page
         }
 
         var res = _directPrintService.PrintThermalReceipt(sample, kickCashDrawer: false);
-        HardwareStatusText.Text = res.Message;
+        StatusToast(HardwareStatusText, res.Message, res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? "Test Receipt Sent" : "Test Receipt Failed");
     }
 
     private void TestCashDrawerButton_Click(object sender, RoutedEventArgs e)
     {
         var res = _directPrintService.KickCashDrawer();
-        HardwareStatusText.Text = res.Message;
+        StatusToast(HardwareStatusText, res.Message, res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? "Cash Drawer Opened" : "Cash Drawer Failed");
     }
 
     private async void TestDocumentPrintButton_Click(object sender, RoutedEventArgs e)
     {
         if (!_directPrintService.HasDefaultDocumentPrinter)
         {
-            HardwareStatusText.Text = "Select a Document Laser Printer first to test silent PDF printing.";
+            StatusToast(HardwareStatusText, "Select a Document Laser Printer first to test silent PDF printing.", InfoBarSeverity.Warning, "No Document Printer");
             return;
         }
 
-        TestDocumentPrintButton.IsEnabled = false;
-        HardwareStatusText.Text = $"Sending test PDF page to {_profileService.Preferences.DefaultDocumentPrinter}...";
+        await ActionModalHelper.RunButtonBusyAsync(TestDocumentPrintButton, "Printing...", async () =>
+        {
+            HardwareStatusText.Text = $"Sending test PDF page to {_profileService.Preferences.DefaultDocumentPrinter}...";
 
-        var docTitle = $"{_brandingService.CurrentAppName} · Printer Test Page";
-        var pdfBytes = DesktopDocumentService.CreateLocalPdf(
-            docTitle,
-            $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}",
-            $"PRN-{DateTime.Now:yyyyMMdd-HHmmss}",
-            [
-                "## DIRECT SILENT PRINT VERIFICATION",
-                $"Workstation: {Environment.MachineName}",
-                $"Target Printer: {_profileService.Preferences.DefaultDocumentPrinter}",
-                $"Operator: {_session.User?.Name ?? "Administrator"}",
-                $"Timestamp: {DateTime.Now:MMMM dd, yyyy h:mm:ss tt}",
-                "## STATUS",
-                "If this page printed without a Windows print dialog, 1-click silent printing is active.",
-            ]);
+            var docTitle = $"{_brandingService.CurrentAppName} · Printer Test Page";
+            var pdfBytes = DesktopDocumentService.CreateLocalPdf(
+                docTitle,
+                $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}",
+                $"PRN-{DateTime.Now:yyyyMMdd-HHmmss}",
+                [
+                    "## DIRECT SILENT PRINT VERIFICATION",
+                    $"Workstation: {Environment.MachineName}",
+                    $"Target Printer: {_profileService.Preferences.DefaultDocumentPrinter}",
+                    $"Operator: {_session.User?.Name ?? "Administrator"}",
+                    $"Timestamp: {DateTime.Now:MMMM dd, yyyy h:mm:ss tt}",
+                    "## STATUS",
+                    "If this page printed without a Windows print dialog, 1-click silent printing is active.",
+                ]);
 
-        var res = await _directPrintService.PrintPdfSilentlyAsync(pdfBytes, docTitle);
-        HardwareStatusText.Text = res.Message;
-
-        TestDocumentPrintButton.IsEnabled = true;
+            var res = await _directPrintService.PrintPdfSilentlyAsync(pdfBytes, docTitle);
+            StatusToast(HardwareStatusText, res.Message, res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? "Test Page Sent" : "Test Print Failed");
+        });
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -1364,9 +1404,14 @@ public sealed partial class SettingsPage : Page
     private void SendTestNotificationButton_Click(object sender, RoutedEventArgs e)
     {
         var sent = _notificationService.SendTestNotification();
-        PresenceStatusText.Text = sent
-            ? $"Test native Windows notification dispatched ({_notificationService.DeliveryModeSummary}). Click it to open Command Center."
-            : "Could not display notification. Verify Windows Settings → System → Notifications is enabled for KoAkademy Desktop.";
+        if (sent)
+        {
+            StatusToast(PresenceStatusText, $"Test native Windows notification dispatched ({_notificationService.DeliveryModeSummary}). Click it to open Command Center.", InfoBarSeverity.Success, "Test Notification Sent");
+        }
+        else
+        {
+            StatusToast(PresenceStatusText, "Could not display notification. Verify Windows Settings → System → Notifications is enabled for KoAkademy Desktop.", InfoBarSeverity.Warning, "Notification Blocked");
+        }
     }
 
     private void RefreshCacheSummaryUi()
@@ -1379,11 +1424,22 @@ public sealed partial class SettingsPage : Page
         LocalCacheSummaryText.Text = $"{summary.EntryCount} cached {(summary.EntryCount == 1 ? "snapshot" : "snapshots")} · {kb:N0} KB{updated}";
     }
 
-    private void ClearOfflineCacheButton_Click(object sender, RoutedEventArgs e)
+    private async void ClearOfflineCacheButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Clear Offline Cache?",
+            "Delete all locally cached snapshots on this workstation?",
+            "Clear Cache",
+            consequenceNote: "Snapshots rebuild automatically on the next live sync. Queued student edits are not affected.",
+            isDanger: true))
+        {
+            return;
+        }
+
         _resilienceStore.ClearCache();
         RefreshCacheSummaryUi();
-        LocalCacheSummaryText.Text = "Offline cache cleared. Fresh snapshots will save automatically on your next live sync.";
+        StatusToast(LocalCacheSummaryText, "Offline cache cleared. Fresh snapshots will save automatically on your next live sync.", InfoBarSeverity.Success, "Cache Cleared");
     }
 
     private void OfflineSync_Changed(object? sender, EventArgs e) =>
@@ -1436,17 +1492,22 @@ public sealed partial class SettingsPage : Page
 
     private async void SyncStudentEditsButton_Click(object sender, RoutedEventArgs e)
     {
-        SyncStudentEditsButton.IsEnabled = false;
-        try
+        await ActionModalHelper.RunButtonBusyAsync(SyncStudentEditsButton, "Syncing...", async () =>
         {
-            await _offlineSync.SyncPendingAsync();
-            RefreshOfflineEdits();
-        }
-        catch (Exception ex) when (OfflineStudentSyncService.IsStorageError(ex))
-        {
-            OfflineEditsSummary.Text = "The local queue is busy or unavailable. Try again shortly.";
-            SyncStudentEditsButton.IsEnabled = true;
-        }
+            using var progress = _feedback.BeginProgress("Syncing Student Edits", "Uploading queued offline edits...");
+            try
+            {
+                await _offlineSync.SyncPendingAsync();
+                RefreshOfflineEdits();
+                progress.CompleteSuccess("Sync Finished", "Queued student edits were processed. Review any items that still need a decision.");
+            }
+            catch (Exception ex) when (OfflineStudentSyncService.IsStorageError(ex))
+            {
+                progress.CompleteError("Sync Failed", "The local queue is busy or unavailable. Try again shortly.");
+                OfflineEditsSummary.Text = "The local queue is busy or unavailable. Try again shortly.";
+            }
+        }, restoreEnabled: false);
+        SyncStudentEditsButton.IsEnabled = _offlineSync.GetEdits().Any(edit => edit.ReviewMessage is null);
     }
 
     private async Task ReviewOfflineEditAsync(OfflineAccountScope scope, PendingStudentProfileEdit edit)
@@ -1501,16 +1562,36 @@ public sealed partial class SettingsPage : Page
 
     private async void SyncSessionButton_Click(object sender, RoutedEventArgs e)
     {
-        SyncSessionButton.IsEnabled = false;
-        await _authService.RefreshBootstrapAsync();
-        SyncSessionButton.IsEnabled = true;
+        await ActionModalHelper.RunButtonBusyAsync(SyncSessionButton, "Syncing...", async () =>
+        {
+            var ok = await _authService.RefreshBootstrapAsync();
+            if (ok)
+            {
+                _feedback.ShowSuccess("Session Synced", "Campus, term, and account context refreshed from the server.");
+            }
+            else
+            {
+                _feedback.ShowWarning("Sync Failed", "Could not refresh your session. Check your connection and try again.");
+            }
+        });
     }
 
     private async void SignOutButton_Click(object sender, RoutedEventArgs e)
     {
-        SignOutButton.IsEnabled = false;
-        await _authService.SignOutAsync();
-        SignOutButton.IsEnabled = true;
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Sign Out of KoAkademy?",
+            "You will be returned to the sign-in screen on this workstation.",
+            "Sign Out",
+            isDanger: true))
+        {
+            return;
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(SignOutButton, "Signing Out...", async () =>
+        {
+            await _authService.SignOutAsync();
+        });
     }
 
     private void AutoCheckUpdatesToggle_Toggled(object sender, RoutedEventArgs e)
@@ -1550,9 +1631,9 @@ public sealed partial class SettingsPage : Page
         {
             Process.Start(new ProcessStartInfo(AppUpdateService.ReleasesPageUrl) { UseShellExecute = true });
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore shell open error.
+            _feedback.ShowError("Could Not Open Browser", $"Open {AppUpdateService.ReleasesPageUrl} manually. ({ex.Message})");
         }
     }
 

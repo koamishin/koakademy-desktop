@@ -267,16 +267,15 @@
                 </Grid>
             </Border>
 
-            <!-- RIGHT GUIDED CANVAS: Single-Column Windows 11 SettingsCard Property Rows -->
-            <ScrollViewer
-                x:Name="FormCanvasScroller"
-                Grid.Column="1"
-                HorizontalScrollBarVisibility="Disabled"
-                HorizontalScrollMode="Disabled"
-                VerticalScrollBarVisibility="Auto">
-                <StackPanel MaxWidth="820" HorizontalAlignment="Left" Padding="24,18,24,32" Spacing="12">
+            <!-- RIGHT GUIDED CANVAS: Pinned Feedback Banners + Single-Column SettingsCard Rows -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
 
-                    <!-- Contextual Banners (Feedback / Draft Recovery / Live Duplicate Match) -->
+                <!-- Pinned Contextual Banners (Always visible regardless of scroll position) -->
+                <StackPanel Grid.Row="0" MaxWidth="820" HorizontalAlignment="Left" Padding="24,14,24,0" Spacing="8">
                     <InfoBar x:Name="PageInfoBar" IsClosable="True" IsOpen="False" Severity="Success" />
                     <InfoBar x:Name="DraftRecoveryBar" Title="Saved intake draft found" IsClosable="True" IsOpen="False" Severity="Informational">
                         <InfoBar.ActionButton>
@@ -291,6 +290,15 @@
                             <Button x:Name="ViewDuplicateButton" Height="28" Padding="10,0" Click="ViewDuplicateStudent_Click" Content="View Existing Profile" />
                         </InfoBar.ActionButton>
                     </InfoBar>
+                </StackPanel>
+
+                <ScrollViewer
+                    x:Name="FormCanvasScroller"
+                    Grid.Row="1"
+                    HorizontalScrollBarVisibility="Disabled"
+                    HorizontalScrollMode="Disabled"
+                    VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="820" HorizontalAlignment="Left" Padding="24,16,24,32" Spacing="12">
 
                     <!-- ========================================================= -->
                     <!-- SECTION 0: BASIC IDENTITY (Only 4 required inputs up front) -->
@@ -1078,8 +1086,9 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
-                </StackPanel>
-            </ScrollViewer>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
         </Grid>
 
         <!-- 3. Sticky Readiness Footer Bar -->

@@ -732,13 +732,20 @@ public sealed class AdminWorkspaceService
             using var request = CreateRequest(HttpMethod.Post, relativePath);
             request.Content = new StringContent(JsonSerializer.Serialize(payload, typeInfo), Encoding.UTF8, "application/json");
             using var response = await _httpClient.SendAsync(request, ct);
-            return response.IsSuccessStatusCode
-                ? ApiResult<string>.Success("Updated successfully.")
-                : ApiResult<string>.Failure($"Action failed (HTTP {(int)response.StatusCode}).");
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (response.IsSuccessStatusCode)
+            {
+                var msg = TryExtractSuccessMessage(body, "Updated successfully.");
+                return ApiResult<string>.Success(msg, response.StatusCode);
+            }
+
+            return ApiResult<string>.Failure(
+                ApiErrorParser.ExtractErrorMessage(body, response.StatusCode, $"Action failed (HTTP {(int)response.StatusCode})."),
+                status: response.StatusCode);
         }
         catch (Exception ex)
         {
-            return ApiResult<string>.Failure(ex.Message);
+            return ApiResult<string>.Failure(ApiErrorParser.DescribeTransportException(ex, "complete this action"));
         }
     }
 
@@ -753,14 +760,41 @@ public sealed class AdminWorkspaceService
         {
             using var request = CreateRequest(HttpMethod.Post, relativePath);
             using var response = await _httpClient.SendAsync(request, ct);
-            return response.IsSuccessStatusCode
-                ? ApiResult<string>.Success("Completed successfully.")
-                : ApiResult<string>.Failure($"Action failed (HTTP {(int)response.StatusCode}).");
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (response.IsSuccessStatusCode)
+            {
+                var msg = TryExtractSuccessMessage(body, "Completed successfully.");
+                return ApiResult<string>.Success(msg, response.StatusCode);
+            }
+
+            return ApiResult<string>.Failure(
+                ApiErrorParser.ExtractErrorMessage(body, response.StatusCode, $"Action failed (HTTP {(int)response.StatusCode})."),
+                status: response.StatusCode);
         }
         catch (Exception ex)
         {
-            return ApiResult<string>.Failure(ex.Message);
+            return ApiResult<string>.Failure(ApiErrorParser.DescribeTransportException(ex, "complete this action"));
         }
+    }
+
+    private static string TryExtractSuccessMessage(string? body, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return fallback;
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("message", out var msg)
+                && msg.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(msg.GetString()))
+            {
+                return msg.GetString()!;
+            }
+        }
+        catch
+        {
+        }
+        return fallback;
     }
 
     private HttpRequestMessage CreateRequest(HttpMethod method, string relativePath)

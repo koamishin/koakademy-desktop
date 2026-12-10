@@ -1930,11 +1930,13 @@ public sealed class StudentManagementService
                 return ApiResult<(string, string?)>.Success((parsed?.Message ?? "Student created successfully.", parsed?.Id), response.StatusCode);
             }
 
-            return ApiResult<(string, string?)>.Failure(parsed?.Message ?? $"Create failed (HTTP {(int)response.StatusCode}).", status: response.StatusCode);
+            return ApiResult<(string, string?)>.Failure(
+                ApiErrorParser.ExtractErrorMessage(body, response.StatusCode, $"Create failed (HTTP {(int)response.StatusCode})."),
+                status: response.StatusCode);
         }
         catch (Exception ex)
         {
-            return ApiResult<(string, string?)>.Failure(ex.Message);
+            return ApiResult<(string, string?)>.Failure(ApiErrorParser.DescribeTransportException(ex, "create this student"));
         }
     }
 
@@ -3498,6 +3500,7 @@ public sealed class StudentManagementService
                 return ApiResult<StudentDocumentDossierDto>.Failure(await ReadMessageAsync(response, ct), status: response.StatusCode);
             }
 
+            InvalidateCaches();
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             var env = await JsonSerializer.DeserializeAsync(stream, StudentManagementJsonContext.Default.StudentDocumentDossierEnvelope, ct);
             var payload = env?.Dossier ?? env?.Data;
@@ -3615,6 +3618,7 @@ public sealed class StudentManagementService
                 return ApiResult<StudentDocumentDossierDto>.Failure(await ReadMessageAsync(response, ct), status: response.StatusCode);
             }
 
+            InvalidateCaches();
             return await GetDocumentDossierAsync(studentId, ct);
         }
         catch (Exception ex)
@@ -3859,7 +3863,7 @@ public sealed class StudentManagementService
         }
 
         // Client-side live duplicate scan fallback across GET /api/v1/admin/students
-        var wsRes = await GetDirectoryWorkspaceAsync(perPage: 100, ct: ct);
+        var wsRes = await GetDirectoryWorkspaceAsync(perPage: 100, bypassCache: true, ct: ct);
         if (!wsRes.IsSuccess || wsRes.Data is null)
         {
             return ApiResult<StudentDuplicatesWorkspaceDto>.Failure(wsRes.ErrorMessage ?? "Could not scan for duplicate students.");
@@ -4418,6 +4422,7 @@ public sealed class StudentManagementService
                 return ApiResult<BatchCommitResultDto>.Failure(await ReadMessageAsync(response, ct), status: response.StatusCode);
             }
 
+            InvalidateCaches();
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             var data = await JsonSerializer.DeserializeAsync(stream, StudentManagementJsonContext.Default.BatchCommitResultDto, ct);
             return data is not null
@@ -5576,7 +5581,7 @@ public sealed class StudentManagementService
         }
         catch (Exception ex)
         {
-            return ApiResult<string>.Failure(ex.Message);
+            return ApiResult<string>.Failure(ApiErrorParser.DescribeTransportException(ex, "save changes"));
         }
     }
 
@@ -5602,7 +5607,7 @@ public sealed class StudentManagementService
         }
         catch (Exception ex)
         {
-            return ApiResult<string>.Failure(ex.Message);
+            return ApiResult<string>.Failure(ApiErrorParser.DescribeTransportException(ex, "complete this action"));
         }
     }
 
@@ -5624,23 +5629,36 @@ public sealed class StudentManagementService
 
     private static async Task<string> ReadMessageAsync(HttpResponseMessage response, CancellationToken ct)
     {
+        string? body = null;
         try
         {
-            var body = await response.Content.ReadAsStringAsync(ct);
-            if (!string.IsNullOrWhiteSpace(body))
-            {
-                var parsed = JsonSerializer.Deserialize(body, StudentManagementJsonContext.Default.SimpleMessageResponse);
-                if (!string.IsNullOrWhiteSpace(parsed?.Message))
-                {
-                    return parsed.Message;
-                }
-            }
+            body = await response.Content.ReadAsStringAsync(ct);
         }
         catch
         {
         }
 
-        return response.IsSuccessStatusCode ? "Saved successfully." : $"Request failed (HTTP {(int)response.StatusCode}).";
+        if (response.IsSuccessStatusCode)
+        {
+            if (!string.IsNullOrWhiteSpace(body))
+            {
+                try
+                {
+                    var parsed = JsonSerializer.Deserialize(body, StudentManagementJsonContext.Default.SimpleMessageResponse);
+                    if (!string.IsNullOrWhiteSpace(parsed?.Message))
+                    {
+                        return parsed.Message;
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            return "Saved successfully.";
+        }
+
+        return ApiErrorParser.ExtractErrorMessage(body, response.StatusCode, $"Request failed (HTTP {(int)response.StatusCode}).");
     }
 
     private static string BuildQuery(params (string Key, string? Value)[] parameters)

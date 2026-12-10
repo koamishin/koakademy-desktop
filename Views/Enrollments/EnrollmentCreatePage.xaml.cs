@@ -2,9 +2,11 @@ using System.Globalization;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using KoAkademyDesktop.Views.Enrollments.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI;
@@ -24,6 +26,7 @@ public sealed partial class EnrollmentCreatePage : Page
     private readonly EnrollmentManagementService _service;
     private readonly AppSessionContext _session;
     private readonly LocalResilienceStore _resilienceStore;
+    private readonly AppFeedbackService _feedback;
 
     private int _currentStep = 1;
     private bool _suppressEvents;
@@ -62,6 +65,7 @@ public sealed partial class EnrollmentCreatePage : Page
         _service = App.Services.GetRequiredService<EnrollmentManagementService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _resilienceStore = App.Services.GetRequiredService<LocalResilienceStore>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(Step1Panel, 150);
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(Step2Panel, 150);
@@ -841,6 +845,7 @@ public sealed partial class EnrollmentCreatePage : Page
 
         if (changingStudent)
         {
+            _studentContext = null;
             _selectedSubjects.Clear();
             _loadedSectionsBySubject.Clear();
             _activeConflicts = [];
@@ -884,7 +889,11 @@ public sealed partial class EnrollmentCreatePage : Page
     {
         if (_selectedStudent is null) return;
         var res = await _service.GetIntakeStudentContextAsync(_selectedStudent.Id);
-        if (!res.IsSuccess || res.Data is null) return;
+        if (!res.IsSuccess || res.Data is null)
+        {
+            ShowFeedback(InfoBarSeverity.Warning, res.ErrorMessage ?? "Could not load full student context (holds, scholarship, and prior enrollment checks may be incomplete).");
+            return;
+        }
 
         _studentContext = res.Data;
         _suppressEvents = true;
@@ -1663,8 +1672,13 @@ public sealed partial class EnrollmentCreatePage : Page
         if (string.IsNullOrWhiteSpace(courseId)) return;
 
         var res = await _service.GetIntakeSubjectSectionsAsync(draft.SubjectId.ToString(), courseId);
-        var sections = res.IsSuccess && res.Data is not null ? res.Data : [];
-        _loadedSectionsBySubject[draft.SubjectId] = sections;
+        if (!res.IsSuccess || res.Data is null)
+        {
+            _feedback.ShowWarning("Sections Unavailable", res.ErrorMessage ?? $"Could not load class sections for {draft.Code}.");
+            return;
+        }
+
+        _loadedSectionsBySubject[draft.SubjectId] = res.Data;
 
         if (_currentStep == 3)
         {
@@ -2594,9 +2608,11 @@ public sealed partial class EnrollmentCreatePage : Page
 
     private async void CreateDiscountPresetBtn_Click(object sender, RoutedEventArgs e)
     {
-        var nameBox = new TextBox { Header = "Discount name", PlaceholderText = "e.g., Athletic Scholarship" };
-        var pctBox = new NumberBox { Header = "Discount percentage (%)", Minimum = 1, Maximum = 100, Value = 25, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
+        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
+        var nameBox = new TextBox { Header = "Discount name *", PlaceholderText = "e.g., Athletic Scholarship" };
+        var pctBox = new NumberBox { Header = "Discount percentage (%) *", Minimum = 1, Maximum = 100, Value = 25, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
         var sp = new StackPanel { Spacing = 10, MinWidth = 340 };
+        sp.Children.Add(errBar);
         sp.Children.Add(nameBox);
         sp.Children.Add(pctBox);
 
@@ -2610,17 +2626,49 @@ public sealed partial class EnrollmentCreatePage : Page
             XamlRoot = XamlRoot,
         };
 
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
-        var name = nameBox.Text?.Trim();
-        var pct = (int)Math.Round(SafeNum(pctBox));
-        if (string.IsNullOrWhiteSpace(name) || pct <= 0 || pct > 100)
+        EnrollmentDiscountOptionDto? created = null;
+        dlg.PrimaryButtonClick += async (_, args) =>
         {
-            ShowFeedback(InfoBarSeverity.Warning, "Enter a discount name and percentage between 1 and 100.");
-            return;
-        }
+            errBar.IsOpen = false;
+            var name = nameBox.Text?.Trim();
+            var pct = (int)Math.Round(SafeNum(pctBox));
+            if (string.IsNullOrWhiteSpace(name) || pct <= 0 || pct > 100)
+            {
+                args.Cancel = true;
+                errBar.Message = "Enter a discount name and percentage between 1 and 100.";
+                errBar.IsOpen = true;
+                return;
+            }
 
-        var res = await _service.CreateDiscountPresetAsync(new CreateDiscountPresetRequest(name, pct));
-        if (res.IsSuccess && res.Data is { } created)
+            var deferral = args.GetDeferral();
+            dlg.IsPrimaryButtonEnabled = false;
+            try
+            {
+                var res = await _service.CreateDiscountPresetAsync(new CreateDiscountPresetRequest(name, pct));
+                if (!res.IsSuccess || res.Data is null)
+                {
+                    args.Cancel = true;
+                    errBar.Message = res.ErrorMessage ?? "Could not create discount preset.";
+                    errBar.IsOpen = true;
+                    return;
+                }
+
+                created = res.Data;
+            }
+            catch (Exception ex)
+            {
+                args.Cancel = true;
+                errBar.Message = ex.Message;
+                errBar.IsOpen = true;
+            }
+            finally
+            {
+                dlg.IsPrimaryButtonEnabled = true;
+                deferral.Complete();
+            }
+        };
+
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary && created is not null)
         {
             var current = (_studentContext?.Discounts ?? _options?.Discounts ?? []).ToList();
             current.Add(created);
@@ -2632,10 +2680,6 @@ public sealed partial class EnrollmentCreatePage : Page
             _suppressEvents = false;
             ScheduleFeeRecalc();
             ShowFeedback(InfoBarSeverity.Success, $"Created discount preset '{created.Name} ({created.Percentage}%)' and applied it.");
-        }
-        else
-        {
-            ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not create discount preset.");
         }
     }
 
@@ -2944,10 +2988,27 @@ public sealed partial class EnrollmentCreatePage : Page
             forceOverload = true;
         }
 
+        var overrideConflicts = OverrideConflictsCheck.IsChecked == true;
+        if (_activeConflicts.Count > 0 && !overrideConflicts)
+        {
+            if (!await ActionModalHelper.ConfirmAsync(
+                XamlRoot,
+                $"Schedule Conflict Detected ({_activeConflicts.Count})",
+                $"There are {_activeConflicts.Count} overlapping class schedule conflict(s) in this load. Submit with schedule conflict override?",
+                "Override & Create Enrollment",
+                consequenceNote: "If you prefer to fix the clash first, click Cancel and adjust sections in Step 3.",
+                isDanger: false))
+            {
+                return;
+            }
+            overrideConflicts = true;
+        }
+
         DockSubmitButton.IsEnabled = false;
         RailSubmitButton.IsEnabled = false;
         DockSubmitButtonText.Text = "Creating Enrollment...";
         RailSubmitButtonText.Text = "Creating Enrollment...";
+        using var progress = _feedback.BeginProgress("Creating Enrollment", $"Enrolling {_selectedStudent.FullName} in {_selectedSubjects.Count} subject(s)...");
 
         try
         {
@@ -2975,7 +3036,7 @@ public sealed partial class EnrollmentCreatePage : Page
                 OverrideHolds: OverrideHoldsCheck.IsChecked == true,
                 OverrideHoldsReason: OverrideHoldsCheck.IsChecked == true ? OverrideHoldsReasonBox.Text?.Trim() : null,
                 ForceOverload: forceOverload,
-                OverrideScheduleConflicts: OverrideConflictsCheck.IsChecked == true,
+                OverrideScheduleConflicts: overrideConflicts,
                 IntakeCategory: GetSelectedYearLevel() == 1 && !string.IsNullOrWhiteSpace(intakeCat) ? intakeCat : null,
                 Discount: CanManageTuitionFees && !discountId.HasValue ? SafeNum(CustomDiscountPercentBox) : null,
                 AdditionalFees: CanManageTuitionFees
@@ -2987,13 +3048,26 @@ public sealed partial class EnrollmentCreatePage : Page
             {
                 _resilienceStore.ClearEnrollmentDraft(DraftServerId, DraftSchoolId);
                 _isDirty = false;
-                EnrollmentPageFeedback.PendingResult = ApiResult<string>.Success($"Enrolled {_selectedStudent.FullName} successfully (Assessment {FormatPhp(res.Data.OverallTuition)}).");
+                var okMsg = $"Enrolled {_selectedStudent.FullName} successfully (Assessment {FormatPhp(res.Data.OverallTuition)}).";
+                progress.CompleteSuccess("Enrollment Created", okMsg, alsoWindowsToast: true, routeTag: "enrollments");
+                EnrollmentPageFeedback.PendingResult = ApiResult<string>.Success(okMsg);
                 Frame?.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(res.Data.Id, [res.Data.Id]));
             }
             else
             {
-                ShowFeedback(InfoBarSeverity.Error, res.ErrorMessage ?? "Failed to create enrollment.");
+                var err = res.ErrorMessage ?? "Failed to create enrollment.";
+                progress.CompleteError("Enrollment Failed", err);
+                PageInfoBar.Severity = InfoBarSeverity.Error;
+                PageInfoBar.Message = err;
+                PageInfoBar.IsOpen = true;
             }
+        }
+        catch (Exception ex)
+        {
+            progress.CompleteError("Enrollment Failed", ex.Message);
+            PageInfoBar.Severity = InfoBarSeverity.Error;
+            PageInfoBar.Message = ex.Message;
+            PageInfoBar.IsOpen = true;
         }
         finally
         {
@@ -3206,6 +3280,7 @@ public sealed partial class EnrollmentCreatePage : Page
         PageInfoBar.Severity = severity;
         PageInfoBar.Message = message;
         PageInfoBar.IsOpen = true;
+        _feedback.Show(severity, message);
     }
 
     private string? GetSelectedCourseId() => (CourseComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();

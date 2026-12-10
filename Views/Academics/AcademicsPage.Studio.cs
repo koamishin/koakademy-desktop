@@ -3,6 +3,7 @@ using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -44,6 +45,11 @@ public sealed partial class AcademicsPage
 
     private void OpenStudio(int classId, string mode)
     {
+        if (!string.Equals(_viewMode, "ledger", StringComparison.OrdinalIgnoreCase))
+        {
+            SetViewMode("ledger");
+        }
+
         _activeStudioClassId = classId;
         _studioMode = mode;
         _editingScheduleId = null;
@@ -136,6 +142,7 @@ public sealed partial class AcademicsPage
         StudioInfoBar.Message = message;
         StudioInfoBar.Severity = severity;
         StudioInfoBar.IsOpen = true;
+        _feedback.Show(severity, message);
     }
 
     private void RefreshStudioDisplay()
@@ -425,14 +432,39 @@ public sealed partial class AcademicsPage
                 ToolTipService.SetToolTip(delBtn, "Delete slot");
                 delBtn.Click += async (_, _) =>
                 {
-                    var r = await _classService.DeleteScheduleSlotAsync(slotId, cls.NumericId);
-                    ShowStudioFeedback(r.IsSuccess ? "Schedule slot removed." : (r.ErrorMessage ?? "Could not remove slot."),
-                        r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-                    if (r.IsSuccess)
+                    if (!await ActionModalHelper.ConfirmAsync(
+                        XamlRoot,
+                        "Delete Schedule Slot?",
+                        $"Remove the {capturedSlot.Day} ({capturedSlot.TimeRange ?? $"{capturedSlot.StartTime24}–{capturedSlot.EndTime24}"}) meeting slot from {cls.RecordTitle}?",
+                        "Delete Slot",
+                        isDanger: true))
                     {
-                        ResetScheduleSlotForm();
-                        await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
+                        return;
                     }
+
+                    await ActionModalHelper.RunButtonBusyAsync(delBtn, "", async () =>
+                    {
+                        using var progress = _feedback.BeginProgress("Removing Slot", $"Deleting {capturedSlot.Day} slot...");
+                        var r = await _classService.DeleteScheduleSlotAsync(slotId, cls.NumericId);
+                        if (r.IsSuccess)
+                        {
+                            const string ok = "Schedule slot removed.";
+                            progress.CompleteSuccess("Slot Removed", ok);
+                            StudioInfoBar.Message = ok;
+                            StudioInfoBar.Severity = InfoBarSeverity.Success;
+                            StudioInfoBar.IsOpen = true;
+                            ResetScheduleSlotForm();
+                            await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
+                        }
+                        else
+                        {
+                            var err = r.ErrorMessage ?? "Could not remove slot.";
+                            progress.CompleteError("Delete Failed", err);
+                            StudioInfoBar.Message = err;
+                            StudioInfoBar.Severity = InfoBarSeverity.Error;
+                            StudioInfoBar.IsOpen = true;
+                        }
+                    });
                 };
                 btns.Children.Add(delBtn);
             }
@@ -895,29 +927,65 @@ public sealed partial class AcademicsPage
     {
         if (_stagedMoves.Count == 0) return;
 
-        SectionApplyMovesBtn.IsEnabled = false;
-        int moved = 0, failed = 0;
-        var moves = _stagedMoves.ToList();
-        foreach (var m in moves)
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            $"Apply {_stagedMoves.Count} Section Transfer(s)?",
+            $"Transfer {_stagedMoves.Count} staged student(s) between sections now?",
+            "Apply Transfers"))
         {
-            var r = await _classService.UpdateEnrollmentAsync(m.EnrollmentId, m.FromClassId, targetClassId: m.ToClassId);
-            if (r.IsSuccess)
+            return;
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(SectionApplyMovesBtn, "Applying...", async () =>
+        {
+            var moves = _stagedMoves.ToList();
+            using var progress = _feedback.BeginProgress("Rebalancing Sections", $"Transferring 0 of {moves.Count} student(s)...");
+            var moved = 0;
+            var failedMoves = new List<StagedSectionMove>();
+            var failDetails = new List<string>();
+
+            for (var i = 0; i < moves.Count; i++)
             {
-                moved++;
-                _inlineRosterCache.Remove(m.FromClassId);
-                _inlineRosterCache.Remove(m.ToClassId);
+                var m = moves[i];
+                progress.Update($"Moving {m.StudentName} ({i + 1} of {moves.Count})...");
+                var r = await _classService.UpdateEnrollmentAsync(m.EnrollmentId, m.FromClassId, targetClassId: m.ToClassId);
+                if (r.IsSuccess)
+                {
+                    moved++;
+                    _inlineRosterCache.Remove(m.FromClassId);
+                    _inlineRosterCache.Remove(m.ToClassId);
+                }
+                else
+                {
+                    failedMoves.Add(m);
+                    failDetails.Add($"{m.StudentName} ({m.FromSection} → {m.ToSection}): {r.ErrorMessage ?? "Failed"}");
+                }
+            }
+
+            _stagedMoves.Clear();
+            _stagedMoves.AddRange(failedMoves);
+
+            if (failedMoves.Count == 0)
+            {
+                var ok = $"Applied section rebalancing: {moved} student(s) moved cleanly.";
+                progress.CompleteSuccess("Rebalancing Complete", ok);
+                SetLocalBannerOnly(ok, InfoBarSeverity.Success);
+            }
+            else if (moved > 0)
+            {
+                var warn = $"Moved {moved} student(s); {failedMoves.Count} transfer(s) failed and remain staged.";
+                progress.CompleteWarning("Partial Rebalancing", warn, "View Failures", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Section Transfer Failures", warn, failDetails, isWarning: true));
+                SetLocalBannerOnly(warn, InfoBarSeverity.Warning);
             }
             else
             {
-                failed++;
+                var err = $"Could not apply section transfers ({failedMoves.Count} failed).";
+                progress.CompleteError("Rebalancing Failed", failDetails.FirstOrDefault() ?? err, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Section Transfer Errors", err, failDetails, isError: true));
+                SetLocalBannerOnly(err, InfoBarSeverity.Error);
             }
-        }
-        SectionApplyMovesBtn.IsEnabled = true;
 
-        _stagedMoves.Clear();
-        ShowBanner($"Applied section rebalancing: {moved} student(s) moved" + (failed > 0 ? $", {failed} failed." : "."),
-            failed > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
-        await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
+            await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
+        });
     }
 
     // ───────────────────────────────────────────────────────────────────────
@@ -948,9 +1016,18 @@ public sealed partial class AcademicsPage
     {
         var sel = GetSelectedClasses();
         if (sel.Count == 0) return;
-        var csv = ClassManagementService.ExportClassesToCsv(sel);
-        var path = SaveCsvToDownloads("selected_classes", csv);
-        ShowBanner($"Exported {sel.Count} class(es) to {path}", InfoBarSeverity.Success);
+        try
+        {
+            var csv = ClassManagementService.ExportClassesToCsv(sel);
+            var path = SaveCsvToDownloads("selected_classes", csv);
+            var fileName = Path.GetFileName(path);
+            SetLocalBannerOnly($"Exported {sel.Count} class(es) to {path}", InfoBarSeverity.Success);
+            _feedback.ShowSuccess("Classes Exported", $"Exported {sel.Count} class(es) to {fileName}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"CSV export failed: {ex.Message}", InfoBarSeverity.Error);
+        }
     }
 
     private async void BulkPublishGradesBtn_Click(object sender, RoutedEventArgs e)
@@ -958,15 +1035,49 @@ public sealed partial class AcademicsPage
         var sel = GetSelectedClasses();
         if (sel.Count == 0) return;
 
-        int ok = 0, fail = 0;
-        foreach (var cls in sel)
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            $"Publish Grades for {sel.Count} Class(es)?",
+            $"Release finalized grades for {sel.Count} selected class(es) to student portals now?",
+            "Publish Grades",
+            consequenceNote: "Students across these sections will immediately see their published grades."))
         {
-            var r = await _classService.PublishClassGradesAsync(cls.NumericId);
-            if (r.IsSuccess) ok++; else fail++;
+            return;
         }
 
-        ShowBanner($"Published grades for {ok} of {sel.Count} class(es)" + (fail > 0 ? $" ({fail} failed)." : "."),
-            fail > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Publishing...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Publishing Grades", $"0 of {sel.Count} class(es) published...");
+            int ok = 0;
+            var failDetails = new List<string>();
+            for (var i = 0; i < sel.Count; i++)
+            {
+                var cls = sel[i];
+                progress.Update($"Publishing {cls.RecordTitle} ({i + 1} of {sel.Count})...");
+                var r = await _classService.PublishClassGradesAsync(cls.NumericId);
+                if (r.IsSuccess) ok++;
+                else failDetails.Add($"{cls.RecordTitle}: {r.ErrorMessage ?? "Failed"}");
+            }
+
+            if (failDetails.Count == 0)
+            {
+                var msg = $"Published grades for all {ok} selected class(es).";
+                progress.CompleteSuccess("Grades Published", msg);
+                SetLocalBannerOnly(msg, InfoBarSeverity.Success);
+            }
+            else if (ok > 0)
+            {
+                var msg = $"Published {ok} of {sel.Count} class(es); {failDetails.Count} failed.";
+                progress.CompleteWarning("Partial Grade Publish", msg, "View Failures", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Grade Publish Failures", msg, failDetails, isWarning: true));
+                SetLocalBannerOnly(msg, InfoBarSeverity.Warning);
+            }
+            else
+            {
+                var msg = $"Could not publish grades ({failDetails.Count} failed).";
+                progress.CompleteError("Publish Failed", failDetails.FirstOrDefault() ?? msg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Grade Publish Errors", msg, failDetails, isError: true));
+                SetLocalBannerOnly(msg, InfoBarSeverity.Error);
+            }
+        });
     }
 
     private async void BulkEnrollCohortBtn_Click(object sender, RoutedEventArgs e)
@@ -974,6 +1085,7 @@ public sealed partial class AcademicsPage
         var sel = GetSelectedClasses();
         if (sel.Count == 0 || XamlRoot is null) return;
 
+        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
         var idsBox = new TextBox
         {
             Height = 110,
@@ -991,6 +1103,7 @@ public sealed partial class AcademicsPage
             MinWidth = 420,
             Children =
             {
+                errBar,
                 new TextBlock
                 {
                     Text = $"Paste student IDs or emails to batch-enroll across {sel.Count} selected class(es).",
@@ -1014,15 +1127,39 @@ public sealed partial class AcademicsPage
             RequestedTheme = ActualTheme,
         };
 
+        dlg.PrimaryButtonClick += (_, args) =>
+        {
+            if (ParseIdentifiers(idsBox.Text).Count == 0)
+            {
+                args.Cancel = true;
+                errBar.Message = "Enter at least one Student ID or email address before continuing.";
+                errBar.IsOpen = true;
+                idsBox.Focus(FocusState.Programmatic);
+            }
+        };
+
         if (await dlg.ShowAsync() == ContentDialogResult.Primary)
         {
             var tokens = ParseIdentifiers(idsBox.Text);
-            if (tokens.Count == 0) return;
-            var (enrolled, skipped, errors) = await EnrollTokensIntoClassesAsync(sel, tokens, remarksBox.Text.Trim());
-            ShowBanner($"Cohort batch complete: {enrolled} enrolled · {skipped} skipped · {errors} failed.",
-                errors > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
-            _selectedClassIds.Clear();
-            await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
+            await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Enrolling...", async () =>
+            {
+                using var progress = _feedback.BeginProgress("Enrolling Cohort", $"Processing {tokens.Count} student(s) across {sel.Count} class(es)...");
+                var (enrolled, skipped, errors) = await EnrollTokensIntoClassesAsync(sel, tokens, remarksBox.Text.Trim());
+                foreach (var c in sel) _inlineRosterCache.Remove(c.NumericId);
+                var msg = $"Cohort batch complete: {enrolled} enrolled · {skipped} skipped · {errors} failed.";
+                if (errors > 0 || enrolled == 0)
+                {
+                    progress.CompleteWarning("Cohort Batch Result", msg);
+                    SetLocalBannerOnly(msg, InfoBarSeverity.Warning);
+                }
+                else
+                {
+                    progress.CompleteSuccess("Cohort Enrolled", msg);
+                    SetLocalBannerOnly(msg, InfoBarSeverity.Success);
+                }
+                _selectedClassIds.Clear();
+                await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
+            });
         }
     }
 
@@ -1491,10 +1628,22 @@ public sealed partial class AcademicsPage
             var toggleBtn = new Button { Height = 26, Padding = new Thickness(7, 0, 7, 0), FontSize = 10.5, Content = room.IsActive ? "Pause" : "Enable" };
             toggleBtn.Click += async (_, _) =>
             {
-                var r = await _classService.ToggleRoomActiveAsync(capturedRoom.Id);
-                ShowBanner(r.IsSuccess ? (r.Data ?? "Room updated.") : (r.ErrorMessage ?? "Could not toggle room."),
-                    r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-                if (r.IsSuccess) await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
+                if (capturedRoom.IsActive && !await ActionModalHelper.ConfirmAsync(
+                    XamlRoot,
+                    $"Pause Room {capturedRoom.Name}?",
+                    $"Mark {capturedRoom.Name} as temporarily unavailable for new class scheduling?",
+                    "Pause Room"))
+                {
+                    return;
+                }
+
+                await ActionModalHelper.RunButtonBusyAsync(toggleBtn, "...", async () =>
+                {
+                    var r = await _classService.ToggleRoomActiveAsync(capturedRoom.Id);
+                    ShowBanner(r.IsSuccess ? (r.Data ?? "Room updated.") : (r.ErrorMessage ?? "Could not toggle room."),
+                        r.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+                    if (r.IsSuccess) await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
+                });
             };
             btns.Children.Add(toggleBtn);
             Grid.SetColumn(btns, 1);

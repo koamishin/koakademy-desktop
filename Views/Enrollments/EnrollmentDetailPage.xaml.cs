@@ -1,6 +1,7 @@
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Documents;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
@@ -21,6 +22,7 @@ public sealed partial class EnrollmentDetailPage : Page
 {
     private readonly EnrollmentManagementService _service;
     private readonly DesktopDocumentService _documents;
+    private readonly AppFeedbackService _feedback;
 
     private string _enrollmentId = string.Empty;
     private List<string> _queueIds = [];
@@ -43,6 +45,7 @@ public sealed partial class EnrollmentDetailPage : Page
         InitializeComponent();
         _service = App.Services.GetRequiredService<EnrollmentManagementService>();
         _documents = App.Services.GetRequiredService<DesktopDocumentService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         DetailTimetable.SubjectHovered += OnDetailTimetableHovered;
         DetailTimetable.SubjectClicked += OnDetailTimetableClicked;
@@ -625,23 +628,44 @@ public sealed partial class EnrollmentDetailPage : Page
             "Confirm Quick Enroll");
         if (reason is null) return;
 
+        using var progress = _feedback.BeginProgress("Quick Enrolling", $"Enrolling {_detail.StudentName} without receipt...");
         var res = await _service.QuickEnrollAsync(_detail.Id, reason);
-        ShowFeedback(res.IsSuccess
-            ? ApiResult<string>.Success("Student enrolled without receipt.")
-            : ApiResult<string>.Failure(res.ErrorMessage ?? "Quick enroll failed."));
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+        if (res.IsSuccess)
+        {
+            const string ok = "Student enrolled without receipt.";
+            progress.CompleteSuccess("Student Enrolled", ok);
+            SetLocalInfoBar(InfoBarSeverity.Success, ok);
+            await LoadEnrollmentAsync();
+        }
+        else
+        {
+            var err = res.ErrorMessage ?? "Quick enroll failed.";
+            progress.CompleteError("Quick Enroll Failed", err);
+            SetLocalInfoBar(InfoBarSeverity.Error, err);
+        }
     }
 
     private async void RetryAutoEnrollButton_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
-        RetryAutoEnrollButton.IsEnabled = false;
-        var res = await _service.RetryClassEnrollmentAsync(_detail.Id, forceOverload: false);
-        RetryAutoEnrollButton.IsEnabled = true;
-        ShowFeedback(res.IsSuccess
-            ? ApiResult<string>.Success("Class seat auto-assignment retried.")
-            : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not assign remaining class seats."));
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+        await ActionModalHelper.RunButtonBusyAsync(RetryAutoEnrollButton, "Retrying...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Assigning Class Seats", $"Retrying seat auto-assignment for {_detail.StudentName}...");
+            var res = await _service.RetryClassEnrollmentAsync(_detail.Id, forceOverload: false);
+            if (res.IsSuccess)
+            {
+                const string ok = "Class seat auto-assignment retried.";
+                progress.CompleteSuccess("Seats Synced", ok);
+                SetLocalInfoBar(InfoBarSeverity.Success, ok);
+                await LoadEnrollmentAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not assign remaining class seats.";
+                progress.CompleteError("Seat Assignment Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private async Task OpenSectionSwapFlyoutAsync(Button anchor, EnrollmentDetailDto detail, EnrollmentSubjectItemDto subject)
@@ -679,14 +703,46 @@ public sealed partial class EnrollmentDetailPage : Page
             item.Click += async (_, _) =>
             {
                 if (!int.TryParse(capturedSec.Id, out var classId)) return;
-                var res = await _service.SwapSubjectSectionAsync(detail.Id, subject.Id, new SwapSubjectSectionRequest(
-                    ClassId: classId,
-                    ForceOverload: capturedSec.IsFull,
-                    OverrideScheduleConflicts: clashes.Count > 0));
-                ShowFeedback(res.IsSuccess
-                    ? ApiResult<string>.Success($"Swapped {subject.SubjectCode} to section {capturedSec.Section}.")
-                    : ApiResult<string>.Failure(res.ErrorMessage ?? "Section swap failed."));
-                if (res.IsSuccess) await LoadEnrollmentAsync();
+
+                if (capturedSec.IsFull || clashes.Count > 0)
+                {
+                    var warnings = new List<string>();
+                    if (capturedSec.IsFull) warnings.Add($"Section {capturedSec.Section} is full ({capturedSec.EnrolledCount}/{capturedSec.MaxSlots}).");
+                    if (clashes.Count > 0) warnings.Add($"Conflicts with {clashes.Count} existing scheduled subject(s).");
+
+                    if (!await ActionModalHelper.ConfirmAsync(
+                        XamlRoot,
+                        $"Confirm Section Swap ({capturedSec.Section})?",
+                        $"Swap {subject.SubjectCode} into {capturedSec.Section} with override?",
+                        "Swap with Override",
+                        consequenceNote: string.Join(" ", warnings),
+                        isDanger: capturedSec.IsFull))
+                    {
+                        return;
+                    }
+                }
+
+                await ActionModalHelper.RunButtonBusyAsync(anchor, "Swapping...", async () =>
+                {
+                    using var progress = _feedback.BeginProgress("Swapping Section", $"Moving {subject.SubjectCode} to {capturedSec.Section}...");
+                    var res = await _service.SwapSubjectSectionAsync(detail.Id, subject.Id, new SwapSubjectSectionRequest(
+                        ClassId: classId,
+                        ForceOverload: capturedSec.IsFull,
+                        OverrideScheduleConflicts: clashes.Count > 0));
+                    if (res.IsSuccess)
+                    {
+                        var ok = $"Swapped {subject.SubjectCode} to section {capturedSec.Section}.";
+                        progress.CompleteSuccess("Section Swapped", ok);
+                        SetLocalInfoBar(InfoBarSeverity.Success, ok);
+                        await LoadEnrollmentAsync();
+                    }
+                    else
+                    {
+                        var err = res.ErrorMessage ?? "Section swap failed.";
+                        progress.CompleteError("Section Swap Failed", err);
+                        SetLocalInfoBar(InfoBarSeverity.Error, err);
+                    }
+                });
             };
             flyout.Items.Add(item);
         }
@@ -697,11 +753,24 @@ public sealed partial class EnrollmentDetailPage : Page
             var unassign = new MenuFlyoutItem { Text = "Unassign Section (Leave Open)" };
             unassign.Click += async (_, _) =>
             {
-                var res = await _service.SwapSubjectSectionAsync(detail.Id, subject.Id, new SwapSubjectSectionRequest(ClassId: null));
-                ShowFeedback(res.IsSuccess
-                    ? ApiResult<string>.Success($"Unassigned class section for {subject.SubjectCode}.")
-                    : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not unassign section."));
-                if (res.IsSuccess) await LoadEnrollmentAsync();
+                await ActionModalHelper.RunButtonBusyAsync(anchor, "Updating...", async () =>
+                {
+                    using var progress = _feedback.BeginProgress("Unassigning Section", $"Removing section seat for {subject.SubjectCode}...");
+                    var res = await _service.SwapSubjectSectionAsync(detail.Id, subject.Id, new SwapSubjectSectionRequest(ClassId: null));
+                    if (res.IsSuccess)
+                    {
+                        var ok = $"Unassigned class section for {subject.SubjectCode}.";
+                        progress.CompleteSuccess("Section Unassigned", ok);
+                        SetLocalInfoBar(InfoBarSeverity.Success, ok);
+                        await LoadEnrollmentAsync();
+                    }
+                    else
+                    {
+                        var err = res.ErrorMessage ?? "Could not unassign section.";
+                        progress.CompleteError("Unassign Failed", err);
+                        SetLocalInfoBar(InfoBarSeverity.Error, err);
+                    }
+                });
             };
             flyout.Items.Add(unassign);
         }
@@ -715,6 +784,7 @@ public sealed partial class EnrollmentDetailPage : Page
         };
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
 
+        using var progress = _feedback.BeginProgress("Updating Subject Load", $"Saving units and billing for {subject.SubjectCode}...");
         var res = await _service.UpdateSubjectLoadAsync(detail.Id, subject.Id, new UpdateSubjectLoadRequest(
             EnrolledLectureUnits: dlg.ResultLectureUnits,
             EnrolledLaboratoryUnits: dlg.ResultLaboratoryUnits,
@@ -722,31 +792,51 @@ public sealed partial class EnrollmentDetailPage : Page
             ExcludeFromTuition: dlg.ResultExcludeFromTuition,
             LectureFee: dlg.ResultLectureFeeOverride,
             LaboratoryFee: dlg.ResultLaboratoryFeeOverride));
-        ShowFeedback(res.IsSuccess
-            ? ApiResult<string>.Success($"Updated {subject.SubjectCode} load & billing assessment.")
-            : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not update subject load."));
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+        if (res.IsSuccess)
+        {
+            var ok = $"Updated {subject.SubjectCode} load & billing assessment.";
+            progress.CompleteSuccess("Subject Load Updated", ok);
+            SetLocalInfoBar(InfoBarSeverity.Success, ok);
+            await LoadEnrollmentAsync();
+        }
+        else
+        {
+            var err = res.ErrorMessage ?? "Could not update subject load.";
+            progress.CompleteError("Update Failed", err);
+            SetLocalInfoBar(InfoBarSeverity.Error, err);
+        }
     }
 
     private async void RecalculateBalanceButton_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
-        RecalculateBalanceButton.IsEnabled = false;
-        var res = await _service.RecalculateBalanceAsync(_detail.Id, recomputeAssessment: false);
-        RecalculateBalanceButton.IsEnabled = true;
-        ShowFeedback(res.IsSuccess
-            ? ApiResult<string>.Success("Tuition balance re-synced from ledger transactions.")
-            : ApiResult<string>.Failure(res.ErrorMessage ?? "Balance recalculation failed."));
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+        await ActionModalHelper.RunButtonBusyAsync(RecalculateBalanceButton, "Syncing...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Syncing Balance", "Recalculating tuition balance from ledger transactions...");
+            var res = await _service.RecalculateBalanceAsync(_detail.Id, recomputeAssessment: false);
+            if (res.IsSuccess)
+            {
+                const string ok = "Tuition balance re-synced from ledger transactions.";
+                progress.CompleteSuccess("Balance Synced", ok);
+                SetLocalInfoBar(InfoBarSeverity.Success, ok);
+                await LoadEnrollmentAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Balance recalculation failed.";
+                progress.CompleteError("Recalculation Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private async void RecordPaymentButton_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
-        await OpenTransactionEditorAsync(_detail, existing: null);
+        await OpenTransactionEditorAsync(_detail, existing: null, triggerButton: sender as Button);
     }
 
-    private async Task OpenTransactionEditorAsync(EnrollmentDetailDto detail, EnrollmentTransactionDto? existing)
+    private async Task OpenTransactionEditorAsync(EnrollmentDetailDto detail, EnrollmentTransactionDto? existing, Button? triggerButton = null)
     {
         var dlg = new TransactionEditorDialog(
             _options?.PaymentMethods ?? [],
@@ -757,30 +847,48 @@ public sealed partial class EnrollmentDetailPage : Page
         };
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
 
-        ApiResult<EnrollmentDetailDto> res;
-        if (existing is null)
+        await ActionModalHelper.RunButtonBusyAsync(triggerButton, existing is null ? "Recording..." : "Saving...", async () =>
         {
-            res = await _service.StoreTransactionAsync(detail.Id, new StoreEnrollmentTransactionRequest(
-                InvoiceNumber: dlg.ResultInvoiceNumber,
-                PaymentMethod: dlg.ResultPaymentMethod,
-                Description: string.IsNullOrWhiteSpace(dlg.ResultDescription) ? null : dlg.ResultDescription,
-                Settlements: dlg.ResultSettlements,
-                Amount: dlg.ResultTotalAmount));
-        }
-        else
-        {
-            res = await _service.UpdateTransactionAsync(detail.Id, existing.Id, new UpdateEnrollmentTransactionRequest(
-                InvoiceNumber: dlg.ResultInvoiceNumber,
-                PaymentMethod: dlg.ResultPaymentMethod,
-                Description: string.IsNullOrWhiteSpace(dlg.ResultDescription) ? null : dlg.ResultDescription,
-                Settlements: dlg.ResultSettlements,
-                Amount: dlg.ResultTotalAmount));
-        }
+            using var progress = _feedback.BeginProgress(
+                existing is null ? "Recording Payment" : "Updating Payment",
+                $"Saving OR {dlg.ResultInvoiceNumber} (₱{dlg.ResultTotalAmount:N2})...");
 
-        ShowFeedback(res.IsSuccess
-            ? ApiResult<string>.Success(existing is null ? "Payment transaction recorded." : $"Transaction {dlg.ResultInvoiceNumber} updated.")
-            : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not save transaction."));
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+            ApiResult<EnrollmentDetailDto> res;
+            if (existing is null)
+            {
+                res = await _service.StoreTransactionAsync(detail.Id, new StoreEnrollmentTransactionRequest(
+                    InvoiceNumber: dlg.ResultInvoiceNumber,
+                    PaymentMethod: dlg.ResultPaymentMethod,
+                    Description: string.IsNullOrWhiteSpace(dlg.ResultDescription) ? null : dlg.ResultDescription,
+                    Settlements: dlg.ResultSettlements,
+                    Amount: dlg.ResultTotalAmount));
+            }
+            else
+            {
+                res = await _service.UpdateTransactionAsync(detail.Id, existing.Id, new UpdateEnrollmentTransactionRequest(
+                    InvoiceNumber: dlg.ResultInvoiceNumber,
+                    PaymentMethod: dlg.ResultPaymentMethod,
+                    Description: string.IsNullOrWhiteSpace(dlg.ResultDescription) ? null : dlg.ResultDescription,
+                    Settlements: dlg.ResultSettlements,
+                    Amount: dlg.ResultTotalAmount));
+            }
+
+            if (res.IsSuccess)
+            {
+                var ok = existing is null
+                    ? $"Payment OR {dlg.ResultInvoiceNumber} recorded (₱{dlg.ResultTotalAmount:N2})."
+                    : $"Transaction {dlg.ResultInvoiceNumber} updated.";
+                progress.CompleteSuccess(existing is null ? "Payment Recorded" : "Payment Updated", ok);
+                SetLocalInfoBar(InfoBarSeverity.Success, ok);
+                await LoadEnrollmentAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not save transaction.";
+                progress.CompleteError("Transaction Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private Border CreateInlineBadge(string text, string bgKey, string fgKey) => new()
@@ -1482,12 +1590,24 @@ public sealed partial class EnrollmentDetailPage : Page
             if (reason is null) return;
         }
 
-        btn.IsEnabled = false;
-        var res = await _service.ExecuteTransitionAsync(detail.Id, tr.Key, reason);
-        btn.IsEnabled = true;
-
-        ShowFeedback(res);
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+        await ActionModalHelper.RunButtonBusyAsync(btn, "Processing...", async () =>
+        {
+            using var progress = _feedback.BeginProgress(tr.Label, $"Updating {detail.StudentName}'s enrollment stage...");
+            var res = await _service.ExecuteTransitionAsync(detail.Id, tr.Key, reason);
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? $"{tr.Label} completed.";
+                progress.CompleteSuccess(tr.Label, ok);
+                SetLocalInfoBar(InfoBarSeverity.Success, ok);
+                await LoadEnrollmentAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? $"{tr.Label} failed.";
+                progress.CompleteError("Transition Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private void CashierNoReceiptToggle_Toggled(object sender, RoutedEventArgs e)
@@ -1535,28 +1655,38 @@ public sealed partial class EnrollmentDetailPage : Page
             ? _separateFeeBoxes.ToDictionary(kv => kv.Key, kv => kv.Value.Text.Trim())
             : null;
 
-        SubmitCashierVerifyButton.IsEnabled = false;
-        var res = await _service.VerifyPaymentAsync(_detail.Id, new VerifyEnrollmentPaymentRequest(
-            WithoutReceipt: isNoReceipt,
-            InvoiceNumber: isNoReceipt ? null : CashierInvoiceBox.Text.Trim(),
-            PaymentMethod: methodVal,
-            Settlements: new CashierSettlementsInput(
-                RegistrationFee: Safe(CashierRegFeeBox.Value),
-                TuitionFee: Safe(CashierTuitionFeeBox.Value),
-                MiscelanousFee: Safe(CashierMiscFeeBox.Value),
-                Others: Safe(CashierOthersFeeBox.Value)),
-            SeparateFeeTransactions: sepMap,
-            Reason: string.IsNullOrWhiteSpace(CashierReasonBox.Text) ? null : CashierReasonBox.Text.Trim(),
-            TransitionKey: _activeCashierTransitionKey));
-        SubmitCashierVerifyButton.IsEnabled = true;
-
-        ShowFeedback(res);
-        if (res.IsSuccess)
+        await ActionModalHelper.RunButtonBusyAsync(SubmitCashierVerifyButton, "Verifying...", async () =>
         {
-            CashierInvoiceBox.Text = string.Empty;
-            CashierReasonBox.Text = string.Empty;
-            await LoadEnrollmentAsync();
-        }
+            using var progress = _feedback.BeginProgress("Cashier Verification", $"Verifying payment for {_detail.StudentName}...");
+            var res = await _service.VerifyPaymentAsync(_detail.Id, new VerifyEnrollmentPaymentRequest(
+                WithoutReceipt: isNoReceipt,
+                InvoiceNumber: isNoReceipt ? null : CashierInvoiceBox.Text.Trim(),
+                PaymentMethod: methodVal,
+                Settlements: new CashierSettlementsInput(
+                    RegistrationFee: Safe(CashierRegFeeBox.Value),
+                    TuitionFee: Safe(CashierTuitionFeeBox.Value),
+                    MiscelanousFee: Safe(CashierMiscFeeBox.Value),
+                    Others: Safe(CashierOthersFeeBox.Value)),
+                SeparateFeeTransactions: sepMap,
+                Reason: string.IsNullOrWhiteSpace(CashierReasonBox.Text) ? null : CashierReasonBox.Text.Trim(),
+                TransitionKey: _activeCashierTransitionKey));
+
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? $"Cashier verification completed for {_detail.StudentName}.";
+                progress.CompleteSuccess("Payment Verified", ok);
+                SetLocalInfoBar(InfoBarSeverity.Success, ok);
+                CashierInvoiceBox.Text = string.Empty;
+                CashierReasonBox.Text = string.Empty;
+                await LoadEnrollmentAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Cashier verification failed.";
+                progress.CompleteError("Verification Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     // --- Inline Change of Load ---
@@ -1763,8 +1893,23 @@ public sealed partial class EnrollmentDetailPage : Page
     private async void DocRegenerateAssessment_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
-        var res = await _service.RegenerateAssessmentPdfAsync(_detail.Id);
-        ShowFeedback(res);
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Regenerating...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Regenerating Assessment", "Refreshing assessment PDF on server...");
+            var res = await _service.RegenerateAssessmentPdfAsync(_detail.Id);
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? "Assessment PDF regenerated.";
+                progress.CompleteSuccess("Assessment Regenerated", ok);
+                SetLocalInfoBar(InfoBarSeverity.Success, ok);
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not regenerate assessment PDF.";
+                progress.CompleteError("Regeneration Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private async Task PreviewDocumentAsync(string relativeApiPath, string fileName, string title, List<string>? previewLines = null)
@@ -1814,6 +1959,7 @@ public sealed partial class EnrollmentDetailPage : Page
             openBtn.Click += (_, _) => DesktopDocumentService.RevealInFolder(savedPath);
             PageInfoBar.ActionButton = openBtn;
             PageInfoBar.IsOpen = true;
+            _feedback.ShowSuccess("Document Downloaded", $"Saved {savedFile} to Downloads.", "Show in Folder", () => DesktopDocumentService.RevealInFolder(savedPath));
         }
         catch (Exception ex)
         {
@@ -1880,16 +2026,26 @@ public sealed partial class EnrollmentDetailPage : Page
             return;
         }
 
-        SubmitLoadChangeButton.IsEnabled = false;
-        var res = await _service.SubmitLoadChangeAsync(_detail.Id, BuildLoadChangeRequest());
-        SubmitLoadChangeButton.IsEnabled = true;
-
-        ShowFeedback(res);
-        if (res.IsSuccess)
+        await ActionModalHelper.RunButtonBusyAsync(SubmitLoadChangeButton, "Submitting...", async () =>
         {
-            LoadReasonBox.Text = string.Empty;
-            await LoadEnrollmentAsync();
-        }
+            using var progress = _feedback.BeginProgress("Submitting Load Change", "Updating student subject load...");
+            var res = await _service.SubmitLoadChangeAsync(_detail.Id, BuildLoadChangeRequest());
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? "Change of load submitted.";
+                progress.CompleteSuccess("Load Change Applied", ok);
+                SetLocalInfoBar(InfoBarSeverity.Success, ok);
+                LoadReasonBox.Text = string.Empty;
+                LoadPreviewSummaryText.Visibility = Visibility.Collapsed;
+                await LoadEnrollmentAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Change of load failed.";
+                progress.CompleteError("Load Change Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     // --- Inline Place Hold ---
@@ -1913,25 +2069,35 @@ public sealed partial class EnrollmentDetailPage : Page
         var officeVal = HoldOfficeCombo.SelectedItem is ComboBoxItem oi ? (oi.Tag?.ToString() ?? "registrar") : "registrar";
         var severityVal = HoldSeverityCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? "blocking") : "blocking";
 
-        SaveHoldButton.IsEnabled = false;
-        var res = await _service.PlaceHoldAsync(_detail.Id, new EnrollmentPlaceHoldRequest(
-            Office: officeVal,
-            Severity: severityVal,
-            Title: HoldTitleBox.Text.Trim(),
-            Reason: HoldReasonBox.Text.Trim(),
-            BlocksEnrollment: HoldBlocksEnrollCheck.IsChecked == true,
-            BlocksAddDrop: HoldBlocksAddDropCheck.IsChecked == true,
-            BlocksGradeRelease: HoldBlocksGradesCheck.IsChecked == true));
-        SaveHoldButton.IsEnabled = true;
-
-        ShowFeedback(res);
-        if (res.IsSuccess)
+        await ActionModalHelper.RunButtonBusyAsync(SaveHoldButton, "Placing Hold...", async () =>
         {
-            HoldTitleBox.Text = string.Empty;
-            HoldReasonBox.Text = string.Empty;
-            InlinePlaceHoldCard.Visibility = Visibility.Collapsed;
-            await LoadEnrollmentAsync();
-        }
+            using var progress = _feedback.BeginProgress("Placing Hold", $"Recording hold on {_detail.StudentName}...");
+            var res = await _service.PlaceHoldAsync(_detail.Id, new EnrollmentPlaceHoldRequest(
+                Office: officeVal,
+                Severity: severityVal,
+                Title: HoldTitleBox.Text.Trim(),
+                Reason: HoldReasonBox.Text.Trim(),
+                BlocksEnrollment: HoldBlocksEnrollCheck.IsChecked == true,
+                BlocksAddDrop: HoldBlocksAddDropCheck.IsChecked == true,
+                BlocksGradeRelease: HoldBlocksGradesCheck.IsChecked == true));
+
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? "Hold placed on student record.";
+                progress.CompleteSuccess("Hold Placed", ok);
+                SetLocalInfoBar(InfoBarSeverity.Success, ok);
+                HoldTitleBox.Text = string.Empty;
+                HoldReasonBox.Text = string.Empty;
+                InlinePlaceHoldCard.Visibility = Visibility.Collapsed;
+                await LoadEnrollmentAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Could not place hold.";
+                progress.CompleteError("Hold Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     // --- Inline Transfer & Program Shift ---
@@ -2015,42 +2181,70 @@ public sealed partial class EnrollmentDetailPage : Page
         }
 
         var isShift = TransferTypeCombo.SelectedItem is ComboBoxItem ci && ci.Tag?.ToString() == "program_shift";
-        ExecuteTransferButton.IsEnabled = false;
-        ApiResult<string> res;
+        int targetCourseId = 0;
+        var sec = string.Empty;
         if (isShift)
         {
-            if (TransferCourseCombo.SelectedItem is not ComboBoxItem coi || coi.Tag is not int targetCourseId)
+            if (TransferCourseCombo.SelectedItem is not ComboBoxItem coi || coi.Tag is not int cid)
             {
-                ExecuteTransferButton.IsEnabled = true;
                 ShowFeedback(ApiResult<string>.Failure("Select a target program first."));
                 return;
             }
-            res = await _service.ExecuteProgramShiftAsync(_detail.Id, new ProgramShiftRequest(
-                targetCourseId,
-                double.IsNaN(TransferYearBox.Value) ? null : (int)TransferYearBox.Value,
-                null,
-                TransferReasonBox.Text.Trim(),
-                TransferReconcileCheck.IsChecked == true));
+            targetCourseId = cid;
         }
         else
         {
-            var sec = TransferSectionCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? "") : "";
+            sec = TransferSectionCombo.SelectedItem is ComboBoxItem si ? (si.Tag?.ToString() ?? "") : "";
             if (string.IsNullOrWhiteSpace(sec))
             {
-                ExecuteTransferButton.IsEnabled = true;
                 ShowFeedback(ApiResult<string>.Failure("Select a target section first."));
                 return;
             }
-            res = await _service.ExecuteSectionTransferAsync(_detail.Id, new SectionTransferRequest(sec, TransferReasonBox.Text.Trim()));
         }
-        ExecuteTransferButton.IsEnabled = true;
 
-        ShowFeedback(res);
-        if (res.IsSuccess)
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            isShift ? "Confirm Program Shift?" : "Confirm Section Transfer?",
+            isShift
+                ? $"Shift {_detail.StudentName} to the selected academic program?"
+                : $"Transfer {_detail.StudentName} to section {sec}?",
+            isShift ? "Execute Program Shift" : "Execute Transfer",
+            consequenceNote: "Class section assignments and tuition billing may be recalculated."))
         {
-            TransferReasonBox.Text = string.Empty;
-            await LoadEnrollmentAsync();
+            return;
         }
+
+        await ActionModalHelper.RunButtonBusyAsync(ExecuteTransferButton, "Transferring...", async () =>
+        {
+            using var progress = _feedback.BeginProgress(
+                isShift ? "Executing Program Shift" : "Transferring Section",
+                $"Updating {_detail.StudentName}...");
+
+            var res = isShift
+                ? await _service.ExecuteProgramShiftAsync(_detail.Id, new ProgramShiftRequest(
+                    targetCourseId,
+                    double.IsNaN(TransferYearBox.Value) ? null : (int)TransferYearBox.Value,
+                    null,
+                    TransferReasonBox.Text.Trim(),
+                    TransferReconcileCheck.IsChecked == true))
+                : await _service.ExecuteSectionTransferAsync(_detail.Id, new SectionTransferRequest(sec, TransferReasonBox.Text.Trim()));
+
+            if (res.IsSuccess)
+            {
+                var ok = res.Data ?? (isShift ? "Program shift completed." : $"Transferred to section {sec}.");
+                progress.CompleteSuccess(isShift ? "Program Shifted" : "Section Transferred", ok);
+                SetLocalInfoBar(InfoBarSeverity.Success, ok);
+                TransferReasonBox.Text = string.Empty;
+                TransferPreviewText.Visibility = Visibility.Collapsed;
+                await LoadEnrollmentAsync();
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Transfer failed.";
+                progress.CompleteError("Transfer Failed", err);
+                SetLocalInfoBar(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     // --- Requirements Review & Administrative Menu Actions ---
@@ -2064,61 +2258,135 @@ public sealed partial class EnrollmentDetailPage : Page
             if (reason is null) return;
         }
 
+        using var progress = _feedback.BeginProgress("Updating Requirement", $"Updating {requirement.Label}...");
         var res = await _service.ReviewRequirementAsync(enrollmentId, requirement.Id, action, reason);
-        ShowFeedback(res);
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+        if (res.IsSuccess)
+        {
+            var ok = res.Data ?? $"Requirement '{requirement.Label}' updated.";
+            progress.CompleteSuccess("Requirement Updated", ok);
+            SetLocalInfoBar(InfoBarSeverity.Success, ok);
+            await LoadEnrollmentAsync();
+        }
+        else
+        {
+            var err = res.ErrorMessage ?? "Could not update requirement.";
+            progress.CompleteError("Update Failed", err);
+            SetLocalInfoBar(InfoBarSeverity.Error, err);
+        }
     }
 
     private async void MenuResendAssessment_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
-        ShowFeedback(await _service.ResendAssessmentAsync(_detail.Id));
+        using var progress = _feedback.BeginProgress("Sending Assessment", $"Queuing assessment email for {_detail.StudentName}...");
+        var res = await _service.ResendAssessmentAsync(_detail.Id);
+        if (res.IsSuccess)
+        {
+            var ok = res.Data ?? "Assessment email queued.";
+            progress.CompleteSuccess("Assessment Sent", ok);
+            SetLocalInfoBar(InfoBarSeverity.Success, ok);
+        }
+        else
+        {
+            var err = res.ErrorMessage ?? "Could not resend assessment email.";
+            progress.CompleteError("Send Failed", err);
+            SetLocalInfoBar(InfoBarSeverity.Error, err);
+        }
     }
 
     private async void MenuUndoAcademic_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
-        var reason = await PromptReasonAsync($"Undo Academic Verification · {_detail.StudentName}", "Audit Reason *", "Reason for reverting academic verification", "Undo Verification");
+        var reason = await PromptReasonAsync($"Undo Academic Verification · {_detail.StudentName}", "Audit Reason *", "Reason for reverting academic verification", "Undo Verification", isDanger: true);
         if (reason is null) return;
+        using var progress = _feedback.BeginProgress("Reverting Verification", $"Undoing academic verification for {_detail.StudentName}...");
         var res = await _service.UndoAcademicAsync(_detail.Id, reason);
-        ShowFeedback(res);
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+        if (res.IsSuccess)
+        {
+            var ok = res.Data ?? "Academic verification undone.";
+            progress.CompleteSuccess("Verification Undone", ok);
+            SetLocalInfoBar(InfoBarSeverity.Success, ok);
+            await LoadEnrollmentAsync();
+        }
+        else
+        {
+            var err = res.ErrorMessage ?? "Could not undo academic verification.";
+            progress.CompleteError("Action Failed", err);
+            SetLocalInfoBar(InfoBarSeverity.Error, err);
+        }
     }
 
     private async void MenuUndoCashier_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
-        var reason = await PromptReasonAsync($"Undo Cashier Verification · {_detail.StudentName}", "Audit Reason *", "Reason for reverting cashier verification", "Undo Cashier Verification");
+        var reason = await PromptReasonAsync($"Undo Cashier Verification · {_detail.StudentName}", "Audit Reason *", "Reason for reverting cashier verification", "Undo Cashier Verification", isDanger: true);
         if (reason is null) return;
+        using var progress = _feedback.BeginProgress("Reverting Cashier Verification", $"Undoing cashier verification for {_detail.StudentName}...");
         var res = await _service.UndoCashierAsync(_detail.Id, reason);
-        ShowFeedback(res);
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+        if (res.IsSuccess)
+        {
+            var ok = res.Data ?? "Cashier verification undone.";
+            progress.CompleteSuccess("Cashier Verification Undone", ok);
+            SetLocalInfoBar(InfoBarSeverity.Success, ok);
+            await LoadEnrollmentAsync();
+        }
+        else
+        {
+            var err = res.ErrorMessage ?? "Could not undo cashier verification.";
+            progress.CompleteError("Action Failed", err);
+            SetLocalInfoBar(InfoBarSeverity.Error, err);
+        }
     }
 
     private async void MenuCancel_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
-        var reason = await PromptReasonAsync($"Cancel Enrollment · {_detail.StudentName}", "Cancellation Reason *", "e.g. Student withdrew or deferred enrollment", "Cancel Enrollment");
+        var reason = await PromptReasonAsync($"Cancel Enrollment · {_detail.StudentName}", "Cancellation Reason *", "e.g. Student withdrew or deferred enrollment", "Cancel Enrollment", isDanger: true);
         if (reason is null) return;
 
+        using var progress = _feedback.BeginProgress("Cancelling Enrollment", $"Cancelling {_detail.StudentName}'s enrollment...");
         var res = await _service.CancelEnrollmentAsync(_detail.Id, reason, acknowledgeOutstandingPayments: false);
         if (!res.IsSuccess && res.RequiresPaymentAcknowledgment)
         {
-            var confirm = new ContentDialog
+            progress.Dispose();
+            if (!await ActionModalHelper.ConfirmAsync(
+                XamlRoot,
+                "Outstanding Recorded Payments",
+                $"{res.Message}\n\nProceed with cancelling {_detail.StudentName}'s enrollment?",
+                "Confirm & Cancel",
+                cancelText: "Keep Active",
+                isDanger: true))
             {
-                Title = "Outstanding Recorded Payments",
-                Content = $"{res.Message}\n\nProceed with cancelling {_detail.StudentName}'s enrollment?",
-                PrimaryButtonText = "Confirm & Cancel",
-                CloseButtonText = "Keep Active",
-                DefaultButton = ContentDialogButton.Close,
-                XamlRoot = XamlRoot,
-            };
-            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+                return;
+            }
+
+            using var progress2 = _feedback.BeginProgress("Cancelling Enrollment", $"Finalizing cancellation for {_detail.StudentName}...");
             res = await _service.CancelEnrollmentAsync(_detail.Id, reason, acknowledgeOutstandingPayments: true);
+            if (res.IsSuccess)
+            {
+                progress2.CompleteSuccess("Enrollment Cancelled", res.Message);
+                SetLocalInfoBar(InfoBarSeverity.Success, res.Message);
+                await LoadEnrollmentAsync();
+            }
+            else
+            {
+                progress2.CompleteError("Cancel Failed", res.Message);
+                SetLocalInfoBar(InfoBarSeverity.Error, res.Message);
+            }
+            return;
         }
 
-        ShowFeedback(res.IsSuccess ? ApiResult<string>.Success(res.Message) : ApiResult<string>.Failure(res.Message));
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+        if (res.IsSuccess)
+        {
+            progress.CompleteSuccess("Enrollment Cancelled", res.Message);
+            SetLocalInfoBar(InfoBarSeverity.Success, res.Message);
+            await LoadEnrollmentAsync();
+        }
+        else
+        {
+            progress.CompleteError("Cancel Failed", res.Message);
+            SetLocalInfoBar(InfoBarSeverity.Error, res.Message);
+        }
     }
 
     private async void MenuReopen_Click(object sender, RoutedEventArgs e)
@@ -2126,43 +2394,71 @@ public sealed partial class EnrollmentDetailPage : Page
         if (_detail is null) return;
         var reason = await PromptReasonAsync($"Undo Cancellation / Reopen · {_detail.StudentName}", "Reopen Audit Reason *", "e.g. Student resumed term enrollment", "Reopen Enrollment");
         if (reason is null) return;
+        using var progress = _feedback.BeginProgress("Reopening Enrollment", $"Restoring {_detail.StudentName} to active status...");
         var res = await _service.ReopenEnrollmentAsync(_detail.Id, reason);
-        ShowFeedback(res);
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+        if (res.IsSuccess)
+        {
+            var ok = res.Data ?? "Enrollment reopened.";
+            progress.CompleteSuccess("Enrollment Reopened", ok);
+            SetLocalInfoBar(InfoBarSeverity.Success, ok);
+            await LoadEnrollmentAsync();
+        }
+        else
+        {
+            var err = res.ErrorMessage ?? "Could not reopen enrollment.";
+            progress.CompleteError("Reopen Failed", err);
+            SetLocalInfoBar(InfoBarSeverity.Error, err);
+        }
     }
 
     private async void MenuArchive_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
-        var confirm = new ContentDialog
+        if (!await ActionModalHelper.ConfirmAsync(
+            XamlRoot,
+            "Move Enrollment to Trash",
+            $"Move {_detail.StudentName}'s enrollment to Trash? You can restore it anytime from the Trashed view.",
+            "Move to Trash",
+            isDanger: true))
         {
-            Title = "Move Enrollment to Trash",
-            Content = $"Move {_detail.StudentName}'s enrollment to Trash? You can restore it anytime from the Trashed view.",
-            PrimaryButtonText = "Move to Trash",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = XamlRoot,
-        };
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+            return;
+        }
 
+        using var progress = _feedback.BeginProgress("Archiving Enrollment", $"Moving {_detail.StudentName}'s enrollment to Trash...");
         var res = await _service.ArchiveEnrollmentAsync(_detail.Id);
         if (res.IsSuccess)
         {
+            var ok = res.Data ?? $"Moved {_detail.StudentName}'s enrollment to Trash.";
+            progress.CompleteSuccess("Moved to Trash", ok);
             EnrollmentPageFeedback.PendingResult = res;
-            NavigateBack();
+            Frame?.Navigate(typeof(EnrollmentsPage));
         }
         else
         {
-            ShowFeedback(res);
+            var err = res.ErrorMessage ?? "Could not archive enrollment.";
+            progress.CompleteError("Archive Failed", err);
+            SetLocalInfoBar(InfoBarSeverity.Error, err);
         }
     }
 
     private async void MenuRestore_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
+        using var progress = _feedback.BeginProgress("Restoring Enrollment", $"Restoring {_detail.StudentName} from Trash...");
         var res = await _service.RestoreEnrollmentAsync(_detail.Id);
-        ShowFeedback(res);
-        if (res.IsSuccess) await LoadEnrollmentAsync();
+        if (res.IsSuccess)
+        {
+            var ok = res.Data ?? "Enrollment restored.";
+            progress.CompleteSuccess("Enrollment Restored", ok);
+            SetLocalInfoBar(InfoBarSeverity.Success, ok);
+            await LoadEnrollmentAsync();
+        }
+        else
+        {
+            var err = res.ErrorMessage ?? "Could not restore enrollment.";
+            progress.CompleteError("Restore Failed", err);
+            SetLocalInfoBar(InfoBarSeverity.Error, err);
+        }
     }
 
     // --- Queue Stepping & Navigation ---
@@ -2201,32 +2497,23 @@ public sealed partial class EnrollmentDetailPage : Page
 
     // --- Helpers ---
 
-    private async Task<string?> PromptReasonAsync(string title, string header, string placeholder, string primaryButtonText)
+    private Task<string?> PromptReasonAsync(string title, string header, string placeholder, string primaryButtonText, bool isDanger = false)
+        => ActionModalHelper.PromptReasonAsync(XamlRoot, title, header, primaryButtonText, placeholder, minLength: 3, isDanger: isDanger);
+
+    private void SetLocalInfoBar(InfoBarSeverity severity, string message)
     {
-        var box = new TextBox { Header = header, PlaceholderText = placeholder, AcceptsReturn = true, Width = 380 };
-        var dialog = new ContentDialog
-        {
-            Title = title,
-            Content = box,
-            PrimaryButtonText = primaryButtonText,
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = XamlRoot,
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
-        if (string.IsNullOrWhiteSpace(box.Text))
-        {
-            ShowFeedback(ApiResult<string>.Failure("An audit reason is required."));
-            return null;
-        }
-        return box.Text.Trim();
+        PageInfoBar.ActionButton = null;
+        PageInfoBar.Severity = severity;
+        PageInfoBar.Message = message;
+        PageInfoBar.IsOpen = true;
     }
 
     private void ShowFeedback(ApiResult<string> res)
     {
-        PageInfoBar.Severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
-        PageInfoBar.Message = res.IsSuccess ? (res.Data ?? "Saved.") : (res.ErrorMessage ?? "Action failed.");
-        PageInfoBar.IsOpen = true;
+        var severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error;
+        var msg = res.IsSuccess ? (res.Data ?? "Saved.") : (res.ErrorMessage ?? "Action failed.");
+        SetLocalInfoBar(severity, msg);
+        _feedback.Show(severity, msg, res.IsSuccess ? "Enrollment Updated" : "Enrollment Action Failed");
     }
 
     private TextBlock CreateMuted(string text) => new()

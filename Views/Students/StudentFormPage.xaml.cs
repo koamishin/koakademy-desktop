@@ -4,8 +4,10 @@ using System.Text.Json;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Common;
 using KoAkademyDesktop.Views.Enrollments;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -26,6 +28,7 @@ public sealed partial class StudentFormPage : Page
     private readonly StudentManagementService _studentService;
     private readonly AppSessionContext _session;
     private readonly OfflineStudentSyncService _offlineSync;
+    private readonly AppFeedbackService _feedback;
     private StudentOptionsDto? _options;
     private List<CourseOptionDto> _allCourses = [];
     private StudentDetailDto? _editingDetail;
@@ -63,6 +66,7 @@ public sealed partial class StudentFormPage : Page
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _offlineSync = App.Services.GetRequiredService<OfflineStudentSyncService>();
+        _feedback = App.Services.GetRequiredService<AppFeedbackService>();
         _isReady = true;
 
         ActualThemeChanged += (_, _) =>
@@ -1163,10 +1167,21 @@ public sealed partial class StudentFormPage : Page
             return;
         }
 
-        _pendingPhotoBytes = await File.ReadAllBytesAsync(file.Path);
-        _pendingPhotoFileName = file.Name;
-        _pendingPhotoContentType = file.ContentType;
-        PhotoStatusText.Text = $"Attached: {file.Name} ({_pendingPhotoBytes.Length / 1024.0:0.#} KB) — will upload on save.";
+        try
+        {
+            _pendingPhotoBytes = await File.ReadAllBytesAsync(file.Path);
+            _pendingPhotoFileName = file.Name;
+            _pendingPhotoContentType = string.IsNullOrWhiteSpace(file.ContentType)
+                ? (ext == ".png" ? "image/png" : "image/jpeg")
+                : file.ContentType;
+            PhotoStatusText.Text = $"Attached: {file.Name} ({_pendingPhotoBytes.Length / 1024.0:0.#} KB) — will upload on save.";
+            _feedback.ShowInfo("Photo Attached", $"{file.Name} ready to upload on save.");
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, $"Could not read selected photo file: {ex.Message}");
+            return;
+        }
 
         try
         {
@@ -1310,6 +1325,10 @@ public sealed partial class StudentFormPage : Page
         FooterSubmitButton.IsEnabled = false;
         CreateAndEnrollButton.IsEnabled = false;
         SaveAndAddAnotherButton.IsEnabled = false;
+        var origSubmitContent = SubmitButton.Content;
+        var origFooterContent = FooterSubmitButton.Content;
+        SubmitButton.Content = ActionModalHelper.BuildBusyContent(_isEdit ? "Saving..." : "Creating...");
+        FooterSubmitButton.Content = ActionModalHelper.BuildBusyContent(_isEdit ? "Saving..." : "Creating...");
 
         try
         {
@@ -1319,45 +1338,70 @@ public sealed partial class StudentFormPage : Page
             }
             else
             {
+                var fullName = $"{FirstNameBox.Text.Trim()} {LastNameBox.Text.Trim()}".Trim();
+                using var progress = _feedback.BeginProgress("Creating Student", $"Registering {fullName}...");
                 var res = await _studentService.CreateStudentWithIdAsync(BuildCreateRequest());
                 if (res.IsSuccess)
                 {
                     _studentService.ClearIntakeDraft();
+                    string? photoWarn = null;
                     if (_pendingPhotoBytes is not null && !string.IsNullOrWhiteSpace(_pendingPhotoFileName) && !string.IsNullOrWhiteSpace(res.Data.CreatedId))
                     {
-                        await _studentService.UploadFixedDocumentAsync(res.Data.CreatedId, "picture_1x1", _pendingPhotoFileName, _pendingPhotoBytes, _pendingPhotoContentType ?? "image/jpeg");
+                        progress.Update("Uploading 1x1 student photo...");
+                        var photoRes = await _studentService.UploadFixedDocumentAsync(res.Data.CreatedId, "picture_1x1", _pendingPhotoFileName, _pendingPhotoBytes, _pendingPhotoContentType ?? "image/jpeg");
+                        if (!photoRes.IsSuccess)
+                        {
+                            photoWarn = photoRes.ErrorMessage ?? "Student was created, but the 1x1 photo upload failed.";
+                        }
+                    }
+
+                    var finalMsg = photoWarn is null ? res.Data.Message : $"{res.Data.Message} (Note: {photoWarn})";
+                    if (photoWarn is null)
+                    {
+                        progress.CompleteSuccess("Student Created", finalMsg);
+                    }
+                    else
+                    {
+                        progress.CompleteWarning("Student Created (Photo Warning)", finalMsg);
                     }
 
                     if (afterAction == "add_another")
                     {
                         ResetForNextStudent();
-                        ShowBanner(InfoBarSeverity.Success, $"{res.Data.Message} Ready for the next student.");
+                        PageInfoBar.Severity = photoWarn is null ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
+                        PageInfoBar.Message = $"{finalMsg} Ready for the next student.";
+                        PageInfoBar.IsOpen = true;
                     }
                     else if (afterAction == "enroll")
                     {
-                        StudentPageFeedback.PendingResult = ApiResult<string>.Success(res.Data.Message);
-                        Frame.Navigate(typeof(EnrollmentCreatePage));
+                        Frame.Navigate(typeof(EnrollmentCreatePage), new EnrollmentCreateNavArgs(PreselectStudentId: res.Data.CreatedId));
                     }
                     else if (!string.IsNullOrWhiteSpace(res.Data.CreatedId))
                     {
-                        StudentPageFeedback.PendingResult = ApiResult<string>.Success(res.Data.Message);
+                        StudentPageFeedback.PendingResult = ApiResult<string>.Success(finalMsg);
                         Frame.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs(res.Data.CreatedId));
                     }
                     else
                     {
-                        StudentPageFeedback.PendingResult = ApiResult<string>.Success(res.Data.Message);
+                        StudentPageFeedback.PendingResult = ApiResult<string>.Success(finalMsg);
                         Frame.Navigate(typeof(StudentsPage));
                     }
                 }
                 else
                 {
-                    ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Could not create student.");
+                    var err = res.ErrorMessage ?? "Could not create student.";
+                    progress.CompleteError("Registration Failed", err);
+                    PageInfoBar.Severity = InfoBarSeverity.Error;
+                    PageInfoBar.Message = err;
+                    PageInfoBar.IsOpen = true;
                 }
             }
         }
         finally
         {
             _isSubmitting = false;
+            SubmitButton.Content = origSubmitContent;
+            FooterSubmitButton.Content = origFooterContent;
             SubmitButton.IsEnabled = true;
             FooterSubmitButton.IsEnabled = true;
             CreateAndEnrollButton.IsEnabled = true;
@@ -1424,7 +1468,11 @@ public sealed partial class StudentFormPage : Page
             result = await _studentService.UpdateStudentAsync(studentId, request);
         }
 
-        if (_editScope is not null && _editScope != OfflineAccountScope.Capture(_session)) return;
+        if (_editScope is not null && _editScope != OfflineAccountScope.Capture(_session))
+        {
+            ShowBanner(InfoBarSeverity.Warning, "Active account or campus changed while saving. Reload the student profile to verify.");
+            return;
+        }
         if (result.StatusCode == HttpStatusCode.Accepted)
         {
             ShowBanner(InfoBarSeverity.Informational, result.Data ?? "Saved on this PC for sync.");
@@ -1441,10 +1489,12 @@ public sealed partial class StudentFormPage : Page
                 _pendingPhotoBytes!, _pendingPhotoContentType ?? "image/jpeg");
             if (!upload.IsSuccess)
             {
-                ShowBanner(InfoBarSeverity.Warning, upload.ErrorMessage ?? "Could not upload the photo.");
+                ShowBanner(InfoBarSeverity.Warning, upload.ErrorMessage ?? "Profile changes saved, but the 1x1 photo upload failed.");
                 return;
             }
         }
+        var okMsg = result.Data ?? "Student profile updated.";
+        _feedback.ShowSuccess("Student Saved", okMsg);
         StudentPageFeedback.PendingResult = result;
         Frame.Navigate(typeof(StudentDetailPage), new StudentDetailNavArgs(studentId));
     }
@@ -1505,6 +1555,7 @@ public sealed partial class StudentFormPage : Page
         PageInfoBar.Severity = severity;
         PageInfoBar.Message = message;
         PageInfoBar.IsOpen = true;
+        _feedback.Show(severity, message);
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
