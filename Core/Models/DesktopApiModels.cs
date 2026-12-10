@@ -77,6 +77,8 @@ public sealed record AppPreferences
     public bool MinimizeToTray { get; init; }
     public string? DefaultReceiptPrinter { get; init; }
     public string? DefaultDocumentPrinter { get; init; }
+    public string? DefaultCardPrinter { get; init; }
+    public string? DefaultCardForm { get; init; }
     public int ReceiptPaperWidthMm { get; init; } = 80;
     public bool OpenCashDrawerOnCashPayment { get; init; }
     public bool SilentPrintDocuments { get; init; } = true;

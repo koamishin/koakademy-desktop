@@ -534,7 +534,7 @@ public sealed class StudentManagementService
     // Full Student Profile Detail & Core CRUD
     // ========================================================================
 
-    public async Task<ApiResult<StudentDetailDto>> GetStudentDetailAsync(string studentId, CancellationToken ct = default, bool bypassCache = false)
+    public async Task<ApiResult<StudentDetailDto>> GetStudentDetailAsync(string studentId, CancellationToken ct = default, bool bypassCache = false, bool hydrateChecklist = true)
     {
         if (IsOfflinePreview)
         {
@@ -572,7 +572,7 @@ public sealed class StudentManagementService
         if (res.IsSuccess && res.Data?.Data is not null)
         {
             var enriched = NormalizeStudentDetail(res.Data.Data);
-            if (enriched.Checklist is null or { Count: 0 })
+            if (hydrateChecklist && (enriched.Checklist is null or { Count: 0 }))
             {
                 enriched = await HydrateLiveChecklistAsync(enriched, ct);
             }
@@ -580,7 +580,7 @@ public sealed class StudentManagementService
             {
                 DetailCache.Clear();
             }
-            DetailCache[cacheKey] = (enriched, DateTimeOffset.UtcNow.Add(DetailTtl));
+            if (hydrateChecklist) DetailCache[cacheKey] = (enriched, DateTimeOffset.UtcNow.Add(DetailTtl));
             return ApiResult<StudentDetailDto>.Success(enriched);
         }
 

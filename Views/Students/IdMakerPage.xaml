@@ -1,0 +1,440 @@
+<Page x:Class="KoAkademyDesktop.Views.Students.IdMakerPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Background="{ThemeResource KoWindowBgBrush}">
+    <Grid x:Name="StudioRoot" Padding="16,12,16,16" RowSpacing="8" SizeChanged="StudioRoot_SizeChanged">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="2">
+                <TextBlock Text="ID Maker" Style="{StaticResource KoPageTitleStyle}" />
+                <TextBlock x:Name="TemplateLabel" Text="Unsaved template" TextWrapping="Wrap" MaxLines="1"
+                           Style="{StaticResource KoCaptionMutedStyle}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <Border x:Name="StudioBadge" Grid.Column="1" Style="{StaticResource KoPillBadgeStyle}" Padding="10,5"
+                    Background="{ThemeResource KoBrandAccentSoftBrush}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE8A5;" FontSize="12" Foreground="{ThemeResource KoBrandAccentTextBrush}" />
+                    <TextBlock Text="CR80 CARD STUDIO" Style="{StaticResource KoEyebrowStyle}"
+                               Foreground="{ThemeResource KoBrandAccentTextBrush}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <InfoBar x:Name="Notice" Grid.Row="1" IsOpen="False" />
+
+        <ContentControl x:Name="DesignerTools" Grid.Row="2" IsTabStop="False" HorizontalContentAlignment="Stretch">
+            <Border CornerRadius="6" Background="{ThemeResource KoToolbarSurfaceBrush}"
+                    BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" Padding="6,2">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <CommandBar DefaultLabelPosition="Right" IsOpen="False" Background="Transparent"
+                                HorizontalContentAlignment="Stretch">
+                        <AppBarButton Label="Templates" Icon="Library" Click="TemplateLibrary_Click" />
+                        <AppBarButton Label="Import" Icon="OpenFile" Click="ImportTemplate_Click" />
+                        <AppBarButton Label="Save template" Icon="Save" Click="SaveTemplate_Click" />
+                        <AppBarSeparator />
+                        <AppBarButton Label="Student media" Icon="Contact" Click="ShowStudentMedia_Click" />
+                        <CommandBar.SecondaryCommands>
+                            <AppBarButton Label="Export template file" Icon="SaveLocal" Click="ExportTemplate_Click" />
+                            <AppBarButton Label="Create desktop shortcut" Icon="Link" Click="Shortcut_Click" />
+                            <AppBarButton Label="Clear student data" Icon="Clear" Click="Clear_Click" />
+                        </CommandBar.SecondaryCommands>
+                    </CommandBar>
+                    <SplitButton x:Name="PrintCardButton" Grid.Column="1" VerticalAlignment="Center" Click="PrintPrimary_Click"
+                                 AutomationProperties.Name="Print card" ToolTipService.ToolTip="Print card (Ctrl+P)">
+                        <SplitButton.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="P" Modifiers="Control" Invoked="PrintShortcut_Invoked" />
+                        </SplitButton.KeyboardAccelerators>
+                        <SplitButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Text="Print card" Click="PrintCard_Click">
+                                    <MenuFlyoutItem.Icon><SymbolIcon Symbol="Print" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem Text="Export PDF" Click="Export_Click">
+                                    <MenuFlyoutItem.Icon><SymbolIcon Symbol="SaveLocal" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyout>
+                        </SplitButton.Flyout>
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <SymbolIcon Symbol="Print" />
+                            <TextBlock Text="Print card" />
+                        </StackPanel>
+                    </SplitButton>
+                </Grid>
+            </Border>
+        </ContentControl>
+
+        <ContentControl x:Name="Workspace" Grid.Row="3" IsTabStop="False"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+            <Grid RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Border Style="{StaticResource KoCardBorderStyle}" Padding="12,9">
+                    <Grid x:Name="StudentHeader" ColumnSpacing="16" RowSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="StudentLookupColumn" Width="*" />
+                            <ColumnDefinition x:Name="StudentWorkflowColumn" Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid x:Name="StudentLookup" RowSpacing="5" ColumnSpacing="6">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" Spacing="6" Grid.ColumnSpan="2">
+                                <FontIcon Glyph="&#xE77B;" FontSize="13" />
+                                <TextBlock Text="STUDENT RECORD" Style="{StaticResource KoEyebrowStyle}" />
+                            </StackPanel>
+                            <AutoSuggestBox x:Name="QueryBox" Grid.Row="1"
+                                            PlaceholderText="Find by name or student ID" QueryIcon="Find"
+                                            MaxSuggestionListHeight="280" UpdateTextOnSelect="False"
+                                            AutomationProperties.Name="Find student by name or ID"
+                                            TextChanged="StudentQuery_TextChanged" QuerySubmitted="StudentQuery_Submitted">
+                                <AutoSuggestBox.KeyboardAccelerators><KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FindStudentShortcut_Invoked" /></AutoSuggestBox.KeyboardAccelerators>
+                            </AutoSuggestBox>
+                            <Button x:Name="RefreshStudentButton" Grid.Row="1" Grid.Column="1" Click="RefreshStudent_Click"
+                                    IsEnabled="False" ToolTipService.ToolTip="Reload the selected student from KoAkademy"
+                                    AutomationProperties.Name="Reload selected student from KoAkademy">
+                                <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                            </Button>
+                            <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Spacing="3">
+                                <TextBlock x:Name="StudentSearchStatus" Visibility="Collapsed" TextWrapping="Wrap"
+                                           Style="{StaticResource KoCaptionMutedStyle}" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Name="StudentSyncStatus" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                           Style="{StaticResource KoCaptionMutedStyle}" AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel x:Name="StudentWorkflow" Grid.Column="1" Spacing="4">
+                            <TextBlock Text="CARD WORKFLOW" Style="{StaticResource KoEyebrowStyle}" />
+                            <CommandBar DefaultLabelPosition="Right" IsOpen="False" Background="Transparent"
+                                        HorizontalAlignment="Stretch">
+                                <AppBarButton x:Name="HistoryButton" Label="History" Icon="Clock" Click="History_Click" IsEnabled="False" />
+                                <AppBarButton x:Name="RecordRequestButton" Label="Record request" Icon="Add" Click="RecordRequest_Click" IsEnabled="False" />
+                                <AppBarButton x:Name="RecordPrintedButton" Label="Mark printed" Icon="Accept" Click="RecordPrinted_Click" IsEnabled="False" />
+                                <CommandBar.SecondaryCommands>
+                                    <AppBarButton x:Name="RecordUpdatedButton" Label="Record card update" Icon="Edit" Click="RecordUpdated_Click" IsEnabled="False" />
+                                </CommandBar.SecondaryCommands>
+                            </CommandBar>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <ScrollViewer x:Name="EditorScroller" Grid.Row="1" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
+                              HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                              HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    <Grid x:Name="EditorGrid" ColumnSpacing="10" RowSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="LayersColumn" Width="230" />
+                            <ColumnDefinition x:Name="CanvasColumn" Width="*" />
+                            <ColumnDefinition x:Name="PropertiesColumn" Width="245" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition x:Name="CanvasRow" Height="*" />
+                            <RowDefinition x:Name="SecondaryRow" Height="0" />
+                            <RowDefinition x:Name="TertiaryRow" Height="0" />
+                        </Grid.RowDefinitions>
+
+                        <Border x:Name="LayersDock" Style="{StaticResource KoCardBorderStyle}" Padding="0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <SelectorBar x:Name="RailSelector" Margin="8,3,8,0"
+                                             SelectionChanged="RailSelector_SelectionChanged"
+                                             AutomationProperties.Name="Card editing panel">
+                                    <SelectorBarItem x:Name="LayerRailItem" Text="Layers" IsSelected="True" />
+                                    <SelectorBarItem x:Name="CardDataRailItem" Text="Data" />
+                                    <SelectorBarItem x:Name="MediaRailItem" Text="Media" />
+                                </SelectorBar>
+                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                    <Grid Padding="12,9,12,12">
+                                        <StackPanel x:Name="LayersPane" Spacing="8">
+                                            <TextBlock Text="Stack order for the selected side" Style="{StaticResource KoCaptionMutedStyle}" TextWrapping="Wrap" />
+                                            <ComboBox x:Name="AddType" AutomationProperties.Name="New layer type" SelectedIndex="0"
+                                                      HorizontalAlignment="Stretch">
+                                                <ComboBoxItem Content="Fixed text" Tag="text" />
+                                                <ComboBoxItem Content="Template logo or image" Tag="art" />
+                                                <ComboBoxItem Content="Background image" Tag="background" />
+                                                <ComboBoxItem Content="Color rectangle" Tag="shape" />
+                                                <ComboBoxItem Content="Student photo" Tag="photo" />
+                                                <ComboBoxItem Content="Student signature" Tag="signature" />
+                                                <ComboBoxItem Content="Student name" Tag="name" />
+                                                <ComboBoxItem Content="Student number" Tag="number" />
+                                                <ComboBoxItem Content="Program or grade" Tag="program" />
+                                                <ComboBoxItem Content="School year" Tag="year" />
+                                                <ComboBoxItem Content="School name" Tag="school" />
+                                                <ComboBoxItem Content="Return information" Tag="return" />
+                                            </ComboBox>
+                                            <Button HorizontalAlignment="Stretch" Content="Add selected layer type" Click="AddLayer_Click" />
+                                            <ListView x:Name="LayersList" MaxHeight="280" MinHeight="70"
+                                                      AutomationProperties.Name="Card layers" SelectionChanged="LayerSelection_Changed" />
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <Button AutomationProperties.Name="Bring layer forward" ToolTipService.ToolTip="Bring forward" Click="Raise_Click">
+                                                    <FontIcon Glyph="&#xE74A;" FontSize="13" />
+                                                </Button>
+                                                <Button AutomationProperties.Name="Send layer backward" ToolTipService.ToolTip="Send backward" Click="Lower_Click">
+                                                    <FontIcon Glyph="&#xE74B;" FontSize="13" />
+                                                </Button>
+                                                <Button AutomationProperties.Name="Delete layer" ToolTipService.ToolTip="Delete layer" Click="DeleteLayer_Click">
+                                                    <FontIcon Glyph="&#xE74D;" FontSize="13" />
+                                                </Button>
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <StackPanel x:Name="CardDataPane" Spacing="8" Visibility="Collapsed">
+                                            <TextBlock Text="Fields for this card only" Style="{StaticResource KoCaptionMutedStyle}" TextWrapping="Wrap" />
+                                            <TextBox x:Name="NameBox" Header="Name" TextChanged="Details_Changed" MaxLength="90" />
+                                            <TextBox x:Name="NumberBox" Header="Student number" TextChanged="Details_Changed" MaxLength="35" />
+                                            <TextBox x:Name="ProgramBox" Header="Program or grade" TextChanged="Details_Changed" MaxLength="65" />
+                                            <TextBox x:Name="YearBox" Header="School year" TextChanged="Details_Changed" MaxLength="35" />
+                                            <TextBox x:Name="SchoolBox" Header="School name" TextChanged="Details_Changed" MaxLength="100" />
+                                            <TextBox x:Name="ReturnBox" Header="Return information" TextChanged="Details_Changed"
+                                                     AcceptsReturn="True" TextWrapping="Wrap" MaxLength="160" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="MediaPane" Spacing="10" Visibility="Collapsed">
+                                            <TextBlock Text="Student photo" Style="{StaticResource KoSectionHeaderStyle}" />
+                                            <TextBlock x:Name="PhotoSourceLabel" Text="No student photo" TextWrapping="Wrap"
+                                                       Style="{StaticResource KoCaptionMutedStyle}" AutomationProperties.LiveSetting="Polite" />
+                                            <Button x:Name="PhotoButton" HorizontalAlignment="Stretch" Content="Choose photo" Click="Photo_Click" />
+                                            <Button x:Name="SavePhotoButton" HorizontalAlignment="Stretch" Content="Save photo on this PC" Click="SavePhotoForStudent_Click" IsEnabled="False" />
+                                            <HyperlinkButton Content="Clear from card" Click="RemovePhoto_Click" Padding="0,2" />
+                                            <HyperlinkButton x:Name="ForgetPhotoButton" Content="Remove saved photo" Click="ForgetPhoto_Click" IsEnabled="False" Padding="0,2" />
+                                            <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource KoHairlineBorderBrush}" />
+                                            <TextBlock Text="Student signature" Style="{StaticResource KoSectionHeaderStyle}" />
+                                            <TextBlock x:Name="SignatureSourceLabel" Text="No student signature" TextWrapping="Wrap"
+                                                       Style="{StaticResource KoCaptionMutedStyle}" AutomationProperties.LiveSetting="Polite" />
+                                            <Button x:Name="SignatureButton" HorizontalAlignment="Stretch" Content="Choose signature" Click="Signature_Click" />
+                                            <Button x:Name="SaveServerSignatureButton" HorizontalAlignment="Stretch" Click="SaveServerSignature_Click"
+                                                    Content="Save to KoAkademy" AutomationProperties.Name="Save student signature to KoAkademy" IsEnabled="False" />
+                                            <Button x:Name="SaveSignatureButton" HorizontalAlignment="Stretch" Content="Save on this PC" Click="SaveSignatureForStudent_Click" IsEnabled="False" />
+                                            <HyperlinkButton Content="Clear from card" Click="RemoveSignature_Click" Padding="0,2" />
+                                            <HyperlinkButton x:Name="ForgetSignatureButton" Content="Remove saved signature" Click="ForgetSignature_Click" IsEnabled="False" Padding="0,2" />
+                                            <TextBlock Text="Templates never include student data. Images saved on this PC stay in this Windows account."
+                                                       TextWrapping="Wrap" Style="{StaticResource KoCaptionMutedStyle}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </ScrollViewer>
+                            </Grid>
+                        </Border>
+
+                        <Border x:Name="CanvasDock" Grid.Column="1" Style="{StaticResource KoCardBorderStyle}" Padding="0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid Padding="8,6" ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <ToggleButton x:Name="FrontTab" Content="Front" IsChecked="True" Click="Front_Click" />
+                                        <ToggleButton x:Name="BackTab" Content="Back" Click="Back_Click" />
+                                    </StackPanel>
+                                    <ComboBox x:Name="OrientationBox" Grid.Column="1" AutomationProperties.Name="Card orientation"
+                                              SelectedIndex="0" SelectionChanged="Orientation_Changed">
+                                        <ComboBoxItem Content="Portrait" />
+                                        <ComboBoxItem Content="Landscape" />
+                                    </ComboBox>
+                                </Grid>
+                                <Grid Grid.Row="1" Padding="8,2,8,6" ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <Button x:Name="UndoTransformButton" Click="UndoTransform_Click" IsEnabled="False"
+                                                AutomationProperties.Name="Undo move or resize" ToolTipService.ToolTip="Undo move or resize (Ctrl+Z)">
+                                            <SymbolIcon Symbol="Undo" />
+                                        </Button>
+                                        <Button x:Name="RedoTransformButton" Click="RedoTransform_Click" IsEnabled="False"
+                                                AutomationProperties.Name="Redo move or resize" ToolTipService.ToolTip="Redo move or resize (Ctrl+Y)">
+                                            <SymbolIcon Symbol="Redo" />
+                                        </Button>
+                                        <Button Content="Transform" AutomationProperties.Name="Transform options">
+                                            <Button.Flyout>
+                                                <Flyout x:Name="TransformOptions">
+                                                    <StackPanel Spacing="6" MaxWidth="260">
+                                                        <CheckBox x:Name="KeepProportions" Content="Keep proportions" />
+                                                        <CheckBox x:Name="TransformSnap" Content="Snap to card center" IsChecked="True" />
+                                                        <Button Content="Center selected layer" Click="CenterLayer_Click" />
+                                                        <TextBlock Text="Drag an edge or corner to resize. Shift reverses proportion lock. Alt resizes from the center. Ctrl+drag scales the font and text box. Use arrows to move; Shift moves 10 units."
+                                                                   TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </Flyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TransformReadout" Grid.Column="1" Text="No layer selected" VerticalAlignment="Center"
+                                               Style="{StaticResource KoCaptionMutedStyle}" TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                                <Border Grid.Row="2" Background="{ThemeResource LayerFillColorAltBrush}"
+                                        BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,1">
+                                    <ScrollViewer x:Name="CanvasViewer" ZoomMode="Enabled" SizeChanged="CanvasViewer_SizeChanged" ViewChanged="CanvasViewer_ViewChanged"
+                                                  MinZoomFactor="0.25" MaxZoomFactor="2.5" HorizontalScrollMode="Enabled" VerticalScrollMode="Enabled"
+                                                  HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                                        <Grid Padding="28" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Grid x:Name="CardHost" Width="270" Height="428">
+                                                <Canvas x:Name="CardSurface" Background="White" AutomationProperties.Name="Printable card canvas" />
+                                                <ContentControl x:Name="CanvasKeyboardHost" IsTabStop="True" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" KeyDown="CanvasKeyboardHost_KeyDown" AutomationProperties.Name="Layer transform canvas">
+                                                <Canvas x:Name="EditSurface" Background="Transparent" AutomationProperties.Name="Card layer editor"
+                                                        PointerPressed="Canvas_Pressed" PointerMoved="Canvas_Moved" PointerReleased="Canvas_Released"
+                                                        PointerCaptureLost="Canvas_CaptureLost" PointerCanceled="Canvas_Canceled" />
+                                                </ContentControl>
+                                            </Grid>
+                                        </Grid>
+                                    </ScrollViewer>
+                                </Border>
+                                <Grid Grid.Row="3" Padding="8,6" ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <Button Content="−" AutomationProperties.Name="Zoom out" Click="ZoomOut_Click" />
+                                        <Button Content="Fit" AutomationProperties.Name="Fit card in canvas" Click="ZoomReset_Click" />
+                                        <Button Content="+" AutomationProperties.Name="Zoom in" Click="ZoomIn_Click" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ZoomPercent" Grid.Column="1" Text="100%" VerticalAlignment="Center"
+                                               Style="{StaticResource KoCaptionMutedStyle}" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <Border x:Name="PropertiesDock" Grid.Column="2" Style="{StaticResource KoCardBorderStyle}" Padding="0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Padding="12,10" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,0,0,1">
+                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                        <FontIcon Glyph="&#xE713;" FontSize="14" />
+                                        <TextBlock Text="Layer properties" Style="{StaticResource KoSectionHeaderStyle}" />
+                                    </StackPanel>
+                                </Border>
+                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel Padding="12" Spacing="12">
+                                        <StackPanel x:Name="InspectorEmpty" Spacing="7" Padding="4,12">
+                                            <FontIcon Glyph="&#xE762;" FontSize="24" HorizontalAlignment="Left" />
+                                            <TextBlock Text="No layer selected" Style="{StaticResource KoSectionHeaderStyle}" />
+                                            <TextBlock Text="Select an item on the card or in Layers." TextWrapping="Wrap"
+                                                       Style="{StaticResource KoCaptionMutedStyle}" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="Inspector" Spacing="8" Visibility="Collapsed">
+                                            <Border Padding="10" CornerRadius="8" Background="{ThemeResource LayerFillColorAltBrush}">
+                                                <StackPanel Spacing="4">
+                                                    <TextBlock x:Name="LayerTypeLabel" Style="{StaticResource KoEyebrowStyle}" />
+                                                    <TextBox x:Name="LayerTitle" AutomationProperties.Name="Layer name"
+                                                             PlaceholderText="Layer name" MaxLength="48" TextChanging="LayerTitle_Changed" LostFocus="LayerTitle_LostFocus" />
+                                                    <TextBlock x:Name="InspectorHint" TextWrapping="Wrap" Style="{StaticResource KoCaptionMutedStyle}" />
+
+                                                </StackPanel>
+                                            </Border>
+                                            <TextBox x:Name="LayerText" Header="Card text" MinHeight="66" AcceptsReturn="True" TextWrapping="Wrap"
+                                                     MaxLength="240" TextChanging="LayerText_Changed" />
+                                            <TextBox x:Name="LayerFieldValue" Visibility="Collapsed" TextChanging="LayerFieldValue_Changed"
+                                                     TextWrapping="Wrap" />
+                                            <StackPanel x:Name="LayerImageActions" Visibility="Collapsed" Spacing="4">
+                                                <TextBlock x:Name="LayerImageSource" Style="{StaticResource KoCaptionMutedStyle}" TextWrapping="Wrap" />
+                                                <Button x:Name="LayerChooseImage" Click="LayerChooseImage_Click" HorizontalAlignment="Stretch" />
+                                                <HyperlinkButton x:Name="LayerClearMedia" Content="Clear from this card" Click="LayerClearMedia_Click" Padding="0,2" />
+                                                <HyperlinkButton x:Name="LayerSourceButton" Content="Manage sources and saved media" Padding="0,2" Click="LayerSource_Click" />
+                                            </StackPanel>
+                                            <StackPanel x:Name="AppearancePanel" Spacing="8">
+                                                <TextBlock Text="APPEARANCE" Style="{StaticResource KoEyebrowStyle}" />
+                                                <Button x:Name="LayerColorButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                        AutomationProperties.Name="Layer color">
+                                                    <Grid ColumnSpacing="8">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border x:Name="LayerColorSwatch" Width="17" Height="17" CornerRadius="3" VerticalAlignment="Center"
+                                                                BorderThickness="1" BorderBrush="{ThemeResource KoHairlineBorderBrush}" />
+                                                        <TextBlock x:Name="LayerColorLabel" Grid.Column="1" VerticalAlignment="Center" />
+                                                        <FontIcon Grid.Column="2" Glyph="&#xE70D;" FontSize="10" />
+                                                    </Grid>
+                                                    <Button.Flyout>
+                                                        <Flyout x:Name="LayerColorFlyout" Opening="LayerColorFlyout_Opening">
+                                                            <StackPanel Spacing="10">
+                                                                <ColorPicker x:Name="LayerColorPicker" IsAlphaEnabled="False"
+                                                                             IsHexInputVisible="True" IsMoreButtonVisible="False"
+                                                                             AutomationProperties.Name="Choose layer color" />
+                                                                <Button Content="Use this color" HorizontalAlignment="Right" Click="SetLayerColor_Click" />
+                                                            </StackPanel>
+                                                        </Flyout>
+                                                    </Button.Flyout>
+                                                </Button>
+                                                <StackPanel x:Name="TypographyPanel" Spacing="7">
+                                                    <Grid ColumnSpacing="8">
+                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                        <NumberBox x:Name="FontBox" Header="Text size" Minimum="8" Maximum="72"
+                                                                   SmallChange="1" SpinButtonPlacementMode="Compact" ValueChanged="LayerNumber_Changed" />
+                                                        <ComboBox x:Name="AlignmentBox" Grid.Column="1" Header="Align" HorizontalAlignment="Stretch"
+                                                                  SelectionChanged="LayerAlignment_Changed">
+                                                            <ComboBoxItem Content="Left" />
+                                                            <ComboBoxItem Content="Center" />
+                                                        </ComboBox>
+                                                    </Grid>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                <CheckBox x:Name="LayerVisibleBox" MinWidth="0" Content="Show on card" Click="LayerVisibility_Click"
+                                                          AutomationProperties.HelpText="Controls visibility in the preview and exported card." />
+                                                <CheckBox x:Name="BoldBox" Grid.Column="1" MinWidth="0" Content="Bold text" Click="LayerBold_Click" />
+                                            </Grid>
+                                            <Expander x:Name="LayerLayoutExpander" Header="Position and size" HorizontalAlignment="Stretch"
+                                                      HorizontalContentAlignment="Stretch" IsExpanded="False">
+                                                <StackPanel Spacing="8">
+                                                    <CheckBox x:Name="LockBox" Content="Lock position and size" Click="LayerLock_Click" />
+                                                    <TextBlock Text="Drag the handles or enter exact values in card units." TextWrapping="Wrap"
+                                                               Style="{StaticResource KoCaptionMutedStyle}" />
+                                                    <Grid ColumnSpacing="6">
+                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                        <NumberBox x:Name="LayerX" Header="Left" Minimum="0" Maximum="428" ValueChanged="LayerNumber_Changed" />
+                                                        <NumberBox x:Name="LayerY" Header="Top" Minimum="0" Maximum="428" Grid.Column="1" ValueChanged="LayerNumber_Changed" />
+                                                    </Grid>
+                                                    <Grid ColumnSpacing="6">
+                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                        <NumberBox x:Name="LayerWidth" Header="Width" Minimum="12" Maximum="428" ValueChanged="LayerNumber_Changed" />
+                                                        <NumberBox x:Name="LayerHeight" Header="Height" Minimum="12" Maximum="428" Grid.Column="1" ValueChanged="LayerNumber_Changed" />
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Expander>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+        </ContentControl>
+    </Grid>
+</Page>
