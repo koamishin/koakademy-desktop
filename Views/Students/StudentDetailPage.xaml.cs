@@ -1047,13 +1047,14 @@ public sealed partial class StudentDetailPage : Page
         });
         gwaCluster.Children.Add(new TextBlock
         {
-            Text = semGwa.Gwa.HasValue ? semGwa.Gwa.Value.ToString("0.00", CultureInfo.InvariantCulture) : "—",
+            Text = FormatChecklistGwa(semGwa.Gwa),
             FontSize = 13.5,
             FontWeight = FontWeights.Bold,
             Style = (Style)Application.Current.Resources["KoMonoTextStyle"],
             Foreground = GetGwaToneBrush(semGwa.Gwa),
             VerticalAlignment = VerticalAlignment.Center,
         });
+        ToolTipService.SetToolTip(gwaCluster, ChecklistGwaExplanation);
         semStatsFlow.Children.Add(gwaCluster);
         semStatsFlow.Children.Add(new TextBlock
         {
@@ -1064,7 +1065,7 @@ public sealed partial class StudentDetailPage : Page
         });
         semStatsFlow.Children.Add(new TextBlock
         {
-            Text = $"{semGwa.GradedUnits:0.#}/{semGwa.TotalUnits:0.#} units",
+            Text = $"{semGwa.GradedUnits:0.##}/{semGwa.TotalUnits:0.##} units earned",
             FontSize = 12,
             Foreground = BrushOf("TextFillColorSecondaryBrush"),
             VerticalAlignment = VerticalAlignment.Center,
@@ -1497,13 +1498,14 @@ public sealed partial class StudentDetailPage : Page
         });
         gwaCluster.Children.Add(new TextBlock
         {
-            Text = stats.Gwa.HasValue ? stats.Gwa.Value.ToString("0.00", CultureInfo.InvariantCulture) : "—",
+            Text = FormatChecklistGwa(stats.Gwa),
             FontSize = 15,
             FontWeight = FontWeights.Bold,
             Style = (Style)Application.Current.Resources["KoMonoTextStyle"],
             Foreground = GetGwaToneBrush(stats.Gwa),
             VerticalAlignment = VerticalAlignment.Center,
         });
+        ToolTipService.SetToolTip(gwaCluster, ChecklistGwaExplanation);
         flow.Children.Add(gwaCluster);
 
         flow.Children.Add(new TextBlock
@@ -1515,7 +1517,7 @@ public sealed partial class StudentDetailPage : Page
         });
         flow.Children.Add(new TextBlock
         {
-            Text = $"{stats.GradedUnits:0.#}/{stats.TotalUnits:0.#} units",
+            Text = $"{stats.GradedUnits:0.##}/{stats.TotalUnits:0.##} units earned",
             FontSize = 12,
             Foreground = BrushOf("TextFillColorSecondaryBrush"),
             VerticalAlignment = VerticalAlignment.Center,
@@ -1523,6 +1525,12 @@ public sealed partial class StudentDetailPage : Page
 
         return flow;
     }
+
+    private const string ChecklistGwaExplanation =
+        "GWA = sum of (grade \u00D7 units) divided by the total units of subjects with numeric grades and recorded, positive units.";
+
+    private static string FormatChecklistGwa(double? gwa) =>
+        gwa?.ToString("0.00", CultureInfo.InvariantCulture) ?? "Not available";
 
     private Brush GetGwaToneBrush(double? gwa)
     {
@@ -1808,11 +1816,12 @@ public sealed partial class StudentDetailPage : Page
     {
         var vis = subject.Visibility;
         var visible = vis?.IsVisibleToStudent == true;
-        var studentGrade = visible ? (vis!.StudentGradeSymbol ?? vis.StudentGrade) : null;
+        var (studentGrade, studentSymbol) = ChecklistGwa.PublishedGrade(visible, vis?.StudentGrade, vis?.StudentGradeSymbol);
+        var displayGrade = string.IsNullOrWhiteSpace(studentSymbol) ? studentGrade : studentSymbol;
         var studentOutcome = visible ? vis!.StudentGradeOutcome : null;
         var studentStatus = !subject.IsEnrolled
             ? "Not Completed"
-            : HasDisplayGrade(studentGrade)
+            : HasDisplayGrade(displayGrade)
                 ? subject.Status
                 : "In Progress";
 
@@ -1820,11 +1829,11 @@ public sealed partial class StudentDetailPage : Page
         {
             var hVis = h.Visibility;
             var hVisible = hVis?.IsVisibleToStudent == true;
-            var hGrade = hVisible ? (hVis!.StudentGradeSymbol ?? hVis.StudentGrade) : null;
+            var (hGrade, hSymbol) = ChecklistGwa.PublishedGrade(hVisible, hVis?.StudentGrade, hVis?.StudentGradeSymbol);
             return h with
             {
                 Grade = hGrade,
-                GradeSymbol = hVisible ? hVis!.StudentGradeSymbol : null,
+                GradeSymbol = hSymbol,
                 GradeOutcome = hVisible ? hVis!.StudentGradeOutcome : null,
                 Remarks = hVisible ? hVis!.StudentRemarks : null,
             };
@@ -1833,7 +1842,8 @@ public sealed partial class StudentDetailPage : Page
         return subject with
         {
             Grade = studentGrade,
-            GradeSymbol = visible ? vis!.StudentGradeSymbol : null,
+            GradeQualityPoints = null,
+            GradeSymbol = studentSymbol,
             GradeOutcome = studentOutcome,
             Remarks = visible ? vis!.StudentRemarks : null,
             Status = studentStatus,
