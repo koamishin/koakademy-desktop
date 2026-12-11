@@ -247,7 +247,8 @@ public sealed partial class AcademicsPage : Page
             _expandedClassIds.Clear();
             _selectedClassIds.Clear();
             _stagedMoves.Clear();
-            await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
+            ApplySnapshot(ClassManagementService.BuildWorkspaceSnapshot([], [], [], []));
+            await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: false);
         });
     }
 

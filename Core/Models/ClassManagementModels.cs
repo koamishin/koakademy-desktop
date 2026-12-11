@@ -27,7 +27,8 @@ public sealed record RoomSchedulesEnvelope(
 
 public sealed record RoomSchedulesPayloadDto(
     [property: JsonPropertyName("rooms")] List<ClassRoomDto>? Rooms,
-    [property: JsonPropertyName("schedules")] List<CampusScheduleSlotDto>? Schedules);
+    [property: JsonPropertyName("schedules")] List<CampusScheduleSlotDto>? Schedules,
+    [property: JsonPropertyName("term_scope")] string? TermScope = null);
 
 public sealed record SchedulesListEnvelope(
     [property: JsonPropertyName("data")] List<CampusScheduleSlotDto>? Data);

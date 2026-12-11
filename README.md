@@ -21,6 +21,10 @@ The server needs the matching offline profile API and its database migration. Ne
 
 Open the student profile, select a subject on **Student Checklist**, then choose the exact attempt to edit or use **Add New Historical Record / Retake**. Existing attempts keep their original term; choose the school year and semester when adding a new attempt. Saving requires an online KoAkademy server with the historical subject write API and does not publish a grade.
 
+## Classes and schedules
+
+**Classes** lists the school year and semester shown in the app's term selector. To change an existing meeting, open a class and choose **Schedule → Edit Slot**. You can change its day, times, room, or delivery mode. Server-side room and instructor conflict checks still apply. Install the matching server update before this Desktop build.
+
 ## Installation (Windows 10/11 x64)
 
 Download the latest release assets from [GitHub Releases](https://github.com/koamishin/koakademy-desktop/releases/latest):

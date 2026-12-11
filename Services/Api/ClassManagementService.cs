@@ -81,6 +81,8 @@ public sealed class ClassManagementService
     private string CacheScopeId => _session.ActiveServer?.Id ?? "default";
     private string SchoolScopeSuffix => _session.Context?.CurrentSchoolId?.ToString() ?? "0";
     private string ScopeKey => $"{CacheScopeId}|{SchoolScopeSuffix}";
+    private string TermCacheSuffix => $"term_v1_{SchoolScopeSuffix}_{_session.Context?.SchoolYearStart ?? 0}_{_session.Context?.Semester ?? 0}";
+    private string WorkspaceScopeKey => $"{CacheScopeId}|{TermCacheSuffix}";
 
     public string? GetWebPortalUrl(string relativePath)
     {
@@ -104,7 +106,7 @@ public sealed class ClassManagementService
             return true;
         }
 
-        if (WorkspaceCache.TryGetValue(ScopeKey, out var entry) && entry.ExpiresAt > DateTimeOffset.UtcNow)
+        if (WorkspaceCache.TryGetValue(WorkspaceScopeKey, out var entry) && entry.ExpiresAt > DateTimeOffset.UtcNow)
         {
             snapshot = entry.Data;
             return true;
@@ -116,7 +118,10 @@ public sealed class ClassManagementService
 
     public void InvalidateCaches(int? specificClassId = null)
     {
-        WorkspaceCache.TryRemove(ScopeKey, out _);
+        foreach (var key in WorkspaceCache.Keys.Where(key => key.StartsWith($"{CacheScopeId}|term_v1_{SchoolScopeSuffix}_", StringComparison.Ordinal)))
+        {
+            WorkspaceCache.TryRemove(key, out _);
+        }
         if (specificClassId.HasValue)
         {
             EnrollmentsCache.TryRemove($"{ScopeKey}|{specificClassId.Value}", out _);
@@ -149,13 +154,16 @@ public sealed class ClassManagementService
             }
         }
 
-        if (!forceRefresh && WorkspaceCache.TryGetValue(ScopeKey, out var mem) && mem.ExpiresAt > DateTimeOffset.UtcNow)
+        if (!forceRefresh && WorkspaceCache.TryGetValue(WorkspaceScopeKey, out var mem) && mem.ExpiresAt > DateTimeOffset.UtcNow)
         {
             return ApiResult<ClassesWorkspaceSnapshot>.Success(mem.Data);
         }
 
+        var scopeKey = WorkspaceScopeKey;
+        var serverCacheId = CacheScopeId;
+        var suffix = TermCacheSuffix;
         var classesTask = FetchAllClassesAsync(ct);
-        var roomSchedulesTask = SendGetAsync("/api/v1/admin/records/room-schedules", ClassManagementJsonContext.Default.RoomSchedulesEnvelope, ct);
+        var roomSchedulesTask = SendGetAsync("/api/v1/admin/records/room-schedules?term=current", ClassManagementJsonContext.Default.RoomSchedulesEnvelope, ct);
         var facultyTask = SendGetAsync("/api/v1/admin/records/faculty?per_page=100", AdminWorkspaceJsonContext.Default.ListEnvelopeFacultyItemDto, ct);
 
         await Task.WhenAll(classesTask, roomSchedulesTask, facultyTask);
@@ -164,22 +172,27 @@ public sealed class ClassManagementService
         var rsRes = await roomSchedulesTask;
         var facRes = await facultyTask;
 
+        if (ct.IsCancellationRequested || scopeKey != WorkspaceScopeKey)
+        {
+            return ApiResult<ClassesWorkspaceSnapshot>.Failure("The school or term changed. Reload Classes.");
+        }
+
         if (!classesRes.IsSuccess && classesRes.StatusCode is null)
         {
             // Offline fallback from DPAPI disk cache
             var (cachedClasses, cachedAt) = await _cacheStore.TryLoadCacheAsync(
-                CacheScopeId,
-                $"classes_{SchoolScopeSuffix}",
+                serverCacheId,
+                $"classes_{suffix}",
                 AdminWorkspaceJsonContext.Default.ListClassItemDto,
                 ct);
             var (cachedRooms, _) = await _cacheStore.TryLoadCacheAsync(
-                CacheScopeId,
-                $"class_rooms_{SchoolScopeSuffix}",
+                serverCacheId,
+                $"class_rooms_{suffix}",
                 ClassManagementJsonContext.Default.ListClassRoomDto,
                 ct);
             var (cachedSchedules, _) = await _cacheStore.TryLoadCacheAsync(
-                CacheScopeId,
-                $"campus_schedules_{SchoolScopeSuffix}",
+                serverCacheId,
+                $"campus_schedules_{suffix}",
                 ClassManagementJsonContext.Default.ListCampusScheduleSlotDto,
                 ct);
 
@@ -206,8 +219,9 @@ public sealed class ClassManagementService
         }
 
         var classes = classesRes.Data ?? [];
-        var rooms = rsRes.IsSuccess ? (rsRes.Data?.Data?.Rooms ?? []) : [];
-        var schedules = rsRes.IsSuccess ? (rsRes.Data?.Data?.Schedules ?? []) : [];
+        var scheduleData = rsRes.IsSuccess ? rsRes.Data?.Data : null;
+        var rooms = scheduleData?.Rooms ?? [];
+        var schedules = scheduleData?.TermScope == "current" ? scheduleData.Schedules ?? [] : [];
         var faculty = facRes.IsSuccess ? (facRes.Data?.Data ?? []) : [];
 
         var snapshot = BuildWorkspaceSnapshot(classes, rooms, schedules, faculty);
@@ -216,7 +230,7 @@ public sealed class ClassManagementService
         {
             WorkspaceCache.Clear();
         }
-        WorkspaceCache[ScopeKey] = (snapshot, DateTimeOffset.UtcNow.Add(WorkspaceTtl));
+        WorkspaceCache[scopeKey] = (snapshot, DateTimeOffset.UtcNow.Add(WorkspaceTtl));
 
         _quickSearch?.IngestClasses(classes);
         if (faculty.Count > 0)
@@ -224,14 +238,14 @@ public sealed class ClassManagementService
             _quickSearch?.IngestFaculty(faculty);
         }
 
-        _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"classes_{SchoolScopeSuffix}", classes, AdminWorkspaceJsonContext.Default.ListClassItemDto);
+        _ = _cacheStore.SaveCacheAsync(serverCacheId, $"classes_{suffix}", classes, AdminWorkspaceJsonContext.Default.ListClassItemDto);
         if (rooms.Count > 0)
         {
-            _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"class_rooms_{SchoolScopeSuffix}", rooms, ClassManagementJsonContext.Default.ListClassRoomDto);
+            _ = _cacheStore.SaveCacheAsync(serverCacheId, $"class_rooms_{suffix}", rooms, ClassManagementJsonContext.Default.ListClassRoomDto);
         }
         if (schedules.Count > 0)
         {
-            _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"campus_schedules_{SchoolScopeSuffix}", schedules, ClassManagementJsonContext.Default.ListCampusScheduleSlotDto);
+            _ = _cacheStore.SaveCacheAsync(serverCacheId, $"campus_schedules_{suffix}", schedules, ClassManagementJsonContext.Default.ListCampusScheduleSlotDto);
         }
 
         return ApiResult<ClassesWorkspaceSnapshot>.Success(snapshot);
@@ -239,35 +253,41 @@ public sealed class ClassManagementService
 
     private async Task<ApiResult<List<ClassItemDto>>> FetchAllClassesAsync(CancellationToken ct)
     {
-        var firstRes = await SendGetAsync("/api/v1/admin/classes?per_page=100&page=1", AdminWorkspaceJsonContext.Default.ListEnvelopeClassItemDto, ct);
+        var firstRes = await SendGetAsync("/api/v1/admin/classes?term=current&per_page=100&page=1", AdminWorkspaceJsonContext.Default.ListEnvelopeClassItemDto, ct);
         if (!firstRes.IsSuccess)
         {
             return ApiResult<List<ClassItemDto>>.Failure(firstRes.ErrorMessage ?? "Could not load classes.", status: firstRes.StatusCode);
         }
 
+        if (firstRes.Data?.Meta?.TermScope != "current")
+        {
+            return ApiResult<List<ClassItemDto>>.Failure(
+                "This server does not support term-filtered classes yet. Update the KoAkademy server first.",
+                status: System.Net.HttpStatusCode.NotImplemented);
+        }
+
         var combined = new List<ClassItemDto>(firstRes.Data?.Data ?? []);
         var meta = firstRes.Data?.Meta;
-        if (meta is not null && meta.HasMore && meta.LastPage > 1)
+        var seen = new HashSet<string>(combined.Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
+        for (var firstPage = 2; meta is not null && meta.HasMore && firstPage <= meta.LastPage; firstPage += 5)
         {
-            var maxPages = Math.Min(meta.LastPage, 5);
             var tasks = new List<Task<ApiResult<ListEnvelope<ClassItemDto>>>>();
-            for (var p = 2; p <= maxPages; p++)
+            for (var p = firstPage; p <= Math.Min(firstPage + 4, meta.LastPage); p++)
             {
-                tasks.Add(SendGetAsync($"/api/v1/admin/classes?per_page=100&page={p}", AdminWorkspaceJsonContext.Default.ListEnvelopeClassItemDto, ct));
+                tasks.Add(SendGetAsync($"/api/v1/admin/classes?term=current&per_page=100&page={p}", AdminWorkspaceJsonContext.Default.ListEnvelopeClassItemDto, ct));
             }
 
-            var rest = await Task.WhenAll(tasks);
-            var seen = new HashSet<string>(combined.Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
-            foreach (var r in rest)
+            foreach (var page in await Task.WhenAll(tasks))
             {
-                if (!r.IsSuccess || r.Data?.Data is null) continue;
-                foreach (var item in r.Data.Data)
+                if (!page.IsSuccess || page.Data?.Data is null)
                 {
-                    if (seen.Add(item.Id))
-                    {
-                        combined.Add(item);
-                    }
+                    return ApiResult<List<ClassItemDto>>.Failure(page.ErrorMessage ?? "Could not load all classes for this term.", status: page.StatusCode);
                 }
+                if (page.Data.Meta?.TermScope != "current")
+                {
+                    return ApiResult<List<ClassItemDto>>.Failure("The server did not apply the class term filter.", status: System.Net.HttpStatusCode.NotImplemented);
+                }
+                combined.AddRange(page.Data.Data.Where(item => seen.Add(item.Id)));
             }
         }
 
@@ -764,12 +784,15 @@ public sealed class ClassManagementService
             : null;
 
         var schedules = enrichedRow?.Schedules ?? [];
-        if (schedules.Count == 0 && detail.Schedules is { Count: > 0 } detailSlots)
+        if (detail.Schedules is { } detailSlots)
         {
             schedules = detailSlots.Select(s => new CampusScheduleSlotDto(
                 Id: s.Id,
                 ClassId: detail.Id,
                 Day: s.Day,
+                RoomId: s.RoomId,
+                StartTime24: s.StartTime24,
+                EndTime24: s.EndTime24,
                 TimeRange: s.TimeRange,
                 SubjectCode: detail.SubjectCode,
                 SubjectTitle: detail.SubjectTitle,
@@ -777,7 +800,9 @@ public sealed class ClassManagementService
                 FacultyName: detail.FacultyName,
                 RoomName: s.RoomName,
                 Building: s.Building,
-                DeliveryMode: s.DeliveryMode)).ToList();
+                DeliveryMode: s.DeliveryMode,
+                DeliveryModeRaw: s.DeliveryModeRaw,
+                Status: s.Status)).ToList();
         }
 
         var siblings = snapData?.Classes

@@ -548,8 +548,22 @@ public sealed partial class ClassDetailPage : Page
                             }
                         });
                     };
-                    Grid.SetColumn(delBtn, 1);
-                    g.Children.Add(delBtn);
+                    var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                    if (slot.StartTime24 is not null && slot.EndTime24 is not null && slot.DeliveryModeRaw is not null)
+                    {
+                        var editBtn = new Button
+                        {
+                            Height = 27,
+                            Padding = new Thickness(9, 0, 9, 0),
+                            FontSize = 11,
+                            Content = SemanticIconHelper.CreateActionContent("Edit Slot", "\uE70F", SemanticIconTone.Blue, 10.5, 11, spacing: 4),
+                        };
+                        editBtn.Click += async (_, _) => await OpenScheduleSlotEditorAsync(capturedSid, slot);
+                        actions.Children.Add(editBtn);
+                    }
+                    actions.Children.Add(delBtn);
+                    Grid.SetColumn(actions, 1);
+                    g.Children.Add(actions);
                 }
 
                 card.Child = g;
@@ -1286,21 +1300,30 @@ public sealed partial class ClassDetailPage : Page
         searchCts?.Cancel();
     }
 
-    private async void AddScheduleSlotBtn_Click(object sender, RoutedEventArgs e)
+    private async void AddScheduleSlotBtn_Click(object sender, RoutedEventArgs e) =>
+        await OpenScheduleSlotEditorAsync();
+
+    private async Task OpenScheduleSlotEditorAsync(int? scheduleId = null, CampusScheduleSlotDto? slot = null)
     {
         if (XamlRoot is null || _bundle is null) return;
 
+        var editing = scheduleId.HasValue;
         var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
         var dayCombo = new ComboBox { Header = "Day", HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var d in new[] { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" })
         {
             dayCombo.Items.Add(new ComboBoxItem { Content = d, Tag = d });
         }
-        dayCombo.SelectedIndex = 0;
+        dayCombo.SelectedItem = dayCombo.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag as string, ScheduleConflictEngine.NormalizeDay(slot?.Day), StringComparison.OrdinalIgnoreCase));
+        if (!editing) dayCombo.SelectedIndex = 0;
 
         var deliveryCombo = new ComboBox { Header = "Delivery Mode", HorizontalAlignment = HorizontalAlignment.Stretch };
-        deliveryCombo.Items.Add(new ComboBoxItem { Content = "Face to Face", IsSelected = true, Tag = "face_to_face" });
+        deliveryCombo.Items.Add(new ComboBoxItem { Content = "Face to Face", Tag = "face_to_face" });
         deliveryCombo.Items.Add(new ComboBoxItem { Content = "Online Synchronous", Tag = "online_synchronous" });
+        deliveryCombo.Items.Add(new ComboBoxItem { Content = "Online Asynchronous", Tag = "online_asynchronous" });
+        var currentMode = slot?.DeliveryModeRaw switch { "online" => "online_synchronous", null => "face_to_face", var mode => mode };
+        deliveryCombo.SelectedItem = deliveryCombo.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, currentMode));
 
         var roomCombo = new ComboBox { Header = "Room", HorizontalAlignment = HorizontalAlignment.Stretch };
         roomCombo.Items.Add(new ComboBoxItem { Content = "Unassigned / Online", Tag = "" });
@@ -1308,24 +1331,42 @@ public sealed partial class ClassDetailPage : Page
         {
             roomCombo.Items.Add(new ComboBoxItem { Content = rm.DisplayLabel, Tag = rm.Id });
         }
-        roomCombo.SelectedIndex = roomCombo.Items.Count > 1 ? 1 : 0;
+        if (editing)
+        {
+            var roomId = slot?.RoomId ?? "";
+            var roomItem = roomCombo.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, roomId));
+            if (roomItem is null)
+            {
+                roomItem = new ComboBoxItem { Content = slot?.RoomName ?? "Current room", Tag = roomId };
+                roomCombo.Items.Add(roomItem);
+            }
+            roomCombo.SelectedItem = roomItem;
+        }
+        else
+        {
+            roomCombo.SelectedIndex = roomCombo.Items.Count > 1 ? 1 : 0;
+        }
 
-        var startBox = new TextBox { Header = "Start (HH:mm) *", Text = "09:00" };
-        var endBox = new TextBox { Header = "End (HH:mm) *", Text = "10:30" };
-        var forceCheck = new CheckBox { Content = "Force save even if conflict detected" };
+        void SyncRoomAvailability() => roomCombo.IsEnabled = !((deliveryCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "").StartsWith("online", StringComparison.Ordinal);
+        deliveryCombo.SelectionChanged += (_, _) => SyncRoomAvailability();
+        SyncRoomAvailability();
+
+        var startBox = new TextBox { Header = "Start (HH:mm) *", Text = slot?.StartTime24 ?? "09:00" };
+        var endBox = new TextBox { Header = "End (HH:mm) *", Text = slot?.EndTime24 ?? "10:30" };
+        var forceCheck = new CheckBox { Content = "Force save even if conflict detected", Visibility = editing ? Visibility.Collapsed : Visibility.Visible };
 
         var dlg = new ContentDialog
         {
-            Title = "Add Weekly Schedule Slot",
+            Title = editing ? "Edit Weekly Schedule Slot" : "Add Weekly Schedule Slot",
             Content = new StackPanel { Spacing = 10, MinWidth = 400, Children = { errBar, dayCombo, startBox, endBox, deliveryCombo, roomCombo, forceCheck } },
-            PrimaryButtonText = "Add Slot",
+            PrimaryButtonText = editing ? "Save Changes" : "Add Slot",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
         };
 
-        var added = false;
+        var saved = false;
         dlg.PrimaryButtonClick += async (_, args) =>
         {
             errBar.IsOpen = false;
@@ -1339,26 +1380,35 @@ public sealed partial class ClassDetailPage : Page
                 return;
             }
 
+            if ((dayCombo.SelectedItem as ComboBoxItem)?.Tag is not string day
+                || (deliveryCombo.SelectedItem as ComboBoxItem)?.Tag is not string delivery)
+            {
+                args.Cancel = true;
+                errBar.Message = "Choose a day and delivery mode.";
+                errBar.IsOpen = true;
+                return;
+            }
+
             var deferral = args.GetDeferral();
             dlg.IsPrimaryButtonEnabled = false;
             try
             {
-                var day = (dayCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Monday";
-                var delivery = (deliveryCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "face_to_face";
                 var rTag = (roomCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
                 int? rid = (!delivery.Contains("online") && int.TryParse(rTag, out var parsed) && parsed > 0) ? parsed : null;
                 var startIso = $"{startMin / 60:00}:{startMin % 60:00}";
                 var endIso = $"{endMin / 60:00}:{endMin % 60:00}";
 
-                var r = await _classService.AddScheduleSlotAsync(new StoreClassScheduleRequest(_classId, day, startIso, endIso, rid, delivery, "published", forceCheck.IsChecked == true));
+                var r = scheduleId is int id
+                    ? await _classService.UpdateScheduleSlotAsync(id, _classId, new UpdateClassScheduleRequest(day, startIso, endIso, rid, delivery, slot?.Status))
+                    : await _classService.AddScheduleSlotAsync(new StoreClassScheduleRequest(_classId, day, startIso, endIso, rid, delivery, "published", forceCheck.IsChecked == true));
                 if (!r.IsSuccess)
                 {
                     args.Cancel = true;
-                    errBar.Message = r.ErrorMessage ?? "Could not add schedule slot.";
+                    errBar.Message = r.ErrorMessage ?? "Could not save schedule slot.";
                     errBar.IsOpen = true;
                     return;
                 }
-                added = true;
+                saved = true;
             }
             finally
             {
@@ -1367,9 +1417,9 @@ public sealed partial class ClassDetailPage : Page
             }
         };
 
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary && added)
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary && saved)
         {
-            ShowFeedback("Added weekly schedule slot.", InfoBarSeverity.Success);
+            ShowFeedback(editing ? "Schedule slot updated." : "Added weekly schedule slot.", InfoBarSeverity.Success);
             await LoadDossierAsync(forceRefresh: true);
         }
     }
