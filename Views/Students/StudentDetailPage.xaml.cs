@@ -2951,7 +2951,10 @@ public sealed partial class StudentDetailPage : Page
         var classCombo = new ComboBox { Header = "Classification", HorizontalAlignment = HorizontalAlignment.Stretch };
         classCombo.Items.Add(new ComboBoxItem { Content = "Internal (Taken at Institution)", Tag = "internal" });
         classCombo.Items.Add(new ComboBoxItem { Content = "Credited (Transferred from Another School)", Tag = "credited" });
-        classCombo.Items.Add(new ComboBoxItem { Content = "Non-Credited External Subject", Tag = "non_credited" });
+        if (forceNonCredited)
+        {
+            classCombo.Items.Add(new ComboBoxItem { Content = "Non-Credited External Subject", Tag = "non_credited" });
+        }
         classCombo.SelectedIndex = forceNonCredited ? 2 : (string.Equals(subject?.Classification, "credited", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
         if (forceNonCredited) classCombo.IsEnabled = false;
         root.Children.Add(classCombo);
@@ -3004,7 +3007,7 @@ public sealed partial class StudentDetailPage : Page
         extRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(86) });
         var extCodeBox = new TextBox { Header = "Ext. Code", Text = history.FirstOrDefault()?.ExternalSubjectCode ?? "" };
         var extTitleBox = new TextBox { Header = "Ext. Subject Title", Text = history.FirstOrDefault()?.ExternalSubjectTitle ?? "" };
-        var extUnitsBox = new NumberBox { Header = "Units", Minimum = 0.5, Maximum = 12, Value = history.FirstOrDefault()?.ExternalSubjectUnits ?? 3 };
+        var extUnitsBox = new NumberBox { Header = "Units", Minimum = 0, Maximum = 255, Value = history.FirstOrDefault()?.ExternalSubjectUnits ?? double.NaN };
         Grid.SetColumn(extCodeBox, 0);
         Grid.SetColumn(extTitleBox, 1);
         Grid.SetColumn(extUnitsBox, 2);
@@ -3015,6 +3018,16 @@ public sealed partial class StudentDetailPage : Page
         extPanel.Children.Add(extRow);
         root.Children.Add(extPanel);
 
+        string? SelectedAttemptId()
+        {
+            if (takeCombo is null) return subject?.EnrollmentId;
+            var id = (takeCombo.SelectedItem as ComboBoxItem)?.Tag as string;
+            return id == "__NEW__" ? null : id;
+        }
+
+        var saveError = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false };
+        root.Children.Add(saveError);
+
         void SyncExtVisibility()
         {
             var cls = (classCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "internal";
@@ -3023,35 +3036,40 @@ public sealed partial class StudentDetailPage : Page
         SyncExtVisibility();
         classCombo.SelectionChanged += (_, _) => SyncExtVisibility();
 
-        if (takeCombo is not null)
+        void LoadAttempt()
         {
-            takeCombo.SelectionChanged += (_, _) =>
-            {
-                var tag = (takeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-                if (tag == "__NEW__")
-                {
-                    gradeBox.Text = "";
-                    remarksBox.Text = "";
-                    return;
-                }
-                var h = history.FirstOrDefault(x => x.Id == tag);
-                if (h is not null)
-                {
-                    gradeBox.Text = h.Grade ?? "";
-                    remarksBox.Text = h.Remarks ?? "";
-                    syBox.Text = h.SchoolYear ?? d.CurrentSchoolYear ?? "2025 - 2026";
-                    semCombo.SelectedIndex = Math.Clamp((h.Semester ?? defaultSemester) - 1, 0, 2);
-                    yrNum.Value = h.AcademicYear ?? defaultYear;
-                    classCombo.SelectedIndex = h.Classification == "credited" ? 1 : 0;
-                    extSchoolBox.Text = h.SchoolName ?? "";
-                    extCodeBox.Text = h.ExternalSubjectCode ?? "";
-                    extTitleBox.Text = h.ExternalSubjectTitle ?? "";
-                    extUnitsBox.Value = h.ExternalSubjectUnits ?? 3;
-                }
-            };
+            var attemptId = SelectedAttemptId();
+            var selected = history.FirstOrDefault(row => row.Id == attemptId);
+            var isNew = string.IsNullOrWhiteSpace(attemptId);
+            var useSymbol = string.Equals(d.GradingConfig?.InputType, "symbol", StringComparison.OrdinalIgnoreCase);
+
+            var grade = selected is not null
+                ? (useSymbol ? selected.GradeSymbol ?? selected.Grade : selected.Grade)
+                : (useSymbol ? subject?.GradeSymbol ?? subject?.Grade : subject?.Grade);
+            gradeBox.Text = isNew ? "" : grade ?? "";
+            remarksBox.Text = isNew ? "" : selected is not null ? selected.Remarks ?? "" : subject?.Remarks ?? "";
+            syBox.Text = isNew ? d.CurrentSchoolYear ?? "" : selected?.SchoolYear ?? subject?.SchoolYear ?? "";
+            semCombo.SelectedIndex = Math.Clamp(((isNew ? defaultSemester : selected?.Semester ?? subject?.Semester ?? defaultSemester) - 1), 0, 2);
+            yrNum.Value = isNew ? defaultYear : selected?.AcademicYear ?? subject?.AcademicYear ?? defaultYear;
+            classCombo.SelectedIndex = forceNonCredited ? 2
+                : !isNew && (selected?.Classification ?? subject?.Classification) == "credited" ? 1 : 0;
+            extSchoolBox.Text = selected?.SchoolName ?? (isNew ? d.CollegeSchool : null) ?? "";
+            extCodeBox.Text = selected?.ExternalSubjectCode ?? "";
+            extTitleBox.Text = selected?.ExternalSubjectTitle ?? "";
+            extUnitsBox.Value = selected?.ExternalSubjectUnits ?? double.NaN;
+            // Existing attempts stay in their recorded term; create a new attempt for a different term.
+            syBox.IsReadOnly = !isNew;
+            semCombo.IsEnabled = isNew;
+            saveError.IsOpen = false;
         }
 
-        var canDelete = !forceNonCredited && subject is not null && !string.IsNullOrWhiteSpace(subject.EnrollmentId);
+        LoadAttempt();
+        if (takeCombo is not null)
+        {
+            takeCombo.SelectionChanged += (_, _) => LoadAttempt();
+        }
+
+        var canDelete = !string.IsNullOrWhiteSpace(SelectedAttemptId());
         var dialog = new ContentDialog
         {
             Title = forceNonCredited
@@ -3065,41 +3083,69 @@ public sealed partial class StudentDetailPage : Page
             XamlRoot = XamlRoot,
         };
 
-        var result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Secondary && canDelete)
+        if (takeCombo is not null)
         {
-            var selectedTake = (takeCombo?.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-            var recId = (!string.IsNullOrWhiteSpace(selectedTake) && selectedTake != "__NEW__") ? selectedTake : subject!.EnrollmentId!;
+            takeCombo.SelectionChanged += (_, _) => dialog.SecondaryButtonText =
+                string.IsNullOrWhiteSpace(SelectedAttemptId()) ? "" : "Remove Enrollment";
+        }
+
+        ApiResult<string>? saved = null;
+        dialog.PrimaryButtonClick += async (_, args) =>
+        {
+            var deferral = args.GetDeferral();
+            dialog.IsPrimaryButtonEnabled = false;
+            dialog.IsSecondaryButtonEnabled = false;
+            saveError.IsOpen = false;
+            try
+            {
+                var existingRecId = SelectedAttemptId();
+                var classification = (classCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "internal";
+                var isExternal = classification != "internal";
+                var req = new SaveSubjectGradeRequest(
+                    EnrollmentRecordId: existingRecId,
+                    IsNewRecord: string.IsNullOrWhiteSpace(existingRecId),
+                    Grade: AsOptional(gradeBox.Text),
+                    Remarks: AsOptional(remarksBox.Text),
+                    Classification: classification,
+                    SchoolName: isExternal ? AsOptional(extSchoolBox.Text) : null,
+                    ExternalSubjectCode: isExternal ? AsOptional(extCodeBox.Text) : null,
+                    ExternalSubjectTitle: isExternal ? AsOptional(extTitleBox.Text) : null,
+                    ExternalSubjectUnits: isExternal && double.IsFinite(extUnitsBox.Value) ? extUnitsBox.Value : null,
+                    SchoolYear: AsOptional(syBox.Text),
+                    Semester: (semCombo.SelectedItem as ComboBoxItem)?.Tag is int semester ? semester : defaultSemester,
+                    AcademicYear: double.IsNaN(yrNum.Value) ? defaultYear : (int)yrNum.Value);
+                saved = await _studentService.SaveSubjectGradeAsync(d.Id, subject?.Id ?? "non_credited", req);
+                if (!saved.IsSuccess)
+                {
+                    args.Cancel = true;
+                    saveError.Message = saved.ErrorMessage ?? "Could not save the subject record.";
+                    saveError.IsOpen = true;
+                }
+            }
+            finally
+            {
+                dialog.IsPrimaryButtonEnabled = true;
+                dialog.IsSecondaryButtonEnabled = true;
+                deferral.Complete();
+            }
+        };
+
+        static string? AsOptional(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Secondary && SelectedAttemptId() is { } recId)
+        {
             var delRes = await _studentService.RemoveSubjectEnrollmentAsync(_studentId, recId);
             ShowBanner(delRes.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, delRes.IsSuccess ? (delRes.Data ?? "Removed.") : (delRes.ErrorMessage ?? "Delete failed."));
-            await LoadAllAsync();
+            if (delRes.IsSuccess) await LoadAllAsync();
             return;
         }
 
-        if (result != ContentDialogResult.Primary) return;
-
-        var classification = (classCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "internal";
-        var selectedTakeTag = (takeCombo?.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-        var isNew = forceNonCredited || selectedTakeTag == "__NEW__" || subject?.IsEnrolled != true;
-        var existingRecId = isNew ? null : (selectedTakeTag ?? subject?.EnrollmentId);
-
-        var req = new SaveSubjectGradeRequest(
-            EnrollmentRecordId: existingRecId,
-            IsNewRecord: isNew,
-            Grade: string.IsNullOrWhiteSpace(gradeBox.Text) ? null : gradeBox.Text.Trim(),
-            Remarks: string.IsNullOrWhiteSpace(remarksBox.Text) ? null : remarksBox.Text.Trim(),
-            Classification: classification,
-            SchoolName: string.IsNullOrWhiteSpace(extSchoolBox.Text) ? null : extSchoolBox.Text.Trim(),
-            ExternalSubjectCode: string.IsNullOrWhiteSpace(extCodeBox.Text) ? null : extCodeBox.Text.Trim(),
-            ExternalSubjectTitle: string.IsNullOrWhiteSpace(extTitleBox.Text) ? null : extTitleBox.Text.Trim(),
-            ExternalSubjectUnits: double.IsNaN(extUnitsBox.Value) ? 3 : extUnitsBox.Value,
-            SchoolYear: string.IsNullOrWhiteSpace(syBox.Text) ? null : syBox.Text.Trim(),
-            Semester: (semCombo.SelectedItem as ComboBoxItem)?.Tag is int sVal ? sVal : defaultSemester,
-            AcademicYear: double.IsNaN(yrNum.Value) ? defaultYear : (int)yrNum.Value);
-
-        var saveRes = await _studentService.SaveSubjectGradeAsync(_studentId, subject?.Id ?? "non_credited", req);
-        ShowBanner(saveRes.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, saveRes.IsSuccess ? (saveRes.Data ?? "Saved.") : (saveRes.ErrorMessage ?? "Save failed."));
-        await LoadAllAsync();
+        if (result == ContentDialogResult.Primary && saved?.IsSuccess == true)
+        {
+            await LoadAllAsync();
+            ShowBanner(InfoBarSeverity.Success, saved.Data ?? "Subject record saved.");
+        }
     }
 
     private async Task OpenManageClearanceDialogAsync(StudentGradeReleasePeriodDto period)
