@@ -277,6 +277,7 @@
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <StackPanel x:Name="RosterFilterPillsPanel" Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" />
                                             <AutoSuggestBox
@@ -286,6 +287,17 @@
                                                 PlaceholderText="Search enrolled student..."
                                                 QueryIcon="Find"
                                                 TextChanged="RosterSearchBox_TextChanged" />
+                                            <Button
+                                                x:Name="ExportRosterExcelButton"
+                                                Grid.Column="2"
+                                                VerticalAlignment="Center"
+                                                IsEnabled="False"
+                                                Click="ExportRosterExcelButton_Click">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon FontSize="12" Glyph="&#xE896;" />
+                                                    <TextBlock Text="Export Excel" />
+                                                </StackPanel>
+                                            </Button>
                                         </Grid>
                                     </Border>
                                     <StackPanel x:Name="RosterRowsPanel" Spacing="0" />

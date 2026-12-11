@@ -92,6 +92,7 @@ public sealed partial class MainWindow : Window
     private bool _isExplicitExit;
     private bool _isDebugCaptureMode;
     private bool _isWorkstationLocked;
+    internal bool IsWorkstationLocked => _isWorkstationLocked;
     private bool _suppressNavSelection;
     private bool _isQuickSearchOpen;
     private readonly bool _idMakerStandalone;
