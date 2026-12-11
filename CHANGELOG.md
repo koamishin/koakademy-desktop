@@ -4,13 +4,18 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.21.4] - 2026-12-11
 
 ### Added
 - Export a class roster to Excel with only the columns you select.
 
 ### Fixed
 - Plot saved weekly meetings in the class timetable and calculate weekly hours even when the server returns a display-only time range.
+- Classes and room schedules follow the selected school year and semester. Edit existing meetings without recreating them.
+- Historical subject edits save to the selected attempt without moving its term or publishing the grade.
+
+### Deployment
+- Term filtering and historical subject editing require the matching KoAkademy server updates.
 
 ## [0.21.3] - 2026-12-11
 
