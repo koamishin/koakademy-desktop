@@ -4,6 +4,16 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-11
+
+### Added
+- **Student Profile Academic Schedule & Weekly Timetable**: Redesigned the student schedule tab with a responsive subject rail paired with an interactive weekly timetable, term switcher, hover-synchronized highlighting, clickable subject/block navigation to Class Details, and direct View Enrollment access.
+- **Local Student Study Schedule PDF**: Added native local PDF rendering for student study schedules (both from Student Profile and Students list preview) with formatted timetable blocks, room/online metadata, and unit totals.
+
+### Fixed
+- **Student Weekly Timetable Plotting & Hydration**: Hydrate current-term enrolled classes, lecture/lab units, and structured schedule slots from enrollment and class detail endpoints (including offline-cached profile normalization), and hardened schedule summary parsing so sections with TBA rooms, comma-separated days, multi-segment schedules, or online tags plot accurately instead of showing `0 plotted`.
+- **Timetable TBA Chips Overflow**: Wrapped unscheduled/TBA section chips into a multi-row flow layout with overflow badges instead of clipping horizontally.
+
 ## [0.21.4] - 2026-12-11
 
 ### Added
