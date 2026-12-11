@@ -659,13 +659,13 @@ public sealed partial class StudentDocumentsHubPage : Page
                 if (slot.Status != "verified")
                 {
                     var verifyBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"], Content = new TextBlock { Text = "Verify", FontSize = 11 } };
-                    verifyBtn.Click += async (_, _) => await PerformSlotActionAsync(active.Id, slot.Key, "verify", null, true);
+                    verifyBtn.Click += async (_, _) => await PerformSlotActionAsync(active.Id, slot, "verify", null, true);
                     acts.Children.Add(verifyBtn);
                 }
                 if (!slot.HasFile && slot.Status != "physical_on_file")
                 {
                     var physBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Content = new TextBlock { Text = "Physical", FontSize = 11 } };
-                    physBtn.Click += async (_, _) => await PerformSlotActionAsync(active.Id, slot.Key, "physical", null, false);
+                    physBtn.Click += async (_, _) => await PerformSlotActionAsync(active.Id, slot, "physical", null, false);
                     acts.Children.Add(physBtn);
                 }
                 var revBtn = new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), Content = new TextBlock { Text = "Reject / More", FontSize = 11 } };
@@ -861,7 +861,7 @@ public sealed partial class StudentDocumentsHubPage : Page
         if (active is null || slot is null) return;
 
         var notify = action == "verify";
-        await PerformSlotActionAsync(active.Id, slot.Key, action, null, notify, autoAdvance: AutoAdvanceToggle.IsOn);
+        await PerformSlotActionAsync(active.Id, slot, action, null, notify, autoAdvance: AutoAdvanceToggle.IsOn);
     }
 
     private async Task OpenActiveSplitRejectOrWaiveAsync(bool isReject)
@@ -1150,19 +1150,18 @@ public sealed partial class StudentDocumentsHubPage : Page
 
         await PerformSlotActionAsync(
             student.Id,
-            slot.Key,
+            slot,
             selectedAction,
             string.IsNullOrWhiteSpace(reasonBox.Text) ? null : reasonBox.Text.Trim(),
             notifyToggle.IsOn,
-            autoAdvance: _isSplitMode && AutoAdvanceToggle.IsOn,
-            slotLabel: slot.Label);
+            autoAdvance: _isSplitMode && AutoAdvanceToggle.IsOn);
     }
 
-    private async Task PerformSlotActionAsync(string studentId, string slotKey, string action, string? reason, bool notify, bool autoAdvance = false, string? slotLabel = null)
+    private async Task PerformSlotActionAsync(string studentId, StudentDocumentSlotDto slot, string action, string? reason, bool notify, bool autoAdvance = false)
     {
-        var label = string.IsNullOrWhiteSpace(slotLabel) ? slotKey.Replace('_', ' ') : slotLabel;
+        var label = string.IsNullOrWhiteSpace(slot.Label) ? slot.Key.Replace('_', ' ') : slot.Label;
         using var progress = _feedback.BeginProgress("Updating Document", $"Applying '{action}' to {label}...");
-        var res = await _studentService.ReviewDocumentSlotAsync(studentId, slotKey, action, reason, notify);
+        var res = await _studentService.ReviewDocumentSlotAsync(studentId, slot.Key, action, reason, notify, expectedFileRevision: slot.FileRevision);
         if (res.IsSuccess)
         {
             var ok = $"Updated {label} ({action}).";
@@ -1179,7 +1178,7 @@ public sealed partial class StudentDocumentsHubPage : Page
 
         if (res.IsSuccess && autoAdvance && _isSplitMode && _hub is not null && _hub.Students.Count > 0)
         {
-            AdvanceToNextPendingSlotOrStudent(studentId, slotKey);
+            AdvanceToNextPendingSlotOrStudent(studentId, slot.Key);
         }
     }
 

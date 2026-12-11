@@ -125,7 +125,11 @@ public sealed partial class DesktopDocumentService
 
         try
         {
-            var url = $"{BaseUrl}/{relativeApiPath.TrimStart('/')}";
+            var url = DocumentRequestUri.Resolve(BaseUrl, relativeApiPath);
+            if (url is null)
+            {
+                return new FetchedDocumentResult(false, title, fallbackFileName, "application/octet-stream", [], null, "The document link does not belong to the connected KoAkademy server.");
+            }
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _session.AccessToken);
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/pdf"));

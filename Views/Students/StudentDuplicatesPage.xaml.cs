@@ -105,8 +105,8 @@ public sealed partial class StudentDuplicatesPage : Page
             return c.MatchValue.Contains(search, StringComparison.OrdinalIgnoreCase)
                 || c.Students.Any(s =>
                     s.FullName.Contains(search, StringComparison.OrdinalIgnoreCase)
-                    || s.StudentId.Contains(search, StringComparison.OrdinalIgnoreCase)
-                    || s.Email.Contains(search, StringComparison.OrdinalIgnoreCase));
+                    || s.StudentId?.Contains(search, StringComparison.OrdinalIgnoreCase) == true
+                    || s.Email?.Contains(search, StringComparison.OrdinalIgnoreCase) == true);
         }).ToList();
 
         ClustersPanel.Children.Clear();
@@ -297,7 +297,7 @@ public sealed partial class StudentDuplicatesPage : Page
             });
 
             var counts = preview.RecordsToTransfer;
-            var catGrid = new Grid { ColumnSpacing = 8 };
+            var catGrid = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
             (string Label, int Count)[] categories =
             [
                 ("Enrollments", counts.EnrollmentsCount),
@@ -307,10 +307,21 @@ public sealed partial class StudentDuplicatesPage : Page
                 ("Transactions", counts.TransactionsCount),
                 ("Attendance", counts.AttendanceRecordsCount),
                 ("Clearances", counts.ClearancesCount),
+                ("Documents", counts.DocumentsCount),
+                ("Holds", counts.HoldsCount),
+                ("Status Records", counts.StatusRecordsCount),
             ];
-            for (var ci = 0; ci < categories.Length; ci++)
+            const int columns = 5;
+            for (var column = 0; column < columns; column++)
             {
                 catGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
+            for (var row = 0; row < (categories.Length + columns - 1) / columns; row++)
+            {
+                catGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+            for (var ci = 0; ci < categories.Length; ci++)
+            {
                 var tile = new Border
                 {
                     Padding = new Thickness(8, 6, 8, 6),
@@ -328,7 +339,8 @@ public sealed partial class StudentDuplicatesPage : Page
                         },
                     },
                 };
-                Grid.SetColumn(tile, ci);
+                Grid.SetColumn(tile, ci % columns);
+                Grid.SetRow(tile, ci / columns);
                 catGrid.Children.Add(tile);
             }
             impStack.Children.Add(catGrid);
@@ -357,6 +369,7 @@ public sealed partial class StudentDuplicatesPage : Page
             var mergeBtn = new Button
             {
                 Height = 32,
+                IsEnabled = preview.SafeToProceed,
                 Padding = new Thickness(14, 0, 14, 0),
                 Style = (Style)Application.Current.Resources["AccentButtonStyle"],
                 Content = new StackPanel
@@ -408,6 +421,8 @@ public sealed partial class StudentDuplicatesPage : Page
 
     private async Task ConfirmAndMergeAsync(DuplicateTransferPreviewDto preview, bool archiveSource, Button? triggerButton = null)
     {
+        if (!preview.SafeToProceed) return;
+
         if (!await ActionModalHelper.ConfirmAsync(
             XamlRoot,
             "Confirm Student Record Merge",

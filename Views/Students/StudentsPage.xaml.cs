@@ -2789,7 +2789,7 @@ public sealed partial class StudentsPage : Page
                 var verBtn = new Button { Content = "Verify", Padding = new Thickness(8, 3, 8, 3), FontSize = 11 };
                 verBtn.Click += async (_, _) =>
                 {
-                    var res = await _studentService.ReviewDocumentSlotAsync(d.Id, capturedSlot.Key, "verify");
+                    var res = await _studentService.ReviewDocumentSlotAsync(d.Id, capturedSlot.Key, "verify", expectedFileRevision: capturedSlot.FileRevision);
                     ShowActionResult(res.IsSuccess ? ApiResult<string>.Success($"Verified {capturedSlot.Label}.") : ApiResult<string>.Failure(res.ErrorMessage ?? "Failed."));
                     if (res.IsSuccess) await LoadStudentsAsync(d.Id, isSoftRefresh: true);
                 };

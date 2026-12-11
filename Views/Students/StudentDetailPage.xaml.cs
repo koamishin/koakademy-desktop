@@ -263,7 +263,8 @@ public sealed partial class StudentDetailPage : Page
         var hasEnrollment = !string.IsNullOrWhiteSpace(d.CurrentEnrollmentId);
         ActionViewEnrollmentItem.Visibility = hasEnrollment ? Visibility.Visible : Visibility.Collapsed;
         HeroEnrollmentButton.Visibility = hasEnrollment ? Visibility.Visible : Visibility.Collapsed;
-        ActionUndoIdItem.Visibility = (d.IdChanges?.Count ?? 0) > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ActionUndoIdItem.Visibility = d.IdChanges?.Any(change => !change.IsUndone && change.NewStudentId == d.StudentId) == true
+            ? Visibility.Visible : Visibility.Collapsed;
         ActionTrashItem.Visibility = !d.IsTrashed ? Visibility.Visible : Visibility.Collapsed;
         ActionRestoreItem.Visibility = d.IsTrashed ? Visibility.Visible : Visibility.Collapsed;
         ActionForceDeleteItem.Visibility = d.IsTrashed ? Visibility.Visible : Visibility.Collapsed;
@@ -2987,7 +2988,7 @@ public sealed partial class StudentDetailPage : Page
                 Padding = new Thickness(8, 0, 8, 0),
                 Content = SemanticIconHelper.CreateActionContent("Verify", "\uE73E", SemanticIconTone.Emerald, 11, 11.5, spacing: 5),
             };
-            verifyBtn.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "verify", null, true);
+            verifyBtn.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "verify", null, true, slot.FileRevision);
             actions.Children.Add(verifyBtn);
         }
 
@@ -3089,7 +3090,7 @@ public sealed partial class StudentDetailPage : Page
         {
             IdChangesPanel.Children.Add(new TextBlock
             {
-                Text = $"{log.OldStudentId} → {log.NewStudentId} · by {log.ChangedBy} on {log.ChangedAt}",
+                Text = $"{log.OldStudentId} → {log.NewStudentId} · by {log.ChangedBy} on {log.ChangedAt}{(log.IsUndone ? " · Reverted" : "")}",
                 FontSize = 12,
                 Foreground = BrushOf("TextFillColorSecondaryBrush"),
             });
@@ -3713,9 +3714,9 @@ public sealed partial class StudentDetailPage : Page
         await ReviewSlotAsync(slot.Key, "reject", reasonBox.Text.Trim(), notifyCheck.IsChecked == true);
     }
 
-    private async Task ReviewSlotAsync(string slotKey, string action, string? reason, bool notify)
+    private async Task ReviewSlotAsync(string slotKey, string action, string? reason, bool notify, string? fileRevision = null)
     {
-        var res = await _studentService.ReviewDocumentSlotAsync(_studentId, slotKey, action, reason, notify);
+        var res = await _studentService.ReviewDocumentSlotAsync(_studentId, slotKey, action, reason, notify, expectedFileRevision: fileRevision);
         if (res.IsSuccess)
         {
             ShowBanner(InfoBarSeverity.Success, $"Document '{slotKey}' updated ({action}).");
@@ -3986,7 +3987,8 @@ public sealed partial class StudentDetailPage : Page
 
     private async void ActionUndoId_Click(object sender, RoutedEventArgs e)
     {
-        var changes = _detail?.IdChanges ?? [];
+        if (_detail is not { } detail) return;
+        var changes = (detail.IdChanges ?? []).Where(change => !change.IsUndone && change.NewStudentId == detail.StudentId).ToList();
         if (changes.Count == 0) return;
 
         var combo = new ComboBox { Header = "Select ID Change to Revert", HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 380 };

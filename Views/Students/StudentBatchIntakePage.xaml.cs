@@ -19,8 +19,8 @@ public sealed partial class StudentBatchIntakePage : Page
 {
     private readonly StudentManagementService _studentService;
     private readonly AppFeedbackService _feedback;
-    private List<BatchInputRowDto> _parsedRows = [];
     private BatchValidateResponseDto? _lastValidation;
+    private int _inputRevision;
     private bool _isBusy;
 
     public StudentBatchIntakePage()
@@ -28,6 +28,17 @@ public sealed partial class StudentBatchIntakePage : Page
         InitializeComponent();
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
         _feedback = App.Services.GetRequiredService<AppFeedbackService>();
+        BatchInputBox.TextChanged += (_, _) =>
+        {
+            _inputRevision++;
+            _lastValidation = null;
+            ValidateButton.IsEnabled = !_isBusy;
+            CommitButton.IsEnabled = false;
+            ValidationSection.Visibility = Visibility.Collapsed;
+            CommitResultCard.Visibility = Visibility.Collapsed;
+            ParseErrorsBar.IsOpen = false;
+            InputStatsText.Text = "Click Validate Rows to check the current input.";
+        };
         ActualThemeChanged += (_, _) =>
         {
             if (_lastValidation is not null) RenderValidation(_lastValidation);
@@ -65,6 +76,8 @@ public sealed partial class StudentBatchIntakePage : Page
 
     private void LoadSample_Click(object sender, RoutedEventArgs e)
     {
+        if (_isBusy) return;
+
         BatchInputBox.Text = string.Join(Environment.NewLine,
         [
             "first_name,middle_name,last_name,gender,birth_date,email,phone,program,year_level,status,student_type,lrn,student_id",
@@ -78,6 +91,8 @@ public sealed partial class StudentBatchIntakePage : Page
 
     private async void ImportFile_Click(object sender, RoutedEventArgs e)
     {
+        if (_isBusy) return;
+        var inputRevision = _inputRevision;
         var picker = new FileOpenPicker();
         picker.FileTypeFilter.Add(".csv");
         picker.FileTypeFilter.Add(".tsv");
@@ -93,6 +108,7 @@ public sealed partial class StudentBatchIntakePage : Page
             if (file is null) return;
 
             var text = await File.ReadAllTextAsync(file.Path);
+            if (_isBusy || inputRevision != _inputRevision) return;
             BatchInputBox.Text = text;
             InputStatsText.Text = $"Loaded {file.Name}. Click Validate Rows to inspect.";
             await RunValidationAsync();
@@ -105,8 +121,8 @@ public sealed partial class StudentBatchIntakePage : Page
 
     private void ClearInput_Click(object sender, RoutedEventArgs e)
     {
+        if (_isBusy) return;
         BatchInputBox.Text = "";
-        _parsedRows = [];
         _lastValidation = null;
         ValidationSection.Visibility = Visibility.Collapsed;
         CommitResultCard.Visibility = Visibility.Collapsed;
@@ -128,13 +144,15 @@ public sealed partial class StudentBatchIntakePage : Page
 
         _isBusy = true;
         ValidateButton.IsEnabled = false;
+        CommitButton.IsEnabled = false;
+        _lastValidation = null;
+        ValidationSection.Visibility = Visibility.Collapsed;
         CommitResultCard.Visibility = Visibility.Collapsed;
+        var inputRevision = _inputRevision;
 
         try
         {
             var (rows, parseErrors) = StudentManagementService.ParseDelimitedStudents(raw);
-            _parsedRows = rows;
-
             if (parseErrors.Count > 0)
             {
                 ParseErrorsBar.Message = string.Join(" · ", parseErrors.Take(4).Select(x => $"Row {x.RowNumber}: {x.Message}"));
@@ -154,6 +172,7 @@ public sealed partial class StudentBatchIntakePage : Page
 
             InputStatsText.Text = $"Parsed {rows.Count} student row(s). Running validation...";
             var res = await _studentService.ValidateBatchImportAsync(rows);
+            if (inputRevision != _inputRevision) return;
             if (!res.IsSuccess || res.Data is null)
             {
                 ShowBanner(InfoBarSeverity.Error, res.ErrorMessage ?? "Validation failed.");
@@ -169,6 +188,7 @@ public sealed partial class StudentBatchIntakePage : Page
         {
             _isBusy = false;
             ValidateButton.IsEnabled = true;
+            if (_lastValidation is not null) UpdateCommitButton(_lastValidation);
         }
     }
 
@@ -179,13 +199,12 @@ public sealed partial class StudentBatchIntakePage : Page
         KpiErrorsText.Text = val.Summary.Errors.ToString();
         KpiDuplicatesText.Text = val.Summary.Duplicates.ToString();
 
-        var committable = val.Rows.Count(r => r.Valid && (SkipDuplicatesCheck.IsChecked != true || !r.IsDuplicate));
-        CommitButton.IsEnabled = committable > 0;
-        CommitButtonText.Text = $"Commit {committable} Valid Row{(committable == 1 ? "" : "s")}";
+        UpdateCommitButton(val);
 
         PreviewRowsPanel.Children.Clear();
         foreach (var row in val.Rows)
         {
+            var student = row.Normalized;
             var card = new Border
             {
                 Padding = new Thickness(12, 8, 12, 8),
@@ -224,13 +243,13 @@ public sealed partial class StudentBatchIntakePage : Page
 
             var nameStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
             nameStack.Children.Add(new TextBlock { Text = row.FullName, FontSize = 12.5, FontWeight = FontWeights.SemiBold });
-            nameStack.Children.Add(new TextBlock { Text = $"{row.Email ?? "No email"} · {row.Phone ?? "No phone"}", FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
+            nameStack.Children.Add(new TextBlock { Text = $"{student.Email ?? "No email"} · {student.Phone ?? "No phone"}", FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
             Grid.SetColumn(nameStack, 2);
             g.Children.Add(nameStack);
 
             var progStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
-            progStack.Children.Add(new TextBlock { Text = row.ProgramLabel, FontSize = 12, FontWeight = FontWeights.Medium });
-            progStack.Children.Add(new TextBlock { Text = $"{StudentManagementService.FormatYearLabel(row.AcademicYear)} · {StudentManagementService.FormatStatusLabel(row.Status)}", FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush") });
+            progStack.Children.Add(new TextBlock { Text = student.ProgramLabel ?? "—", FontSize = 12, FontWeight = FontWeights.Medium });
+            progStack.Children.Add(new TextBlock { Text = $"{StudentManagementService.FormatYearLabel(student.AcademicYear ?? 0)} · {StudentManagementService.FormatStatusLabel(student.Status)}", FontSize = 11, Foreground = BrushOf("TextFillColorSecondaryBrush") });
             Grid.SetColumn(progStack, 3);
             g.Children.Add(progStack);
 
@@ -257,19 +276,28 @@ public sealed partial class StudentBatchIntakePage : Page
 
     private void SkipDuplicatesCheck_Changed(object sender, RoutedEventArgs e)
     {
-        if (_lastValidation is not null)
+        if (_lastValidation is not null) UpdateCommitButton(_lastValidation);
+    }
+
+    private void UpdateCommitButton(BatchValidateResponseDto preview)
+    {
+        var skipDuplicates = SkipDuplicatesCheck.IsChecked == true;
+        var committable = preview.Rows.Count(row => row.Valid && (!skipDuplicates || !row.IsDuplicate));
+        CommitButton.IsEnabled = committable > 0 && !_isBusy;
+        if (!_isBusy)
         {
-            var committable = _lastValidation.Rows.Count(r => r.Valid && (SkipDuplicatesCheck.IsChecked != true || !r.IsDuplicate));
-            CommitButton.IsEnabled = committable > 0 && !_isBusy;
             CommitButtonText.Text = $"Commit {committable} Valid Row{(committable == 1 ? "" : "s")}";
         }
     }
 
     private async void Commit_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBusy || _parsedRows.Count == 0 || _lastValidation is null) return;
+        if (_isBusy || _lastValidation is not { } preview) return;
 
-        var committable = _lastValidation.Rows.Count(r => r.Valid && (SkipDuplicatesCheck.IsChecked != true || !r.IsDuplicate));
+        var skipDuplicates = SkipDuplicatesCheck.IsChecked == true;
+        var provisionPortals = ProvisionPortalsCheck.IsChecked == true;
+        var rows = preview.Rows.Where(row => row.Valid && (!skipDuplicates || !row.IsDuplicate)).ToList();
+        var committable = rows.Count;
         if (committable <= 0)
         {
             ShowBanner(InfoBarSeverity.Warning, "No valid rows are eligible to import with the current duplicate setting.");
@@ -279,23 +307,23 @@ public sealed partial class StudentBatchIntakePage : Page
         if (!await ActionModalHelper.ConfirmAsync(
             XamlRoot,
             $"Import {committable} Student{(committable == 1 ? "" : "s")}?",
-            $"Create {committable} validated student record(s) in KoAkademy?{(ProvisionPortalsCheck.IsChecked == true ? " Portal accounts will also be provisioned." : "")}",
+            $"Create {committable} validated student record(s) in KoAkademy?{(provisionPortals ? " Portal accounts will also be provisioned." : "")}",
             "Commit Import"))
         {
             return;
         }
 
+        if (_isBusy || !ReferenceEquals(preview, _lastValidation)) return;
+
         _isBusy = true;
         CommitButton.IsEnabled = false;
-        var origText = CommitButtonText.Text;
+        ValidateButton.IsEnabled = false;
+        BatchInputBox.IsReadOnly = true;
         CommitButtonText.Text = "Importing...";
         using var progress = _feedback.BeginProgress("Importing Students", $"Creating {committable} student record(s)...");
         try
         {
-            var res = await _studentService.CommitBatchImportAsync(
-                _parsedRows,
-                skipDuplicates: SkipDuplicatesCheck.IsChecked == true,
-                provisionPortals: ProvisionPortalsCheck.IsChecked == true);
+            var res = await _studentService.CommitBatchImportAsync(rows, skipDuplicates, provisionPortals);
 
             if (!res.IsSuccess || res.Data is null)
             {
@@ -304,16 +332,19 @@ public sealed partial class StudentBatchIntakePage : Page
                 PageInfoBar.Severity = InfoBarSeverity.Error;
                 PageInfoBar.Message = err;
                 PageInfoBar.IsOpen = true;
-                CommitButton.IsEnabled = true;
                 return;
             }
 
             var result = res.Data;
+            var activationFailures = result.ActivationFailed ?? [];
             CommitResultCard.Visibility = Visibility.Visible;
             CommitResultTitle.Text = $"Imported {result.CreatedCount} Student{(result.CreatedCount == 1 ? "" : "s")}";
-            CommitResultSubtitle.Text = result.FailedCount > 0
-                ? $"{result.CreatedCount} created · {result.FailedCount} skipped or failed."
-                : $"All {result.CreatedCount} validated student record(s) created cleanly.";
+            var summary = $"{result.CreatedCount} created · {result.FailedCount} skipped or failed";
+            if (activationFailures.Count > 0)
+            {
+                summary += $" · {activationFailures.Count} portal activation failures";
+            }
+            CommitResultSubtitle.Text = summary;
 
             CommitCreatedPanel.Children.Clear();
             foreach (var c in result.Created)
@@ -337,11 +368,11 @@ public sealed partial class StudentBatchIntakePage : Page
             }
 
             CommitFailedPanel.Children.Clear();
-            var failLines = new List<string>();
-            foreach (var f in result.Failed)
+            var failLines = result.Failed.Select(failure => $"Row #{failure.RowNumber} ({failure.Name}): {failure.Error}")
+                .Concat(activationFailures.Select(failure => $"Row #{failure.RowNumber} ({failure.FullName}), portal activation: {failure.Error}"))
+                .ToList();
+            foreach (var line in failLines)
             {
-                var line = $"Row #{f.RowNumber} ({f.Name}): {f.Error}";
-                failLines.Add(line);
                 CommitFailedPanel.Children.Add(new TextBlock
                 {
                     Text = line,
@@ -350,27 +381,23 @@ public sealed partial class StudentBatchIntakePage : Page
                 });
             }
 
-            if (result.CreatedCount > 0 && result.FailedCount == 0)
+            if (result.CreatedCount > 0 && failLines.Count == 0)
             {
                 var ok = $"Batch import completed: {result.CreatedCount} student(s) created.";
                 progress.CompleteSuccess("Batch Import Complete", ok, alsoWindowsToast: true, routeTag: "students");
                 PageInfoBar.Severity = InfoBarSeverity.Success;
                 PageInfoBar.Message = ok;
                 PageInfoBar.IsOpen = true;
-                _parsedRows = [];
                 _lastValidation = null;
-                CommitButton.IsEnabled = false;
             }
             else if (result.CreatedCount > 0)
             {
-                var warn = $"Imported {result.CreatedCount} student(s); {result.FailedCount} skipped or failed.";
+                var warn = summary;
                 progress.CompleteWarning("Partial Batch Import", warn, "View Failures", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Batch Import Failures", warn, failLines, isWarning: true));
                 PageInfoBar.Severity = InfoBarSeverity.Warning;
                 PageInfoBar.Message = warn;
                 PageInfoBar.IsOpen = true;
-                _parsedRows = [];
                 _lastValidation = null;
-                CommitButton.IsEnabled = false;
             }
             else
             {
@@ -379,13 +406,21 @@ public sealed partial class StudentBatchIntakePage : Page
                 PageInfoBar.Severity = InfoBarSeverity.Error;
                 PageInfoBar.Message = errMsg;
                 PageInfoBar.IsOpen = true;
-                CommitButton.IsEnabled = true;
             }
         }
         finally
         {
             _isBusy = false;
-            CommitButtonText.Text = _parsedRows.Count == 0 ? "Import Completed" : origText;
+            BatchInputBox.IsReadOnly = false;
+            ValidateButton.IsEnabled = true;
+            if (_lastValidation is null)
+            {
+                CommitButtonText.Text = "Import Completed";
+            }
+            else
+            {
+                UpdateCommitButton(_lastValidation);
+            }
         }
     }
 

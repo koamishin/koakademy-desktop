@@ -2969,7 +2969,12 @@ public sealed class StudentManagementService
             return ApiResult<string>.Success($"Student ID updated to {trimmed}.");
         }
 
-        return await UpdateStudentAsync(id, new UpdateStudentRequest(StudentId: trimmed), ct);
+        return await SendMutationAsync(
+            HttpMethod.Patch,
+            $"/api/v1/admin/students/{Uri.EscapeDataString(id)}/update-id",
+            new UpdateStudentIdRequest(trimmed),
+            StudentManagementJsonContext.Default.UpdateStudentIdRequest,
+            ct);
     }
 
     public async Task<ApiResult<string>> UndoStudentIdChangeAsync(string id, string changeLogId, CancellationToken ct = default)
@@ -2983,17 +2988,17 @@ public sealed class StudentManagementService
             }
 
             var cur = _previewDetails[idx];
-            var log = (cur.IdChanges ?? []).FirstOrDefault(c => c.Id == changeLogId);
+            var log = (cur.IdChanges ?? []).FirstOrDefault(c => c.Id == changeLogId && !c.IsUndone && c.NewStudentId == cur.StudentId);
             if (log is null)
             {
                 return ApiResult<string>.Failure("ID change log entry not found.");
             }
 
-            var remaining = (cur.IdChanges ?? []).Where(c => c.Id != changeLogId).ToList();
+            var history = (cur.IdChanges ?? []).Select(c => c.Id == changeLogId ? c with { IsUndone = true } : c).ToList();
             _previewDetails[idx] = cur with
             {
                 StudentId = log.OldStudentId,
-                IdChanges = remaining,
+                IdChanges = history,
                 AuditLogs = AppendAudit(cur.AuditLogs, "student_id_reverted", $"Reverted Student ID back to {log.OldStudentId}"),
                 UpdatedAt = "Just now",
             };
@@ -3027,9 +3032,14 @@ public sealed class StudentManagementService
             $"/api/v1/admin/students/courses/{Uri.EscapeDataString(courseId)}/subjects",
             StudentManagementJsonContext.Default.CourseCurriculumEnvelope,
             ct);
-        if (res.IsSuccess && res.Data?.Data is { Count: > 0 } directCurriculum)
+        if (res.IsSuccess && res.Data?.Data is { } directCurriculum)
         {
             return ApiResult<List<CourseCurriculumYearDto>>.Success(directCurriculum);
+        }
+
+        if (res.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed))
+        {
+            return ApiResult<List<CourseCurriculumYearDto>>.Failure(res.ErrorMessage ?? "Could not load target curriculum.", status: res.StatusCode);
         }
 
         var intakeRes = await SendGetAsync(
@@ -3448,9 +3458,13 @@ public sealed class StudentManagementService
             return ApiResult<string>.Success(isCleared ? "Student marked as cleared." : "Student marked as not cleared.");
         }
 
+        var encodedId = Uri.EscapeDataString(id);
+        var clearancePath = schoolYear is null && semester is null
+            ? $"/api/v1/admin/students/{encodedId}/clearance"
+            : $"/api/v1/admin/students/{encodedId}/grade-release-clearance";
         return await SendMutationAsync(
             HttpMethod.Post,
-            $"/api/v1/admin/students/{Uri.EscapeDataString(id)}/clearance",
+            clearancePath,
             new ManageClearanceRequest(isCleared, remarks, schoolYear, semester),
             StudentManagementJsonContext.Default.ManageClearanceRequest,
             ct);
@@ -3995,7 +4009,7 @@ public sealed class StudentManagementService
         return await SendMutationAsync(
             HttpMethod.Post,
             "/api/v1/admin/students/documents/bulk-remind",
-            new BulkRemindDocsRequest(studentIds, documentKey),
+            new BulkRemindDocsRequest(studentIds, documentKey is null ? null : MapSlotKeyToBackendDocumentType(documentKey)),
             StudentManagementJsonContext.Default.BulkRemindDocsRequest,
             ct);
     }
@@ -4140,7 +4154,8 @@ public sealed class StudentManagementService
         string action,
         string? reason = null,
         bool notifyStudent = true,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? expectedFileRevision = null)
     {
         if (IsOfflinePreview)
         {
@@ -4204,27 +4219,20 @@ public sealed class StudentManagementService
 
         try
         {
-            using var request = CreateRequest(HttpMethod.Post, $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}/documents/fixed/{Uri.EscapeDataString(slotKey)}/review");
+            var documentType = MapSlotKeyToBackendDocumentType(slotKey);
+            using var request = CreateRequest(HttpMethod.Post, $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}/documents/fixed/{Uri.EscapeDataString(documentType)}/review");
+            var payloadRequest = new ReviewDocumentSlotRequest(action, reason, notifyStudent, expectedFileRevision);
             request.Content = new StringContent(
-                JsonSerializer.Serialize(new ReviewDocumentSlotRequest(action, reason, notifyStudent), StudentManagementJsonContext.Default.ReviewDocumentSlotRequest),
+                JsonSerializer.Serialize(payloadRequest, StudentManagementJsonContext.Default.ReviewDocumentSlotRequest),
                 Encoding.UTF8,
                 "application/json");
             using var response = await _httpClient.SendAsync(request, ct);
 
-            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed && action is "verify" or "reject")
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
             {
-                var legacy = await SendMutationAsync(
-                    HttpMethod.Post,
-                    $"/api/v1/admin/records/documents/{Uri.EscapeDataString(slotKey)}/decide",
-                    new DecideDocumentRequest(action == "verify" ? "verified" : "rejected", reason),
-                    StudentManagementJsonContext.Default.DecideDocumentRequest,
-                    ct);
-                if (!legacy.IsSuccess)
-                {
-                    return ApiResult<StudentDocumentDossierDto>.Failure(legacy.ErrorMessage ?? "Could not review document.");
-                }
-                InvalidateCaches();
-                return await GetDocumentDossierAsync(studentId, ct);
+                return ApiResult<StudentDocumentDossierDto>.Failure(
+                    "The document slot is unavailable or this server does not support document review in Desktop.",
+                    status: response.StatusCode);
             }
 
             if (!response.IsSuccessStatusCode)
@@ -4314,7 +4322,7 @@ public sealed class StudentManagementService
         try
         {
             using var form = new MultipartFormDataContent();
-            form.Add(new StringContent(slotKey), "document_type");
+            form.Add(new StringContent(MapSlotKeyToBackendDocumentType(slotKey)), "document_type");
             form.Add(new StringContent("1"), "auto_verify");
             var byteContent = new ByteArrayContent(fileBytes);
             byteContent.Headers.ContentType = new MediaTypeHeaderValue(string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType);
@@ -4377,9 +4385,10 @@ public sealed class StudentManagementService
             return ApiResult<StudentDocumentDossierDto>.Success(nextDossier);
         }
 
+        var documentType = MapSlotKeyToBackendDocumentType(slotKey);
         var del = await SendEmptyMutationAsync(
             HttpMethod.Delete,
-            $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}/documents/fixed/{Uri.EscapeDataString(slotKey)}",
+            $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}/documents/fixed/{Uri.EscapeDataString(documentType)}",
             ct);
         return del.IsSuccess
             ? await GetDocumentDossierAsync(studentId, ct)
@@ -5149,9 +5158,11 @@ public sealed class StudentManagementService
                 Encoding.UTF8,
                 "application/json");
             using var response = await _httpClient.SendAsync(request, ct);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
             {
-                return ApiResult<BatchValidateResponseDto>.Success(ValidateBatchLocally(rows));
+                return ApiResult<BatchValidateResponseDto>.Failure(
+                    "This server does not support batch student import. Update the KoAkademy server or use batch import in the web app.",
+                    status: response.StatusCode);
             }
 
             if (!response.IsSuccessStatusCode)
@@ -5161,7 +5172,8 @@ public sealed class StudentManagementService
 
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             var data = await JsonSerializer.DeserializeAsync(stream, StudentManagementJsonContext.Default.BatchValidateResponseDto, ct);
-            return data is not null
+            return data?.Summary is not null && data.Rows is not null
+                && data.Rows.All(row => row.Normalized is not null && row.Errors is not null && row.Warnings is not null)
                 ? ApiResult<BatchValidateResponseDto>.Success(data)
                 : ApiResult<BatchValidateResponseDto>.Failure("Empty validation response.");
         }
@@ -5172,47 +5184,35 @@ public sealed class StudentManagementService
     }
 
     public async Task<ApiResult<BatchCommitResultDto>> CommitBatchImportAsync(
-        List<BatchInputRowDto> rows,
+        List<BatchValidatedRowDto> rows,
         bool skipDuplicates = true,
         bool provisionPortals = false,
         CancellationToken ct = default)
     {
         if (IsOfflinePreview)
         {
-            var validated = ValidateBatchLocally(rows);
             var created = new List<BatchCreatedStudentDto>();
             var failed = new List<BatchFailedRowDto>();
 
-            foreach (var row in validated.Rows)
+            foreach (var row in rows)
             {
-                if (!row.Valid)
-                {
-                    failed.Add(new BatchFailedRowDto(row.RowNumber, row.FullName, string.Join("; ", row.Errors)));
-                    continue;
-                }
-
-                if (row.IsDuplicate && skipDuplicates)
-                {
-                    failed.Add(new BatchFailedRowDto(row.RowNumber, row.FullName, "Skipped duplicate record"));
-                    continue;
-                }
-
-                int? courseId = int.TryParse(row.CourseId, out var cid) ? cid : 1;
+                var student = row.Normalized;
+                int? courseId = int.TryParse(student.CourseId, out var cid) ? cid : 1;
                 var createRes = await CreateStudentWithIdAsync(new CreateStudentRequest(
-                    StudentId: row.StudentId,
-                    Lrn: row.Lrn,
-                    FirstName: row.FirstName,
-                    MiddleName: row.MiddleName,
-                    LastName: row.LastName,
+                    StudentId: student.StudentId,
+                    Lrn: student.Lrn,
+                    FirstName: student.FirstName,
+                    MiddleName: student.MiddleName,
+                    LastName: student.LastName,
                     Suffix: null,
-                    StudentType: row.StudentType,
-                    Status: row.Status,
+                    StudentType: student.StudentType,
+                    Status: student.Status,
                     CourseId: courseId,
-                    AcademicYear: row.AcademicYear,
-                    Email: row.Email,
-                    Phone: row.Phone,
-                    Gender: row.Gender,
-                    BirthDate: row.BirthDate,
+                    AcademicYear: student.AcademicYear ?? 1,
+                    Email: student.Email,
+                    Phone: student.Phone,
+                    Gender: student.Gender,
+                    BirthDate: student.BirthDate,
                     Address: null,
                     Remarks: "Batch CSV intake",
                     ProvisionPortalAccount: provisionPortals,
@@ -5240,22 +5240,44 @@ public sealed class StudentManagementService
         try
         {
             using var request = CreateRequest(HttpMethod.Post, "/api/v1/admin/students/batch-import/commit");
+            var payload = new BatchCommitRequest(rows.Select(row => row.Normalized).ToList(), !skipDuplicates, provisionPortals);
             request.Content = new StringContent(
-                JsonSerializer.Serialize(new BatchCommitRequest(rows, skipDuplicates, provisionPortals), StudentManagementJsonContext.Default.BatchCommitRequest),
+                JsonSerializer.Serialize(payload, StudentManagementJsonContext.Default.BatchCommitRequest),
                 Encoding.UTF8,
                 "application/json");
             using var response = await _httpClient.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode)
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+            {
+                return ApiResult<BatchCommitResultDto>.Failure(
+                    "This server does not support batch student import. Update the KoAkademy server or use batch import in the web app.",
+                    status: response.StatusCode);
+            }
+
+            if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.UnprocessableEntity)
             {
                 return ApiResult<BatchCommitResultDto>.Failure(await ReadMessageAsync(response, ct), status: response.StatusCode);
             }
 
-            InvalidateCaches();
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            var data = await JsonSerializer.DeserializeAsync(stream, StudentManagementJsonContext.Default.BatchCommitResultDto, ct);
-            return data is not null
-                ? ApiResult<BatchCommitResultDto>.Success(data)
-                : ApiResult<BatchCommitResultDto>.Failure("Empty commit response.");
+            var body = await response.Content.ReadAsStringAsync(ct);
+            var data = JsonSerializer.Deserialize(body, StudentManagementJsonContext.Default.BatchCommitResultDto);
+            if (data?.Created is null || data.Failed is null)
+            {
+                return ApiResult<BatchCommitResultDto>.Failure(await ReadMessageAsync(response, ct), status: response.StatusCode);
+            }
+
+            if (data.CreatedCount > 0)
+            {
+                InvalidateCaches();
+            }
+
+            int OriginalRowNumber(int submittedRow) =>
+                submittedRow > 0 && submittedRow <= rows.Count ? rows[submittedRow - 1].RowNumber : submittedRow;
+
+            return ApiResult<BatchCommitResultDto>.Success(data with
+            {
+                Failed = data.Failed.Select(failure => failure with { RowNumber = OriginalRowNumber(failure.RowNumber) }).ToList(),
+                ActivationFailed = data.ActivationFailed?.Select(failure => failure with { RowNumber = OriginalRowNumber(failure.RowNumber) }).ToList(),
+            });
         }
         catch (Exception ex)
         {
@@ -5473,29 +5495,27 @@ public sealed class StudentManagementService
             else errorCount++;
 
             var yr = int.TryParse(r.YearLevel, out var parsedYr) ? Math.Clamp(parsedYr, 1, 12) : 1;
-            var fullName = string.Join(" ", new[] { r.FirstName, r.MiddleName, r.LastName }.Where(s => !string.IsNullOrWhiteSpace(s)));
-
             validatedRows.Add(new BatchValidatedRowDto(
                 RowNumber: i + 1,
                 Valid: isValid,
-                IsDuplicate: isDup,
                 Errors: errors,
                 Warnings: warnings,
-                FullName: string.IsNullOrWhiteSpace(fullName) ? $"Row {i + 1}" : fullName,
-                StudentType: string.IsNullOrWhiteSpace(r.StudentType) ? "college" : r.StudentType.ToLowerInvariant(),
-                StudentId: r.StudentId,
-                Lrn: r.Lrn,
-                FirstName: r.FirstName,
-                MiddleName: r.MiddleName,
-                LastName: r.LastName,
-                Gender: string.IsNullOrWhiteSpace(r.Gender) ? "Male" : r.Gender,
-                BirthDate: r.BirthDate,
-                Email: r.Email,
-                Phone: r.Phone,
-                CourseId: matchedCourse?.Id ?? "1",
-                ProgramLabel: matchedCourse?.Code ?? "BSCS",
-                AcademicYear: yr,
-                Status: string.IsNullOrWhiteSpace(r.Status) ? "enrolled" : r.Status.ToLowerInvariant()));
+                Normalized: new BatchNormalizedRowDto(
+                    StudentType: string.IsNullOrWhiteSpace(r.StudentType) ? "college" : r.StudentType.ToLowerInvariant(),
+                    StudentId: r.StudentId,
+                    Lrn: r.Lrn,
+                    FirstName: r.FirstName,
+                    MiddleName: r.MiddleName,
+                    LastName: r.LastName,
+                    Gender: string.IsNullOrWhiteSpace(r.Gender) ? "Male" : r.Gender,
+                    BirthDate: r.BirthDate,
+                    Email: r.Email,
+                    Phone: r.Phone,
+                    CourseId: matchedCourse?.Id ?? "1",
+                    ProgramLabel: matchedCourse?.Code ?? "BSCS",
+                    AcademicYear: yr,
+                    Status: string.IsNullOrWhiteSpace(r.Status) ? "enrolled" : r.Status.ToLowerInvariant()),
+                Duplicate: isDup));
         }
 
         return new BatchValidateResponseDto(
@@ -6202,9 +6222,9 @@ public sealed class StudentManagementService
 
         var official = new List<StudentOfficialDocumentDto>
         {
-            new("cor", "Certificate of Registration (COR)", "Official study load & term enrollment certificate.", $"/api/v1/admin/students/{studentId}/documents/cor"),
-            new("soa", "Statement of Account (SOA)", "Itemized tuition assessment, payments & remaining balance.", $"/api/v1/admin/students/{studentId}/tuition/soa"),
-            new("tor", "Transcript of Records (TOR)", "Official academic checklist & completed grade transcript.", $"/api/v1/admin/students/{studentId}/documents/tor"),
+            new("tor", "Transcript of Records (TOR)", "Official academic checklist & completed grade transcript.", $"/api/v1/admin/students/{studentId}/tor"),
+            new("soa", "Statement of Account (SOA)", "Itemized tuition assessment, payments & remaining balance.", $"/api/v1/admin/students/{studentId}/soa"),
+            new("export_zip", "Student Documents Archive (ZIP)", "Download all uploaded student documents as a ZIP archive.", $"/api/v1/admin/students/{studentId}/documents/export-zip"),
         };
 
         var dynamicDocs = !allMissing && studentId == "1"

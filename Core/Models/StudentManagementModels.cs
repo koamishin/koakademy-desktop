@@ -531,7 +531,8 @@ public sealed record StudentIdChangeLogDto(
     [property: JsonPropertyName("old_student_id")] string OldStudentId,
     [property: JsonPropertyName("new_student_id")] string NewStudentId,
     [property: JsonPropertyName("changed_by")] string ChangedBy,
-    [property: JsonPropertyName("changed_at")] string ChangedAt)
+    [property: JsonPropertyName("changed_at")] string ChangedAt,
+    [property: JsonPropertyName("is_undone")] bool IsUndone = false)
 {
     public string Label => $"{OldStudentId} → {NewStudentId} ({ChangedAt})";
 }
@@ -575,10 +576,11 @@ public sealed record StudentDocumentSlotDto(
     [property: JsonPropertyName("waiver_reason")] string? WaiverReason,
     [property: JsonPropertyName("preview_url")] string? PreviewUrl,
     [property: JsonPropertyName("download_url")] string? DownloadUrl,
-    [property: JsonPropertyName("history")] List<StudentDocumentHistoryEntryDto>? History = null);
+    [property: JsonPropertyName("history")] List<StudentDocumentHistoryEntryDto>? History = null,
+    [property: JsonPropertyName("file_revision")] string? FileRevision = null);
 
 public sealed record StudentDynamicDocumentDto(
-    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string Id,
     [property: JsonPropertyName("type")] string Type,
     [property: JsonPropertyName("file_name")] string FileName,
     [property: JsonPropertyName("mime_type")] string? MimeType,
@@ -643,7 +645,7 @@ public sealed record StudentDocumentsKpisDto(
     [property: JsonPropertyName("rejected_count")] int RejectedCount);
 
 public sealed record StudentDocumentMatrixRowDto(
-    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string Id,
     [property: JsonPropertyName("student_id")] string StudentId,
     [property: JsonPropertyName("full_name")] string FullName,
     [property: JsonPropertyName("email")] string Email,
@@ -685,7 +687,7 @@ public sealed record StudentRecordDocumentsEnvelope(
 // ============================================================================
 
 public sealed record DuplicateStudentCardDto(
-    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string Id,
     [property: JsonPropertyName("student_id")] string StudentId,
     [property: JsonPropertyName("full_name")] string FullName,
     [property: JsonPropertyName("email")] string Email,
@@ -724,10 +726,14 @@ public sealed record DuplicateTransferCountsDto(
     [property: JsonPropertyName("tuition_ledgers_count")] int TuitionLedgersCount,
     [property: JsonPropertyName("transactions_count")] int TransactionsCount,
     [property: JsonPropertyName("clearances_count")] int ClearancesCount,
-    [property: JsonPropertyName("attendance_records_count")] int AttendanceRecordsCount)
+    [property: JsonPropertyName("attendance_records_count")] int AttendanceRecordsCount,
+    [property: JsonPropertyName("documents_count")] int DocumentsCount = 0,
+    [property: JsonPropertyName("holds_count")] int HoldsCount = 0,
+    [property: JsonPropertyName("status_records_count")] int StatusRecordsCount = 0)
 {
     public int Total => EnrollmentsCount + SubjectEnrollmentsCount + ClassEnrollmentsCount +
-                        TuitionLedgersCount + TransactionsCount + ClearancesCount + AttendanceRecordsCount;
+                        TuitionLedgersCount + TransactionsCount + ClearancesCount + AttendanceRecordsCount +
+                        DocumentsCount + HoldsCount + StatusRecordsCount;
 }
 
 public sealed record DuplicateTransferPreviewDto(
@@ -766,10 +772,17 @@ public sealed record BatchInputRowDto(
 public sealed record BatchValidatedRowDto(
     [property: JsonPropertyName("row_number")] int RowNumber,
     [property: JsonPropertyName("valid")] bool Valid,
-    [property: JsonPropertyName("is_duplicate")] bool IsDuplicate,
     [property: JsonPropertyName("errors")] List<string> Errors,
     [property: JsonPropertyName("warnings")] List<string> Warnings,
-    [property: JsonPropertyName("full_name")] string FullName,
+    [property: JsonPropertyName("normalized")] BatchNormalizedRowDto Normalized,
+    [property: JsonPropertyName("is_duplicate")] bool? Duplicate = null)
+{
+    public bool IsDuplicate => Duplicate ?? Warnings.Count > 0;
+    public string FullName => string.Join(" ", new[] { Normalized.FirstName, Normalized.MiddleName, Normalized.LastName }
+        .Where(part => !string.IsNullOrWhiteSpace(part)));
+}
+
+public sealed record BatchNormalizedRowDto(
     [property: JsonPropertyName("student_type")] string StudentType,
     [property: JsonPropertyName("student_id")] string? StudentId,
     [property: JsonPropertyName("lrn")] string? Lrn,
@@ -780,10 +793,11 @@ public sealed record BatchValidatedRowDto(
     [property: JsonPropertyName("birth_date")] string? BirthDate,
     [property: JsonPropertyName("email")] string? Email,
     [property: JsonPropertyName("phone")] string? Phone,
-    [property: JsonPropertyName("course_id")] string? CourseId,
-    [property: JsonPropertyName("program_label")] string ProgramLabel,
-    [property: JsonPropertyName("academic_year")] int AcademicYear,
-    [property: JsonPropertyName("status")] string Status);
+    [property: JsonPropertyName("course_id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? CourseId,
+    [property: JsonPropertyName("program_label")] string? ProgramLabel,
+    [property: JsonPropertyName("academic_year")] int? AcademicYear,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("shs_strand_id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string? ShsStrandId = null);
 
 public sealed record BatchValidateSummaryDto(
     [property: JsonPropertyName("total")] int Total,
@@ -796,8 +810,8 @@ public sealed record BatchValidateResponseDto(
     [property: JsonPropertyName("rows")] List<BatchValidatedRowDto> Rows);
 
 public sealed record BatchCreatedStudentDto(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("student_id")] string StudentId,
+    [property: JsonPropertyName("id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string Id,
+    [property: JsonPropertyName("student_id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string StudentId,
     [property: JsonPropertyName("full_name")] string FullName);
 
 public sealed record BatchFailedRowDto(
@@ -809,17 +823,23 @@ public sealed record BatchCommitResultDto(
     [property: JsonPropertyName("created_count")] int CreatedCount,
     [property: JsonPropertyName("failed_count")] int FailedCount,
     [property: JsonPropertyName("created")] List<BatchCreatedStudentDto> Created,
-    [property: JsonPropertyName("failed")] List<BatchFailedRowDto> Failed);
+    [property: JsonPropertyName("failed")] List<BatchFailedRowDto> Failed,
+    [property: JsonPropertyName("activation_failed")] List<BatchActivationFailureDto>? ActivationFailed = null);
+
+public sealed record BatchActivationFailureDto(
+    [property: JsonPropertyName("row_number")] int RowNumber,
+    [property: JsonPropertyName("full_name")] string FullName,
+    [property: JsonPropertyName("error")] string Error);
 
 // ============================================================================
 // Course Shift Curriculum Models
 // ============================================================================
 
 public sealed record CourseCurriculumSubjectDto(
-    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("id"), JsonConverter(typeof(FlexibleStringJsonConverter))] string Id,
     [property: JsonPropertyName("code")] string Code,
     [property: JsonPropertyName("title")] string Title,
-    [property: JsonPropertyName("units")] double Units);
+    [property: JsonPropertyName("units"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] double Units);
 
 public sealed record CourseCurriculumSemesterDto(
     [property: JsonPropertyName("semester")] int Semester,
@@ -1029,14 +1049,11 @@ public sealed record PlaceHoldRequest(
 public sealed record ReleaseHoldRequest(
     [property: JsonPropertyName("note")] string? Note = null);
 
-public sealed record DecideDocumentRequest(
-    [property: JsonPropertyName("decision")] string Decision,
-    [property: JsonPropertyName("reason")] string? Reason = null);
-
 public sealed record ReviewDocumentSlotRequest(
     [property: JsonPropertyName("action")] string Action, // verify | reject | physical | waive | reset
     [property: JsonPropertyName("reason")] string? Reason = null,
-    [property: JsonPropertyName("notify_student")] bool NotifyStudent = true);
+    [property: JsonPropertyName("notify_student")] bool NotifyStudent = true,
+    [property: JsonPropertyName("expected_file_revision")] string? ExpectedFileRevision = null);
 
 public sealed record ProvisionPortalAccountRequest(
     [property: JsonPropertyName("email")] string? Email = null,
@@ -1103,9 +1120,9 @@ public sealed record BatchValidateRequest(
     [property: JsonPropertyName("rows")] List<BatchInputRowDto> Rows);
 
 public sealed record BatchCommitRequest(
-    [property: JsonPropertyName("rows")] List<BatchInputRowDto> Rows,
-    [property: JsonPropertyName("skip_duplicates")] bool SkipDuplicates = true,
-    [property: JsonPropertyName("provision_portals")] bool ProvisionPortals = false);
+    [property: JsonPropertyName("rows")] List<BatchNormalizedRowDto> Rows,
+    [property: JsonPropertyName("allow_duplicates")] bool AllowDuplicates,
+    [property: JsonPropertyName("provision_portal_accounts")] bool ProvisionPortalAccounts);
 
 public sealed record SimpleMessageResponse(
     [property: JsonPropertyName("message")] string? Message,
@@ -1154,7 +1171,6 @@ public sealed record StudentDraftStorageModel(
 [JsonSerializable(typeof(RetryEnrollmentRequest))]
 [JsonSerializable(typeof(PlaceHoldRequest))]
 [JsonSerializable(typeof(ReleaseHoldRequest))]
-[JsonSerializable(typeof(DecideDocumentRequest))]
 [JsonSerializable(typeof(ReviewDocumentSlotRequest))]
 [JsonSerializable(typeof(ProvisionPortalAccountRequest))]
 [JsonSerializable(typeof(SaveSubjectGradeRequest))]

@@ -144,12 +144,12 @@ public sealed partial class StudentDocumentsPage : Page
 
         StudioTabChecklistText.Text = $"Required Checklist ({_dossier.Slots.Count})";
         StudioTabVaultText.Text = $"Additional Vault ({_dossier.DynamicDocuments.Count})";
-        StudioTabOfficialText.Text = $"Official Registrar PDFs ({_dossier.OfficialDocuments.Count})";
         ApplyStudioTabSelection();
 
         RenderFixedSlots(_dossier.Slots);
         RenderDynamicDocs(_dossier.DynamicDocuments);
-        RenderOfficialDocs(_dossier.OfficialDocuments);
+        var officialCount = RenderOfficialDocs(_dossier.OfficialDocuments);
+        StudioTabOfficialText.Text = $"Official Registrar PDFs ({officialCount})";
     }
 
     private void StudioTab_Click(object sender, RoutedEventArgs e)
@@ -358,7 +358,7 @@ public sealed partial class StudentDocumentsPage : Page
                     },
                 },
             };
-            verBtn.Click += async (_, _) => await ReviewSlotAsync(capturedSlot.Key, "verify", null, true);
+            verBtn.Click += async (_, _) => await ReviewSlotAsync(capturedSlot.Key, "verify", null, true, capturedSlot.FileRevision);
             row1.Children.Add(verBtn);
         }
 
@@ -394,7 +394,7 @@ public sealed partial class StudentDocumentsPage : Page
         if (slot.Status != "verified")
         {
             var mVerify = SemanticIconHelper.CreateMenuItem("Verify Document", "\uE73E", SemanticIconTone.Emerald);
-            mVerify.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "verify", null, true);
+            mVerify.Click += async (_, _) => await ReviewSlotAsync(slot.Key, "verify", null, true, slot.FileRevision);
             flyout.Items.Add(mVerify);
         }
 
@@ -639,7 +639,7 @@ public sealed partial class StudentDocumentsPage : Page
         }
     }
 
-    private void RenderOfficialDocs(List<StudentOfficialDocumentDto> docs)
+    private int RenderOfficialDocs(List<StudentOfficialDocumentDto> docs)
     {
         var list = docs.Count > 0
             ? docs
@@ -647,8 +647,12 @@ public sealed partial class StudentDocumentsPage : Page
             [
                 new StudentOfficialDocumentDto("tor", "Transcript of Records (TOR)", "Official academic history, grades, and cumulative GWA.", $"/api/v1/admin/students/{_studentId}/tor"),
                 new StudentOfficialDocumentDto("soa", "Statement of Account (SOA)", "Tuition assessment breakdown, payments, and remaining balance.", $"/api/v1/admin/students/{_studentId}/soa"),
-                new StudentOfficialDocumentDto("schedule", "Study Schedule / Class Load", "Current term enrolled subjects and weekly timetable.", $"/api/v1/admin/students/{_studentId}/schedule"),
             ];
+        if (_detail is not null)
+        {
+            list = [.. list.Where(doc => doc.Key != "schedule"), new StudentOfficialDocumentDto(
+                "schedule", "Study Schedule / Class Load", "Current term enrolled subjects and weekly timetable.", "")];
+        }
 
         OfficialDocsGrid.Children.Clear();
         OfficialDocsGrid.ColumnDefinitions.Clear();
@@ -678,18 +682,10 @@ public sealed partial class StudentDocumentsPage : Page
             {
                 Height = 28,
                 Padding = new Thickness(10, 0, 10, 0),
-                Content = SemanticIconHelper.CreateActionContent("Preview / Print PDF", "\uE749", SemanticIconTone.Amber, 11, 11.5, spacing: 5),
+                Content = SemanticIconHelper.CreateActionContent(
+                    doc.Key == "export_zip" ? "Download ZIP" : "Preview / Print PDF", "\uE749", SemanticIconTone.Amber, 11, 11.5, spacing: 5),
             };
-            btn.Click += async (_, _) => await PreviewUrlAsync(
-                doc.Url,
-                $"{doc.Key}_{_detail?.StudentId ?? _studentId}.pdf",
-                $"{doc.Label} — {_detail?.FullName ?? "Student"}",
-                [
-                    doc.Label.ToUpperInvariant(),
-                    $"Student: {_detail?.FullName ?? _studentId} · ID: {_detail?.StudentId ?? ""}",
-                    $"Program: {_detail?.Program ?? ""} · {_detail?.YearLevel ?? ""}",
-                    doc.Description,
-                ]);
+            btn.Click += async (_, _) => await ActionModalHelper.RunButtonBusyAsync(btn, "Preparing...", () => OpenOfficialDocumentAsync(doc));
             sp.Children.Add(btn);
             card.Child = sp;
 
@@ -697,15 +693,56 @@ public sealed partial class StudentDocumentsPage : Page
             Grid.SetColumn(card, i % cols);
             OfficialDocsGrid.Children.Add(card);
         }
+
+        return list.Count;
+    }
+
+    private async Task OpenOfficialDocumentAsync(StudentOfficialDocumentDto doc)
+    {
+        var detail = _detail;
+        var studentNumber = detail?.StudentId ?? _studentId;
+        var title = $"{doc.Label} — {detail?.FullName ?? "Student"}";
+        try
+        {
+            if (doc.Key == "schedule" && detail is not null)
+            {
+                var term = string.IsNullOrWhiteSpace(detail.CurrentSchoolYear)
+                    ? "Current Term" : $"{detail.CurrentSchoolYear} · Semester {detail.CurrentSemester}";
+                var schedule = await _documentService.RenderStudentScheduleAsync(detail, detail.EnrolledClasses ?? [], term);
+                await new DocumentPreviewDialog(schedule) { XamlRoot = XamlRoot }.ShowAsync();
+                return;
+            }
+
+            if (doc.Key == "export_zip")
+            {
+                var archive = await _documentService.FetchDocumentAsync(doc.Url, $"Documents_{studentNumber}.zip", title);
+                if (!archive.IsSuccess || !archive.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowBanner(InfoBarSeverity.Error, archive.ErrorMessage ?? "A ZIP archive is available only from the connected server.");
+                    return;
+                }
+
+                var path = await DesktopDocumentService.SaveToDownloadsAsync(archive.Bytes, archive.FileName);
+                _feedback.ShowSuccess("Documents Downloaded", "The ZIP archive was saved to Downloads.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
+                return;
+            }
+
+            await PreviewUrlAsync(doc.Url, $"{doc.Key}_{studentNumber}.pdf", title,
+                [doc.Label, $"Student: {detail?.FullName ?? _studentId} · ID: {studentNumber}", doc.Description]);
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, $"Could not open {doc.Label}: {ex.Message}");
+        }
     }
 
     // =========================================================================
     // ACTIONS & DIALOGS
     // =========================================================================
 
-    private async Task ReviewSlotAsync(string slotKey, string action, string? reason, bool notify)
+    private async Task ReviewSlotAsync(string slotKey, string action, string? reason, bool notify, string? fileRevision = null)
     {
-        var res = await _studentService.ReviewDocumentSlotAsync(_studentId, slotKey, action, reason, notify);
+        var res = await _studentService.ReviewDocumentSlotAsync(_studentId, slotKey, action, reason, notify, expectedFileRevision: fileRevision);
         if (res.IsSuccess && res.Data is not null)
         {
             _dossier = res.Data;
