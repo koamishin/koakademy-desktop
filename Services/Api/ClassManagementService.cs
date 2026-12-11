@@ -628,7 +628,8 @@ public sealed class ClassManagementService
     public async Task<ApiResult<List<ClassEnrollmentResourceDto>>> GetClassEnrollmentsAsync(
         int classId,
         bool forceRefresh = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool requireCompleteRoster = false)
     {
         if (IsOfflinePreview)
         {
@@ -641,7 +642,8 @@ public sealed class ClassManagementService
         }
 
         var cacheKey = $"{ScopeKey}|{classId}";
-        if (!forceRefresh && EnrollmentsCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+        if (!forceRefresh && !requireCompleteRoster
+            && EnrollmentsCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
         {
             return ApiResult<List<ClassEnrollmentResourceDto>>.Success(cached.Data);
         }
@@ -653,10 +655,36 @@ public sealed class ClassManagementService
 
         if (res.IsSuccess)
         {
-            var list = res.Data?.Data ?? [];
+            var list = res.Data?.Data?.ToList() ?? [];
+            var meta = res.Data?.Meta;
+            const string incomplete = "The full class roster could not be loaded. Refresh and try again.";
+
+            if (requireCompleteRoster && (res.Data?.Data is null || meta is null || meta.CurrentPage != 1 || meta.LastPage < 1))
+                return ApiResult<List<ClassEnrollmentResourceDto>>.Failure(incomplete);
+
+            // Laravel's roster resource includes last_page, but does not include has_more.
+            // Only cache after every page succeeds.
+            for (var page = 2; meta is not null && page <= meta.LastPage; page++)
+            {
+                var next = await SendGetAsync(
+                    $"/api/class-enrollments/class/{classId}?per_page=100&page={page}",
+                    ClassManagementJsonContext.Default.ClassEnrollmentCollectionEnvelope,
+                    ct);
+                if (!next.IsSuccess || next.Data?.Data is not { } pageRows || next.Data.Meta?.CurrentPage != page)
+                    return ApiResult<List<ClassEnrollmentResourceDto>>.Failure(next.ErrorMessage ?? incomplete, status: next.StatusCode);
+                list.AddRange(pageRows);
+            }
+
+            if (requireCompleteRoster && (list.Count != meta!.Total
+                || list.Any(row => row.ClassId != classId) || list.Select(row => row.Id).Distinct().Count() != list.Count))
+                return ApiResult<List<ClassEnrollmentResourceDto>>.Failure(incomplete);
+
             EnrollmentsCache[cacheKey] = (list, DateTimeOffset.UtcNow.Add(EnrollmentsTtl));
             return ApiResult<List<ClassEnrollmentResourceDto>>.Success(list);
         }
+
+        if (requireCompleteRoster)
+            return ApiResult<List<ClassEnrollmentResourceDto>>.Failure(res.ErrorMessage ?? "Could not load the complete class roster.", status: res.StatusCode);
 
         // Graceful fallback to /api/v1/admin/records/classes/{classId} roster if /api/class-enrollments is restricted
         var detailRes = await SendGetAsync(
@@ -783,27 +811,7 @@ public sealed class ClassManagementService
             ? releaseRes.Data?.Data?.FirstOrDefault(r => string.Equals(r.Id, detail.Id, StringComparison.OrdinalIgnoreCase))
             : null;
 
-        var schedules = enrichedRow?.Schedules ?? [];
-        if (detail.Schedules is { } detailSlots)
-        {
-            schedules = detailSlots.Select(s => new CampusScheduleSlotDto(
-                Id: s.Id,
-                ClassId: detail.Id,
-                Day: s.Day,
-                RoomId: s.RoomId,
-                StartTime24: s.StartTime24,
-                EndTime24: s.EndTime24,
-                TimeRange: s.TimeRange,
-                SubjectCode: detail.SubjectCode,
-                SubjectTitle: detail.SubjectTitle,
-                Section: detail.Section,
-                FacultyName: detail.FacultyName,
-                RoomName: s.RoomName,
-                Building: s.Building,
-                DeliveryMode: s.DeliveryMode,
-                DeliveryModeRaw: s.DeliveryModeRaw,
-                Status: s.Status)).ToList();
-        }
+        var schedules = ClassDossierSchedule.ResolveSlots(detail, enrichedRow?.Schedules);
 
         var siblings = snapData?.Classes
             .Where(c => string.Equals(c.SubjectCode, detail.SubjectCode, StringComparison.OrdinalIgnoreCase))
@@ -822,7 +830,7 @@ public sealed class ClassManagementService
             AllCampusSchedules: snapData?.CampusSchedules ?? [],
             HasConflict: enrichedRow?.HasAnyConflict ?? false,
             ConflictSummary: enrichedRow?.ConflictSummary,
-            ScheduledHours: enrichedRow?.ScheduledHours ?? 0));
+            ScheduledHours: ClassDossierSchedule.WeeklyHours(schedules)));
     }
 
     public static ClassGradeStatisticsDto? ComputeLocalGradeStatistics(

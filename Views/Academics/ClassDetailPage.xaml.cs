@@ -4,6 +4,7 @@ using System.Text;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
@@ -16,7 +17,10 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.Storage;
+using Windows.Storage.Pickers;
 using Windows.System;
+using WinRT.Interop;
 
 namespace KoAkademyDesktop.Views.Academics;
 
@@ -32,6 +36,7 @@ public sealed partial class ClassDetailPage : Page
 
     private string _rosterStatusFilter = "all";
     private string _rosterSearchText = string.Empty;
+    private bool _exportingRosterExcel;
     private readonly HashSet<int> _selectedGradeEnrollmentIds = [];
     private readonly Dictionary<int, (TextBox Prelim, TextBox Midterm, TextBox Finals)> _gradeInputs = [];
 
@@ -258,11 +263,8 @@ public sealed partial class ClassDetailPage : Page
 
         RosterRowsPanel.Children.Clear();
         var q = _rosterSearchText.Trim();
-        var filtered = _bundle.Enrollments.Where(e =>
-            (_rosterStatusFilter == "all" || string.Equals(e.NormalizedStatus, _rosterStatusFilter, StringComparison.OrdinalIgnoreCase))
-            && (string.IsNullOrEmpty(q)
-                || e.StudentName.Contains(q, StringComparison.OrdinalIgnoreCase)
-                || e.StudentNumber.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
+        var filtered = _bundle.Enrollments.Where(e => MatchesRosterFilter(e, _rosterStatusFilter, q)).ToList();
+        ExportRosterExcelButton.IsEnabled = filtered.Count > 0 && !_exportingRosterExcel;
 
         if (filtered.Count == 0)
         {
@@ -572,16 +574,7 @@ public sealed partial class ClassDetailPage : Page
         }
 
         // Visual Weekly Timetable
-        var dtoSlots = _bundle.Schedules.Select(s => new ScheduleSlotDto(
-            Day: ScheduleConflictEngine.NormalizeDay(s.Day),
-            StartTime: s.StartTime24 ?? s.StartTime ?? string.Empty,
-            EndTime: s.EndTime24 ?? s.EndTime ?? string.Empty,
-            TimeRange: s.TimeRange,
-            Room: s.RoomName,
-            DeliveryMode: s.DeliveryModeRaw,
-            DeliveryLabel: s.DeliveryMode,
-            IsOnline: s.IsOnline,
-            ChecksTimeConflicts: s.IsActiveSlot && !s.IsOnline)).ToList();
+        var dtoSlots = _bundle.Schedules.Select(ClassDossierSchedule.ToTimetableSlot).ToList();
 
         var input = new TimetableSubjectInput(
             _bundle.Detail.Id,
@@ -990,6 +983,112 @@ public sealed partial class ClassDetailPage : Page
         if (!string.IsNullOrWhiteSpace(url))
         {
             await Launcher.LaunchUriAsync(new Uri(url));
+        }
+    }
+
+    private static bool MatchesRosterFilter(ClassEnrollmentResourceDto enrollment, string status, string query) =>
+        (status == "all" || string.Equals(enrollment.NormalizedStatus, status, StringComparison.OrdinalIgnoreCase))
+        && (string.IsNullOrEmpty(query)
+            || enrollment.StudentName.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || enrollment.StudentNumber.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    private async void ExportRosterExcelButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_exportingRosterExcel || _bundle is not { } bundle || XamlRoot is not { } root
+            || App.MainWindowInstance is not { } owner) return;
+
+        var account = _session.User;
+        var campusContext = _session.Context;
+        var server = _session.ActiveServer;
+        var classId = _classId;
+        var filter = _rosterStatusFilter;
+        var query = _rosterSearchText.Trim();
+        bool CanContinue() => IsLoaded && ReferenceEquals(XamlRoot, root) && _session.IsAuthenticated
+            && !owner.IsWorkstationLocked && _classId == classId && ReferenceEquals(_bundle, bundle)
+            && ReferenceEquals(_session.ActiveServer, server) && ReferenceEquals(_session.User, account)
+            && ReferenceEquals(_session.Context, campusContext);
+
+        if (!CanContinue()) return;
+        _exportingRosterExcel = true;
+        ExportRosterExcelButton.IsEnabled = false;
+        try
+        {
+            // The detail endpoint has a capped preview roster; never use it for a workbook.
+            var result = await _classService.GetClassEnrollmentsAsync(classId, forceRefresh: true, requireCompleteRoster: true);
+            if (!CanContinue()) return;
+            if (!result.IsSuccess || result.Data is null)
+            {
+                ShowFeedback("Could not load the complete class roster. No Excel file was saved.", InfoBarSeverity.Error);
+                return;
+            }
+
+            var rows = result.Data.Where(row => MatchesRosterFilter(row, filter, query)).ToList();
+            if (rows.Count == 0)
+            {
+                ShowFeedback("No students match the current roster filters.", InfoBarSeverity.Informational);
+                return;
+            }
+
+            var options = new FlowWrapPanel { HorizontalSpacing = 14, VerticalSpacing = 3 };
+            var checks = ClassRosterExcel.Columns.Select(column =>
+                (Column: column, Box: new CheckBox { Content = column.Label, IsChecked = column.IncludeByDefault, MinWidth = 138 })).ToArray();
+            var content = new StackPanel { Spacing = 12 };
+            content.Children.Add(new TextBlock
+            {
+                Text = $"Export {rows.Count} roster row(s) matching the current status and search filters. Choose the columns to include.",
+                TextWrapping = TextWrapping.Wrap,
+            });
+            content.Children.Add(options);
+            var dialog = new ContentDialog
+            {
+                Title = "Export roster to Excel",
+                XamlRoot = root,
+                Content = content,
+                PrimaryButtonText = "Choose save location",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            void UpdateSelection(object sender, RoutedEventArgs args) =>
+                dialog.IsPrimaryButtonEnabled = checks.Any(choice => choice.Box.IsChecked == true);
+            foreach (var (_, box) in checks)
+            {
+                options.Children.Add(box);
+                box.Checked += UpdateSelection;
+                box.Unchecked += UpdateSelection;
+            }
+
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !CanContinue()) return;
+            var selected = checks.Where(choice => choice.Box.IsChecked == true).Select(choice => choice.Column.Key);
+            using var workbook = new MemoryStream();
+            ClassRosterExcel.Write(workbook, selected, rows);
+
+            var invalid = Path.GetInvalidFileNameChars();
+            var fileName = string.Concat($"Roster_{bundle.Detail.SubjectCode}_{bundle.Detail.Section}"
+                .Select(ch => char.IsWhiteSpace(ch) || invalid.Contains(ch) ? '_' : ch));
+            var picker = new FileSavePicker { SuggestedFileName = fileName.TrimEnd('.') };
+            picker.FileTypeChoices.Add("Excel workbook", [".xlsx"]);
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
+            var file = await picker.PickSaveFileAsync();
+            if (file is null || !CanContinue()) return;
+
+            await FileIO.WriteBytesAsync(file, workbook.ToArray());
+            if (CanContinue())
+            {
+                SetLocalFeedback($"Exported {rows.Count} roster row(s) to {file.Name}.", InfoBarSeverity.Success);
+                _feedback.ShowSuccess("Roster exported", $"Saved {file.Name}.", "Show in Folder",
+                    () => ActionModalHelper.OpenFolderAndSelectFile(file.Path));
+            }
+        }
+        catch (Exception)
+        {
+            if (CanContinue())
+                ShowFeedback("Could not save the roster workbook. Try again with a writable save location.", InfoBarSeverity.Error);
+        }
+        finally
+        {
+            _exportingRosterExcel = false;
+            ExportRosterExcelButton.IsEnabled = _bundle?.Enrollments.Any(
+                row => MatchesRosterFilter(row, _rosterStatusFilter, _rosterSearchText.Trim())) == true;
         }
     }
 

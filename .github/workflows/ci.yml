@@ -44,6 +44,12 @@ jobs:
       - name: Test Student Checklist GWA
         run: dotnet run --project tests/ChecklistGwa/ChecklistGwa.Tests.csproj
 
+      - name: Test class roster Excel export
+        run: dotnet run --project tests/ClassRosterExcel/ClassRosterExcel.Tests.csproj
+
+      - name: Test class dossier timetable
+        run: dotnet run --project tests/ClassDossierSchedule/ClassDossierSchedule.Tests.csproj
+
       - name: Restore dependencies
         run: |
           $ErrorActionPreference = 'Stop'
