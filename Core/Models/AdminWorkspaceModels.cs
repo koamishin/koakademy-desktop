@@ -11,7 +11,8 @@ public sealed record PaginationMetaDto(
     [property: JsonPropertyName("per_page")] int PerPage,
     [property: JsonPropertyName("total")] int Total,
     [property: JsonPropertyName("last_page")] int LastPage,
-    [property: JsonPropertyName("has_more")] bool HasMore);
+    [property: JsonPropertyName("has_more")] bool HasMore,
+    [property: JsonPropertyName("term_scope")] string? TermScope = null);
 
 public sealed record EnrollmentItemDto(
     [property: JsonPropertyName("id")] string Id,
@@ -158,7 +159,12 @@ public sealed record ClassScheduleSlotItemDto(
     [property: JsonPropertyName("time_range")] string TimeRange,
     [property: JsonPropertyName("room_name")] string? RoomName = null,
     [property: JsonPropertyName("building")] string? Building = null,
-    [property: JsonPropertyName("delivery_mode")] string? DeliveryMode = null);
+    [property: JsonPropertyName("delivery_mode")] string? DeliveryMode = null,
+    [property: JsonPropertyName("room_id")] string? RoomId = null,
+    [property: JsonPropertyName("start_time_24")] string? StartTime24 = null,
+    [property: JsonPropertyName("end_time_24")] string? EndTime24 = null,
+    [property: JsonPropertyName("delivery_mode_raw")] string? DeliveryModeRaw = null,
+    [property: JsonPropertyName("status")] string? Status = null);
 
 public sealed record ClassRosterStudentDto(
     [property: JsonPropertyName("id")] string Id,
