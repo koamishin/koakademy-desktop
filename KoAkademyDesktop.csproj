@@ -7,9 +7,9 @@
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>KoAkademyDesktop</RootNamespace>
     <Version Condition="'$(BrandVersion)' != ''">$(BrandVersion)</Version>
-    <Version Condition="'$(Version)' == ''">0.22.0</Version>
-    <AssemblyVersion Condition="'$(AssemblyVersion)' == ''">0.22.0.0</AssemblyVersion>
-    <FileVersion Condition="'$(FileVersion)' == ''">0.22.0.0</FileVersion>
+    <Version Condition="'$(Version)' == ''">0.23.0</Version>
+    <AssemblyVersion Condition="'$(AssemblyVersion)' == ''">0.23.0.0</AssemblyVersion>
+    <FileVersion Condition="'$(FileVersion)' == ''">0.23.0.0</FileVersion>
     <InformationalVersion Condition="'$(InformationalVersion)' == ''">$(Version)</InformationalVersion>
     <AssemblyTitle>$(BrandAppName)</AssemblyTitle>
     <Company>$(BrandPublisher)</Company>

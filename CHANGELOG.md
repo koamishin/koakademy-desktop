@@ -4,6 +4,22 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-11
+
+### Added
+- **Student Workflow Parity**: Full Desktop support for server-backed duplicate scanning and safe merging (including Documents, Holds, and Status Records impact counts and `safe_to_proceed` guards), program shifts, student ID updates and rollback, permanent deletion safeguards, bulk student emails, and server-backed Transcript of Records (TOR), Statement of Account (SOA), and Documents ZIP downloads.
+- **Documents Compliance Hub API Integration**: Wired Desktop Documents Hub directly to `GET /api/v1/admin/students/documents/hub` for server-side compliance filtering, school-configured matrix columns, cohort KPIs, and Sanctum-authenticated preview/download links.
+- **Student Workflow Contract Test Suite**: Added automated contract checks for duplicate payloads, target curriculum parsing, ID-change undo history, Documents Hub payloads, and same-origin document URL security.
+
+### Fixed
+- **Batch Student Import & Stale Preview Guard**: Aligned batch import validation/commit payloads with KoAkademy's shared importer and automatically invalidate stale validation previews when spreadsheet input changes.
+- **Semester-Specific Grade Release & Clearance**: Routed semester-scoped grade clearance, publish, unpublish, and notification retries through the web grade-release workflow instead of the current-term clearance endpoint.
+- **Same-Origin Document Downloads**: Resolved absolute same-origin API document links returned by KoAkademy while rejecting external hosts, HTTP downgrades, mismatched ports, and embedded credentials.
+- **Student Documents Studio**: Fixed `Official Registrar PDFs` tab count, added `expected_file_revision` support on document reviews, and filtered ID rollback choices to active un-reverted changes.
+
+### Deployment
+- Student batch import, bulk email, Documents Hub/dossier APIs, duplicate merging, program shifts, ID rollback, force delete, grade-release actions, and TOR/SOA PDF endpoints require the matching KoAkademy server update (`d75ea95b`).
+
 ## [0.22.0] - 2026-12-11
 
 ### Added
