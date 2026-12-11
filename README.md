@@ -17,6 +17,10 @@ Open **Settings → Notifications & Cache → Pending Student Edits** to check t
 
 The server needs the matching offline profile API and its database migration. New sign-ins, student creation, enrollments, payments, file uploads, and grades require a connection. Pending edits persist across app restarts. A previously saved session can reopen cached profiles without a connection.
 
+## Editing the Student Checklist
+
+Open the student profile, select a subject on **Student Checklist**, then choose the exact attempt to edit or use **Add New Historical Record / Retake**. Existing attempts keep their original term; choose the school year and semester when adding a new attempt. Saving requires an online KoAkademy server with the historical subject write API and does not publish a grade.
+
 ## Installation (Windows 10/11 x64)
 
 Download the latest release assets from [GitHub Releases](https://github.com/koamishin/koakademy-desktop/releases/latest):

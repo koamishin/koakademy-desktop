@@ -2591,10 +2591,10 @@ public sealed class StudentManagementService
             req,
             StudentManagementJsonContext.Default.SaveSubjectGradeRequest,
             ct);
-        if (!saveRes.IsSuccess && saveRes.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+        if (!saveRes.IsSuccess && saveRes.StatusCode == HttpStatusCode.MethodNotAllowed)
         {
             return ApiResult<string>.Failure(
-                "Editing curriculum checklist records is not yet enabled on this server API. Use the web portal to update historical checklist grades.",
+                "This KoAkademy server does not support saving checklist records yet. Update the server or use the web portal.",
                 status: saveRes.StatusCode);
         }
 
