@@ -702,33 +702,52 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="2">
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
                                     <TextBlock FontSize="15" FontWeight="SemiBold" Text="Academic Schedule" />
                                     <TextBlock x:Name="ScheduleSubtitleText" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Interactive weekly class matrix and subject load" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <Border Padding="9,4" CornerRadius="6" Background="{ThemeResource KoSurfaceSubtleBrush}">
-                                        <TextBlock x:Name="ScheduleUnitsText" FontSize="11.5" FontWeight="SemiBold" Text="0 units" />
+                                <common:FlowWrapPanel Grid.Column="1" HorizontalSpacing="6" VerticalSpacing="6" VerticalAlignment="Center">
+                                    <ComboBox
+                                        x:Name="ScheduleTermComboBox"
+                                        Height="28"
+                                        MinWidth="156"
+                                        FontSize="11.5"
+                                        Padding="8,3,26,3"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="Schedule Academic Term"
+                                        SelectionChanged="ScheduleTermComboBox_SelectionChanged"
+                                        Visibility="Collapsed" />
+                                    <Border Padding="9,4" CornerRadius="6" VerticalAlignment="Center" Background="{ThemeResource KoSurfaceSubtleBrush}">
+                                        <TextBlock x:Name="ScheduleUnitsText" FontSize="11.5" FontWeight="SemiBold" Text="0 classes · 0 units" />
                                     </Border>
+                                    <Button x:Name="ScheduleViewEnrollmentButton" Height="28" Padding="9,0" Click="ScheduleViewEnrollment_Click" ToolTipService.ToolTip="Open enrollment record for the displayed term" Visibility="Collapsed">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE8FD;" />
+                                            <TextBlock FontSize="11.5" Text="View Enrollment" />
+                                        </StackPanel>
+                                    </Button>
                                     <Button Height="28" Padding="9,0" Click="PrintTor_Click">
                                         <StackPanel Orientation="Horizontal" Spacing="5">
-                                            <FontIcon FontSize="11" Glyph="&#xE749;" />
+                                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE749;" />
                                             <TextBlock FontSize="11.5" Text="Print TOR" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Height="28" Padding="9,0" Click="PrintSchedule_Click">
+                                    <Button x:Name="SchedulePrintButton" Height="28" Padding="9,0" Click="PrintSchedule_Click" ToolTipService.ToolTip="Generate and preview official Study Schedule PDF">
                                         <StackPanel Orientation="Horizontal" Spacing="5">
-                                            <FontIcon FontSize="11" Glyph="&#xE787;" />
+                                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE787;" />
                                             <TextBlock FontSize="11.5" Text="Print Schedule" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Height="28" Padding="9,0" Click="ActionRetryEnrollment_Click" ToolTipService.ToolTip="Retry automatic class section assignment">
-                                        <TextBlock FontSize="11.5" Text="Sync" />
+                                    <Button x:Name="ScheduleSyncButton" Height="28" Padding="9,0" Click="ActionRetryEnrollment_Click" ToolTipService.ToolTip="Sync enrolled subjects to class sections">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" />
+                                            <TextBlock FontSize="11.5" Text="Sync" />
+                                        </StackPanel>
                                     </Button>
-                                </StackPanel>
+                                </common:FlowWrapPanel>
                             </Grid>
 
-                            <!-- Responsive container: stacks compact subject strip above full-width timetable at <=860px; side-by-side on wide screens -->
+                            <!-- Responsive container: stacks compact subject rail above full-width timetable at <=840px; side-by-side on wide screens -->
                             <Grid x:Name="ScheduleSplitGrid" ColumnSpacing="14" RowSpacing="12" SizeChanged="ScheduleSplitGrid_SizeChanged">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition x:Name="ScheduleLeftCol" Width="*" />
@@ -739,8 +758,77 @@
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
-                                <Grid x:Name="EnrolledClassesListPanel" Grid.Row="0" Grid.Column="0" ColumnSpacing="8" RowSpacing="8" />
-                                <controls:WeeklyTimetableControl x:Name="StudentTimetable" Grid.Row="1" Grid.Column="0" />
+                                <!-- Left Rail: Enrolled Subjects & Class Sections -->
+                                <Border
+                                    x:Name="ScheduleClassesRailBorder"
+                                    Grid.Row="0"
+                                    Grid.Column="0"
+                                    Background="{ThemeResource KoWorkspaceSurfaceBrush}"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+
+                                        <Border
+                                            Grid.Row="0"
+                                            Padding="12,9"
+                                            Background="{ThemeResource KoHeaderSurfaceBrush}"
+                                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                            BorderThickness="0,0,0,1"
+                                            CornerRadius="7,7,0,0">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Spacing="1">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Enrolled Subjects" />
+                                                        <Border Padding="6,1" CornerRadius="10" Background="{ThemeResource KoSurfaceSubtleBrush}">
+                                                            <TextBlock x:Name="ScheduleRailCountText" FontSize="10.5" FontWeight="SemiBold" Text="0" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock x:Name="ScheduleRailUnitsText" FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Total Units: 0" />
+                                                </StackPanel>
+                                                <ProgressRing
+                                                    x:Name="ScheduleLoadingRing"
+                                                    Grid.Column="1"
+                                                    Width="16"
+                                                    Height="16"
+                                                    VerticalAlignment="Center"
+                                                    IsActive="False"
+                                                    Visibility="Collapsed" />
+                                            </Grid>
+                                        </Border>
+
+                                        <ScrollViewer
+                                            x:Name="EnrolledClassesScroller"
+                                            Grid.Row="1"
+                                            Padding="10"
+                                            HorizontalScrollBarVisibility="Disabled"
+                                            VerticalScrollBarVisibility="Auto">
+                                            <Grid x:Name="EnrolledClassesListPanel" ColumnSpacing="8" RowSpacing="8" />
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Right Stage: Interactive Weekly Timetable -->
+                                <Border
+                                    x:Name="ScheduleTimetableBorder"
+                                    Grid.Row="1"
+                                    Grid.Column="0"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8">
+                                    <controls:WeeklyTimetableControl
+                                        x:Name="StudentTimetable"
+                                        ClickHintText="Click any block to open class"
+                                        ShowClickHint="True" />
+                                </Border>
                             </Grid>
                         </StackPanel>
                     </Border>

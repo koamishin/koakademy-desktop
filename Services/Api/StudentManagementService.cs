@@ -5,9 +5,11 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using System.Text.RegularExpressions;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Resilience;
+using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Search;
 
 namespace KoAkademyDesktop.Services.Api;
@@ -48,6 +50,7 @@ public sealed class StudentManagementService
     private static readonly ConcurrentDictionary<string, (StudentOptionsDto Data, DateTimeOffset ExpiresAt)> OptionsCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (StudentDirectoryWorkspaceDto Data, DateTimeOffset ExpiresAt)> DirectoryCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (StudentDetailDto Data, DateTimeOffset ExpiresAt)> DetailCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (List<StudentEnrolledClassDto> Classes, DateTimeOffset ExpiresAt)> TermScheduleCache = new(StringComparer.OrdinalIgnoreCase);
 
     public static string MapSlotKeyToBackendDocumentType(string slotKey) => (slotKey ?? string.Empty).Trim().ToLowerInvariant() switch
     {
@@ -126,6 +129,10 @@ public sealed class StudentManagementService
         foreach (var k in DetailCache.Keys)
         {
             if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) DetailCache.TryRemove(k, out _);
+        }
+        foreach (var k in TermScheduleCache.Keys)
+        {
+            if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) TermScheduleCache.TryRemove(k, out _);
         }
         _quickSearch?.NotifyDataMutated();
         if (includeOptions)
@@ -619,6 +626,10 @@ public sealed class StudentManagementService
             {
                 enriched = await HydrateLiveChecklistAsync(enriched, ct);
             }
+            else if (NeedsLiveScheduleHydration(enriched))
+            {
+                enriched = await HydrateScheduleClassesOnlyAsync(enriched, ct);
+            }
             if (ct.IsCancellationRequested || scope != OfflineAccountScope.Capture(_session))
                 return ApiResult<StudentDetailDto>.Failure("The account or campus changed while loading the student.");
 
@@ -639,7 +650,7 @@ public sealed class StudentManagementService
             var (detail, cachedAt) = await _cacheStore.TryLoadCacheAsync(scope.ProfileId, StudentSnapshotKey(scope, studentId),
                 StudentManagementJsonContext.Default.StudentDetailDto, ct);
             if (detail is not null && scope == OfflineAccountScope.Capture(_session))
-                return ApiResult<StudentDetailDto>.Success(detail with { CachedAtUtc = cachedAt });
+                return ApiResult<StudentDetailDto>.Success(NormalizeStudentDetail(detail) with { CachedAtUtc = cachedAt });
         }
 
         return ApiResult<StudentDetailDto>.Failure(res.ErrorMessage ?? "Could not load student profile.", res.ErrorCode, res.StatusCode);
@@ -648,17 +659,7 @@ public sealed class StudentManagementService
     private static StudentDetailDto NormalizeStudentDetail(StudentDetailDto d)
     {
         var normalizedClasses = d.EnrolledClasses?
-            .Select(c => c with
-            {
-                Id = c.EffectiveId,
-                SubjectCode = c.SubjectCode ?? string.Empty,
-                SubjectTitle = c.SubjectTitle ?? string.Empty,
-                Section = c.Section ?? string.Empty,
-                FacultyName = c.FacultyName ?? "TBA",
-                Schedule = string.IsNullOrWhiteSpace(c.EffectiveSchedule)
-                    ? (!string.IsNullOrWhiteSpace(c.RoomName) ? c.RoomName : "Schedule TBA")
-                    : c.EffectiveSchedule,
-            })
+            .Select(NormalizeEnrolledClass)
             .ToList();
 
         var normalizedHolds = d.ActiveHolds?
@@ -750,6 +751,691 @@ public sealed class StudentManagementService
             ProfileCompletion = safe.ProfileCompletion ?? ComputeProfileCompletion(safe),
             Dossier = safe.Dossier ?? SynthesizeLiveDossier(safe),
         };
+    }
+
+    private static readonly Regex ScheduleSegmentSplitRegex = new(
+        @"(?:[;\n]+|(?<=\d{2}(?:\s*[AaPp][Mm])?|\))\s*,\s*)",
+        RegexOptions.Compiled);
+
+    private static readonly Regex ScheduleSegmentRegex = new(
+        @"^(?<days>[A-Za-z/,\s&.-]+?)\s+(?<start>\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AaPp][Mm])?)\s*(?:[-–—]|\bto\b)\s*(?<end>\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AaPp][Mm])?)(?:\s*\((?<room>[^)]+)\)|\s*[·|]\s*(?<room2>[^,;]+))?",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex TimeRangeSplitRegex = new(
+        @"^(?<start>\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AaPp][Mm])?)\s*(?:[-–—]|\bto\b)\s*(?<end>\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AaPp][Mm])?)$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static StudentEnrolledClassDto NormalizeEnrolledClass(StudentEnrolledClassDto c)
+    {
+        var rawSchedule = c.EffectiveSchedule;
+        var slots = c.Schedules is { Count: > 0 }
+            ? c.Schedules
+                .Where(s => !string.IsNullOrWhiteSpace(s.Day) && !string.IsNullOrWhiteSpace(s.StartTime) && !string.IsNullOrWhiteSpace(s.EndTime))
+                .Select(s => s with
+                {
+                    Day = ScheduleConflictEngine.NormalizeDay(s.Day),
+                    Room = string.IsNullOrWhiteSpace(s.Room) ? c.RoomName : s.Room.Trim(),
+                    IsOnline = s.IsOnline
+                        || string.Equals(s.Room, "Online", StringComparison.OrdinalIgnoreCase)
+                        || (s.DeliveryMode?.Contains("online", StringComparison.OrdinalIgnoreCase) == true),
+                })
+                .ToList()
+            : ParseScheduleSummaryFallback(rawSchedule, c.RoomName, c.DeliveryMode);
+
+        var formattedSchedule = FormatScheduleSlotsSummary(slots, rawSchedule, c.RoomName);
+        var resolvedRoom = !string.IsNullOrWhiteSpace(c.RoomName)
+            ? c.RoomName
+            : slots.Select(s => s.Room).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r) && !string.Equals(r, "TBA", StringComparison.OrdinalIgnoreCase))
+              ?? (slots.Any(s => s.IsOnline) ? "Online" : null);
+
+        return c with
+        {
+            Id = !string.IsNullOrWhiteSpace(c.Id) ? c.Id : c.EffectiveId,
+            ClassId = !string.IsNullOrWhiteSpace(c.ClassId) ? c.ClassId : (long.TryParse(c.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ? c.Id : null),
+            SubjectCode = c.SubjectCode ?? string.Empty,
+            SubjectTitle = c.SubjectTitle ?? string.Empty,
+            Section = c.Section ?? string.Empty,
+            FacultyName = string.IsNullOrWhiteSpace(c.FacultyName) ? "TBA" : c.FacultyName,
+            RoomName = resolvedRoom,
+            Schedule = formattedSchedule,
+            ScheduleSummary = formattedSchedule,
+            Schedules = slots,
+        };
+    }
+
+    private static bool NeedsLiveScheduleHydration(StudentDetailDto detail) =>
+        (detail.EnrollmentTerms is null or { Count: 0 } && !string.IsNullOrWhiteSpace(detail.Id))
+        || (detail.EnrolledClasses ?? []).Any(c => c.Schedules is null or { Count: 0 });
+
+    public async Task<ApiResult<List<StudentEnrolledClassDto>>> GetTermScheduleClassesAsync(
+        string enrollmentId,
+        string? schoolYear = null,
+        int? semester = null,
+        CancellationToken ct = default,
+        bool bypassCache = false)
+    {
+        if (string.IsNullOrWhiteSpace(enrollmentId))
+        {
+            return ApiResult<List<StudentEnrolledClassDto>>.Failure("Enrollment ID is required.");
+        }
+
+        if (IsOfflinePreview)
+        {
+            var previewStudent = _previewDetails.FirstOrDefault(s =>
+                string.Equals(s.CurrentEnrollmentId, enrollmentId, StringComparison.OrdinalIgnoreCase));
+            return ApiResult<List<StudentEnrolledClassDto>>.Success(
+                (previewStudent?.EnrolledClasses ?? []).Select(NormalizeEnrolledClass).ToList());
+        }
+
+        var cacheKey = $"{ScopeKey}|term-sched|{enrollmentId.Trim()}";
+        if (!bypassCache && TermScheduleCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            return ApiResult<List<StudentEnrolledClassDto>>.Success(cached.Classes);
+        }
+
+        var res = await SendGetAsync(
+            $"/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId.Trim())}",
+            EnrollmentManagementJsonContext.Default.EnrollmentDetailEnvelope,
+            ct);
+
+        if (!res.IsSuccess || res.Data?.Data is null)
+        {
+            return ApiResult<List<StudentEnrolledClassDto>>.Failure(
+                res.ErrorMessage ?? "Could not load enrolled classes for this term.",
+                res.ErrorCode,
+                res.StatusCode);
+        }
+
+        var enr = res.Data.Data;
+        var mapped = MapEnrollmentSubjectsToEnrolledClasses(
+            enr,
+            string.IsNullOrWhiteSpace(enr.SchoolYear) ? schoolYear : enr.SchoolYear,
+            enr.Semester > 0 ? enr.Semester : semester);
+
+        if (TermScheduleCache.Count > 64)
+        {
+            TermScheduleCache.Clear();
+        }
+        TermScheduleCache[cacheKey] = (mapped, DateTimeOffset.UtcNow.Add(DetailTtl));
+        return ApiResult<List<StudentEnrolledClassDto>>.Success(mapped);
+    }
+
+    private async Task<StudentDetailDto> HydrateScheduleClassesOnlyAsync(StudentDetailDto detail, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(detail.Id))
+        {
+            return detail;
+        }
+
+        List<LiveTermEnrollmentRow> termEnrollments = [];
+        if (string.IsNullOrWhiteSpace(detail.CurrentEnrollmentId) || detail.EnrollmentTerms is null or { Count: 0 })
+        {
+            termEnrollments = await FetchAllPaginatedAsync(
+                $"/api/enrollments?student_id={Uri.EscapeDataString(detail.Id)}&per_page=100",
+                ParseLiveTermEnrollments,
+                ct);
+        }
+
+        var hadServerTerm = !string.IsNullOrWhiteSpace(detail.CurrentSchoolYear);
+        var activeCampusSy = _session.Context?.SchoolYearString;
+        var activeCampusSem = _session.Context?.Semester;
+        var selectedTerm = SelectPreferredTermEnrollment(termEnrollments, activeCampusSy, activeCampusSem);
+        var termOptions = BuildEnrollmentTermOptions(termEnrollments);
+
+        if (selectedTerm is not null)
+        {
+            detail = detail with
+            {
+                CurrentEnrollmentId = !string.IsNullOrWhiteSpace(detail.CurrentEnrollmentId) ? detail.CurrentEnrollmentId : selectedTerm.Id,
+                CurrentEnrollmentStatus = !string.IsNullOrWhiteSpace(detail.CurrentEnrollmentStatus) ? detail.CurrentEnrollmentStatus : selectedTerm.Status,
+                CurrentSchoolYear = hadServerTerm ? detail.CurrentSchoolYear : selectedTerm.SchoolYear,
+                CurrentSemester = hadServerTerm
+                    ? detail.CurrentSemester
+                    : (selectedTerm.Semester is > 0 ? selectedTerm.Semester.Value : (activeCampusSem is > 0 ? activeCampusSem.Value : 1)),
+                EnrollmentTerms = termOptions.Count > 0 ? termOptions : detail.EnrollmentTerms,
+            };
+        }
+        else if (termOptions.Count > 0)
+        {
+            detail = detail with { EnrollmentTerms = termOptions };
+        }
+
+        var hydrated = await HydrateCurrentTermClassesAsync(detail, selectedTerm, ct);
+        return hydrated is not null ? detail with { EnrolledClasses = hydrated } : detail;
+    }
+
+    private async Task<List<StudentEnrolledClassDto>?> HydrateCurrentTermClassesAsync(
+        StudentDetailDto detail,
+        LiveTermEnrollmentRow? selectedTerm,
+        CancellationToken ct)
+    {
+        var enrollmentId = !string.IsNullOrWhiteSpace(selectedTerm?.Id)
+            ? selectedTerm.Id
+            : detail.CurrentEnrollmentId;
+
+        // Primary path: GET /api/v1/admin/enrollments/{enrollmentId} gives exact current-term
+        // subjects, real lecture/lab units, rooms, instructors, and full structured schedule slots.
+        if (!string.IsNullOrWhiteSpace(enrollmentId)
+            && long.TryParse(enrollmentId.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+        {
+            var termRes = await GetTermScheduleClassesAsync(
+                enrollmentId.Trim(),
+                selectedTerm?.SchoolYear ?? detail.CurrentSchoolYear,
+                selectedTerm?.Semester ?? (detail.CurrentSemester > 0 ? detail.CurrentSemester : null),
+                ct);
+
+            if (termRes.IsSuccess && termRes.Data is not null)
+            {
+                var result = termRes.Data;
+                if (result.Any(c => c.HasClassSeat && !string.IsNullOrWhiteSpace(c.ClassId) && (c.Schedules is null or { Count: 0 })))
+                {
+                    result = await HydrateClassesFromRecordDetailsAsync(result, null, null, ct);
+                }
+                return result;
+            }
+        }
+
+        // Secondary fallback: hydrate any classes returned on /api/v1/admin/records/students/{id}
+        // via /api/v1/admin/records/classes/{classId} so structured schedule slots and current-term
+        // filtering still work even when no StudentEnrollment record exists.
+        var existing = detail.EnrolledClasses ?? [];
+        if (existing.Count == 0)
+        {
+            return null;
+        }
+
+        var targetSy = selectedTerm?.SchoolYear ?? detail.CurrentSchoolYear ?? _session.Context?.SchoolYearString;
+        var targetSem = selectedTerm?.Semester ?? (detail.CurrentSemester > 0 ? detail.CurrentSemester : _session.Context?.Semester);
+        return await HydrateClassesFromRecordDetailsAsync(existing, targetSy, targetSem, ct);
+    }
+
+    private async Task<List<StudentEnrolledClassDto>> HydrateClassesFromRecordDetailsAsync(
+        List<StudentEnrolledClassDto> classes,
+        string? filterSchoolYear,
+        int? filterSemester,
+        CancellationToken ct)
+    {
+        if (classes.Count == 0)
+        {
+            return classes;
+        }
+
+        var candidateIds = classes
+            .Select(c => c.ClassId ?? c.EffectiveId)
+            .Where(id => !string.IsNullOrWhiteSpace(id) && long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(15)
+            .ToList();
+
+        if (candidateIds.Count == 0)
+        {
+            return classes.Select(NormalizeEnrolledClass).ToList();
+        }
+
+        var fetchedById = new ConcurrentDictionary<string, ClassDetailDto>(StringComparer.OrdinalIgnoreCase);
+        using var gate = new SemaphoreSlim(6, 6);
+        var tasks = candidateIds.Select(async id =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                var res = await SendGetAsync(
+                    $"/api/v1/admin/records/classes/{Uri.EscapeDataString(id)}",
+                    AdminWorkspaceJsonContext.Default.ClassDetailEnvelope,
+                    ct);
+                if (res.IsSuccess && res.Data?.Data is { } cls)
+                {
+                    fetchedById[id] = cls;
+                }
+            }
+            catch
+            {
+                // Best-effort enrichment per class.
+            }
+            finally
+            {
+                gate.Release();
+            }
+        });
+
+        await Task.WhenAll(tasks);
+
+        var enriched = new List<(StudentEnrolledClassDto Item, string? SchoolYear, int? Semester)>(classes.Count);
+        foreach (var c in classes)
+        {
+            var lookupId = c.ClassId ?? c.EffectiveId;
+            if (!string.IsNullOrWhiteSpace(lookupId) && fetchedById.TryGetValue(lookupId, out var full))
+            {
+                var slots = MapClassDetailSchedules(full);
+                var updated = c with
+                {
+                    ClassId = full.Id,
+                    SubjectCode = !string.IsNullOrWhiteSpace(full.SubjectCode) ? full.SubjectCode : c.SubjectCode,
+                    SubjectTitle = !string.IsNullOrWhiteSpace(full.SubjectTitle) ? full.SubjectTitle : c.SubjectTitle,
+                    Section = !string.IsNullOrWhiteSpace(full.Section) ? full.Section : c.Section,
+                    FacultyName = !string.IsNullOrWhiteSpace(full.FacultyName) ? full.FacultyName : c.FacultyName,
+                    RoomName = !string.IsNullOrWhiteSpace(full.RoomName) ? full.RoomName : c.RoomName,
+                    DeliveryMode = full.DeliveryMode ?? c.DeliveryMode,
+                    Schedule = !string.IsNullOrWhiteSpace(full.ScheduleSummary) ? full.ScheduleSummary : c.Schedule,
+                    ScheduleSummary = !string.IsNullOrWhiteSpace(full.ScheduleSummary) ? full.ScheduleSummary : c.ScheduleSummary,
+                    Schedules = slots.Count > 0 ? slots : c.Schedules,
+                    SchoolYear = full.SchoolYear ?? c.SchoolYear,
+                    Semester = full.Semester > 0 ? full.Semester : c.Semester,
+                };
+                enriched.Add((NormalizeEnrolledClass(updated), full.SchoolYear, full.Semester > 0 ? full.Semester : null));
+            }
+            else
+            {
+                enriched.Add((NormalizeEnrolledClass(c), c.SchoolYear, c.Semester));
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(filterSchoolYear))
+        {
+            var normTargetSy = NormalizeSchoolYearKey(filterSchoolYear);
+            var matchingTerm = enriched.Where(x =>
+                !string.IsNullOrWhiteSpace(x.SchoolYear)
+                && string.Equals(NormalizeSchoolYearKey(x.SchoolYear), normTargetSy, StringComparison.OrdinalIgnoreCase)
+                && (!filterSemester.HasValue || filterSemester.Value <= 0 || x.Semester == filterSemester.Value))
+                .Select(x => x.Item)
+                .ToList();
+
+            if (matchingTerm.Count > 0)
+            {
+                return matchingTerm;
+            }
+        }
+
+        return enriched.Select(x => x.Item).ToList();
+    }
+
+    private static List<StudentEnrolledClassDto> MapEnrollmentSubjectsToEnrolledClasses(
+        EnrollmentDetailDto enr,
+        string? schoolYear,
+        int? semester)
+    {
+        var result = new List<StudentEnrolledClassDto>();
+        foreach (var s in enr.Subjects ?? [])
+        {
+            var slots = (s.Schedules ?? [])
+                .Where(slot => !string.IsNullOrWhiteSpace(slot.Day)
+                    && !string.IsNullOrWhiteSpace(slot.StartTime)
+                    && !string.IsNullOrWhiteSpace(slot.EndTime))
+                .Select(slot => new StudentClassScheduleSlotDto(
+                    Day: ScheduleConflictEngine.NormalizeDay(slot.Day),
+                    StartTime: slot.StartTime.Trim(),
+                    EndTime: slot.EndTime.Trim(),
+                    Room: string.IsNullOrWhiteSpace(slot.Room) ? null : slot.Room.Trim(),
+                    TimeRange: slot.TimeRange,
+                    DeliveryMode: slot.DeliveryMode ?? s.DeliveryMode,
+                    DeliveryLabel: slot.DeliveryLabel,
+                    IsOnline: slot.IsOnline
+                        || string.Equals(slot.Room, "Online", StringComparison.OrdinalIgnoreCase)
+                        || (slot.DeliveryMode?.Contains("online", StringComparison.OrdinalIgnoreCase) == true),
+                    ChecksTimeConflicts: slot.ChecksTimeConflicts))
+                .ToList();
+
+            if (slots.Count == 0 && !string.IsNullOrWhiteSpace(s.Schedule))
+            {
+                slots = ParseScheduleSummaryFallback(s.Schedule, null, s.DeliveryMode);
+            }
+
+            var hasSeat = s.HasClassSeat && !string.IsNullOrWhiteSpace(s.ClassId);
+            var firstRoom = slots
+                .Select(sl => sl.Room)
+                .FirstOrDefault(r => !string.IsNullOrWhiteSpace(r) && !string.Equals(r, "TBA", StringComparison.OrdinalIgnoreCase))
+                ?? (slots.Any(sl => sl.IsOnline) ? "Online" : null);
+
+            var units = s.Units > 0
+                ? s.Units
+                : ((s.EnrolledLectureUnits ?? 0) + (s.EnrolledLaboratoryUnits ?? 0));
+
+            var scheduleText = FormatScheduleSlotsSummary(slots, s.Schedule, firstRoom);
+            result.Add(new StudentEnrolledClassDto(
+                Id: s.Id,
+                SubjectCode: s.SubjectCode ?? string.Empty,
+                SubjectTitle: s.SubjectTitle ?? string.Empty,
+                Section: string.IsNullOrWhiteSpace(s.Section) ? (hasSeat ? "Section A" : "Unassigned") : s.Section,
+                FacultyName: string.IsNullOrWhiteSpace(s.Instructor) ? "TBA" : s.Instructor,
+                Schedule: scheduleText,
+                Units: units,
+                Schedules: slots,
+                ClassId: string.IsNullOrWhiteSpace(s.ClassId) ? null : s.ClassId,
+                RoomName: firstRoom,
+                ScheduleSummary: scheduleText,
+                HasClassSeat: hasSeat,
+                DeliveryMode: s.DeliveryMode,
+                EnrolledLectureUnits: s.EnrolledLectureUnits,
+                EnrolledLaboratoryUnits: s.EnrolledLaboratoryUnits,
+                EnrollmentId: enr.Id,
+                SchoolYear: schoolYear,
+                Semester: semester));
+        }
+
+        return result;
+    }
+
+    private static List<StudentClassScheduleSlotDto> MapClassDetailSchedules(ClassDetailDto cls)
+    {
+        var slots = new List<StudentClassScheduleSlotDto>();
+        foreach (var s in cls.Schedules ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(s.Day) || string.IsNullOrWhiteSpace(s.TimeRange)) continue;
+            var match = TimeRangeSplitRegex.Match(s.TimeRange.Trim());
+            if (!match.Success) continue;
+
+            var day = ScheduleConflictEngine.NormalizeDay(s.Day);
+            var start = match.Groups["start"].Value.Trim();
+            var end = match.Groups["end"].Value.Trim();
+            var room = !string.IsNullOrWhiteSpace(s.RoomName) ? s.RoomName.Trim() : cls.RoomName;
+            var mode = s.DeliveryMode ?? cls.DeliveryMode;
+            var isOnline = string.Equals(room, "Online", StringComparison.OrdinalIgnoreCase)
+                || (mode?.Contains("online", StringComparison.OrdinalIgnoreCase) == true);
+
+            slots.Add(new StudentClassScheduleSlotDto(
+                Day: day,
+                StartTime: start,
+                EndTime: end,
+                Room: room,
+                TimeRange: s.TimeRange.Trim(),
+                DeliveryMode: mode,
+                DeliveryLabel: isOnline ? "Online" : mode,
+                IsOnline: isOnline,
+                ChecksTimeConflicts: true));
+        }
+        return slots;
+    }
+
+    internal static List<StudentClassScheduleSlotDto> ParseScheduleSummaryFallback(
+        string? summary,
+        string? fallbackRoom = null,
+        string? deliveryMode = null)
+    {
+        var slots = new List<StudentClassScheduleSlotDto>();
+        if (string.IsNullOrWhiteSpace(summary))
+        {
+            return slots;
+        }
+
+        var trimmedSummary = summary.Trim();
+        if (trimmedSummary.Equals("TBA", StringComparison.OrdinalIgnoreCase)
+            || trimmedSummary.Equals("Schedule TBA", StringComparison.OrdinalIgnoreCase)
+            || trimmedSummary.Equals("Unassigned", StringComparison.OrdinalIgnoreCase)
+            || !trimmedSummary.Any(char.IsDigit))
+        {
+            return slots;
+        }
+
+        var segments = ScheduleSegmentSplitRegex.Split(trimmedSummary);
+        foreach (var rawSegment in segments)
+        {
+            var seg = rawSegment.Trim();
+            if (string.IsNullOrWhiteSpace(seg)) continue;
+
+            var match = ScheduleSegmentRegex.Match(seg);
+            if (!match.Success) continue;
+
+            var daysPart = match.Groups["days"].Value.Trim();
+            var start = match.Groups["start"].Value.Trim();
+            var end = match.Groups["end"].Value.Trim();
+            var room = match.Groups["room"].Success
+                ? match.Groups["room"].Value.Trim()
+                : match.Groups["room2"].Success
+                    ? match.Groups["room2"].Value.Trim()
+                    : fallbackRoom;
+
+            if (string.IsNullOrWhiteSpace(room)
+                || room.Equals("TBA", StringComparison.OrdinalIgnoreCase)
+                || room.Equals("Room TBA", StringComparison.OrdinalIgnoreCase))
+            {
+                room = null;
+            }
+
+            var startMin = ScheduleConflictEngine.ParseTimeToMinutes(start);
+            var endMin = ScheduleConflictEngine.ParseTimeToMinutes(end);
+            if (startMin < 0 || endMin <= startMin) continue;
+
+            var isOnline = (room?.Contains("online", StringComparison.OrdinalIgnoreCase) == true)
+                || (deliveryMode?.Contains("online", StringComparison.OrdinalIgnoreCase) == true);
+
+            foreach (var day in ExpandScheduleDays(daysPart))
+            {
+                slots.Add(new StudentClassScheduleSlotDto(
+                    Day: day,
+                    StartTime: start,
+                    EndTime: end,
+                    Room: room,
+                    TimeRange: $"{start} - {end}",
+                    DeliveryMode: deliveryMode,
+                    DeliveryLabel: isOnline ? (string.IsNullOrWhiteSpace(room) ? "Online" : room) : deliveryMode,
+                    IsOnline: isOnline,
+                    ChecksTimeConflicts: true));
+            }
+        }
+
+        return slots;
+    }
+
+    private static List<string> ExpandScheduleDays(string daysPart)
+    {
+        var days = new List<string>();
+        var tokens = daysPart.Split(['/', ',', ' ', '&', '-'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var raw in tokens)
+        {
+            var upper = raw.Trim().TrimEnd('.').ToUpperInvariant();
+            switch (upper)
+            {
+                case "M":
+                    AddUnique(days, "Monday");
+                    continue;
+                case "T" or "TU" or "TUE" or "TUES":
+                    AddUnique(days, "Tuesday");
+                    continue;
+                case "W" or "WE" or "WED":
+                    AddUnique(days, "Wednesday");
+                    continue;
+                case "TH" or "THU" or "THUR" or "THURS" or "R":
+                    AddUnique(days, "Thursday");
+                    continue;
+                case "F" or "FR" or "FRI":
+                    AddUnique(days, "Friday");
+                    continue;
+                case "S" or "SA" or "SAT":
+                    AddUnique(days, "Saturday");
+                    continue;
+                case "SU" or "SUN":
+                    AddUnique(days, "Sunday");
+                    continue;
+                case "MWF":
+                    AddUnique(days, "Monday"); AddUnique(days, "Wednesday"); AddUnique(days, "Friday");
+                    continue;
+                case "MWFS":
+                    AddUnique(days, "Monday"); AddUnique(days, "Wednesday"); AddUnique(days, "Friday"); AddUnique(days, "Saturday");
+                    continue;
+                case "MW":
+                    AddUnique(days, "Monday"); AddUnique(days, "Wednesday");
+                    continue;
+                case "MF":
+                    AddUnique(days, "Monday"); AddUnique(days, "Friday");
+                    continue;
+                case "WF":
+                    AddUnique(days, "Wednesday"); AddUnique(days, "Friday");
+                    continue;
+                case "TTH" or "TR":
+                    AddUnique(days, "Tuesday"); AddUnique(days, "Thursday");
+                    continue;
+                case "TTHS":
+                    AddUnique(days, "Tuesday"); AddUnique(days, "Thursday"); AddUnique(days, "Saturday");
+                    continue;
+                case "MTWTH":
+                    AddUnique(days, "Monday"); AddUnique(days, "Tuesday"); AddUnique(days, "Wednesday"); AddUnique(days, "Thursday");
+                    continue;
+                case "DAILY" or "MTWTHF":
+                    AddUnique(days, "Monday"); AddUnique(days, "Tuesday"); AddUnique(days, "Wednesday");
+                    AddUnique(days, "Thursday"); AddUnique(days, "Friday");
+                    continue;
+                case "MTWTHFS":
+                    AddUnique(days, "Monday"); AddUnique(days, "Tuesday"); AddUnique(days, "Wednesday");
+                    AddUnique(days, "Thursday"); AddUnique(days, "Friday"); AddUnique(days, "Saturday");
+                    continue;
+            }
+
+            var norm = ScheduleConflictEngine.NormalizeDay(raw.Trim().TrimEnd('.'));
+            if (ScheduleConflictEngine.WeekDays.Any(w => string.Equals(w.Key, norm, StringComparison.OrdinalIgnoreCase)))
+            {
+                AddUnique(days, norm);
+            }
+        }
+        return days;
+
+        static void AddUnique(List<string> list, string value)
+        {
+            if (!list.Contains(value, StringComparer.OrdinalIgnoreCase)) list.Add(value);
+        }
+    }
+
+    internal static string FormatScheduleSlotsSummary(
+        IReadOnlyList<StudentClassScheduleSlotDto> slots,
+        string? fallback,
+        string? fallbackRoom = null)
+    {
+        if (slots is { Count: > 0 })
+        {
+            var grouped = new List<(List<string> Days, string TimeLabel, string? Room)>();
+            foreach (var slot in slots)
+            {
+                var dayShort = ScheduleConflictEngine.WeekDays
+                    .FirstOrDefault(w => string.Equals(w.Key, ScheduleConflictEngine.NormalizeDay(slot.Day), StringComparison.OrdinalIgnoreCase))
+                    .Short ?? slot.Day;
+                var startMin = ScheduleConflictEngine.ParseTimeToMinutes(slot.StartTime);
+                var endMin = ScheduleConflictEngine.ParseTimeToMinutes(slot.EndTime);
+                var timeLabel = startMin >= 0 && endMin > startMin
+                    ? $"{FormatDisplay12Hour(startMin)}–{FormatDisplay12Hour(endMin)}"
+                    : (slot.TimeRange ?? $"{slot.StartTime}–{slot.EndTime}");
+                var room = slot.IsOnline
+                    ? (string.IsNullOrWhiteSpace(slot.DeliveryLabel) ? "Online" : slot.DeliveryLabel)
+                    : (string.IsNullOrWhiteSpace(slot.Room) ? null : slot.Room.Trim());
+
+                var existingIdx = grouped.FindIndex(g =>
+                    string.Equals(g.TimeLabel, timeLabel, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(g.Room ?? string.Empty, room ?? string.Empty, StringComparison.OrdinalIgnoreCase));
+                if (existingIdx >= 0)
+                {
+                    if (!grouped[existingIdx].Days.Contains(dayShort, StringComparer.OrdinalIgnoreCase))
+                    {
+                        grouped[existingIdx].Days.Add(dayShort);
+                    }
+                }
+                else
+                {
+                    grouped.Add(([dayShort], timeLabel, room));
+                }
+            }
+
+            var parts = grouped.Select(g =>
+            {
+                g.Days.Sort((a, b) => DaySortOrder(a).CompareTo(DaySortOrder(b)));
+                var dayPart = string.Join("/", g.Days);
+                return !string.IsNullOrWhiteSpace(g.Room) && !string.Equals(g.Room, "TBA", StringComparison.OrdinalIgnoreCase)
+                    ? $"{dayPart} {g.TimeLabel} ({g.Room})"
+                    : $"{dayPart} {g.TimeLabel}";
+            });
+
+            var joined = string.Join(", ", parts);
+            if (!string.IsNullOrWhiteSpace(joined))
+            {
+                return joined;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(fallback))
+        {
+            return fallback;
+        }
+
+        return !string.IsNullOrWhiteSpace(fallbackRoom) ? fallbackRoom : "Schedule TBA";
+
+        static int DaySortOrder(string shortDay) => shortDay.ToLowerInvariant() switch
+        {
+            "mon" => 0, "tue" => 1, "wed" => 2, "thu" => 3, "fri" => 4, "sat" => 5, "sun" => 6, _ => 9,
+        };
+
+        static string FormatDisplay12Hour(int totalMinutes)
+        {
+            var h24 = (totalMinutes / 60) % 24;
+            var min = totalMinutes % 60;
+            var suffix = h24 >= 12 ? "PM" : "AM";
+            var h12 = h24 % 12;
+            if (h12 == 0) h12 = 12;
+            return $"{h12}:{min:D2} {suffix}";
+        }
+    }
+
+    private static string NormalizeSchoolYearKey(string? schoolYear) =>
+        string.IsNullOrWhiteSpace(schoolYear)
+            ? string.Empty
+            : schoolYear.Replace(" ", string.Empty, StringComparison.Ordinal).Trim();
+
+    private static int ParseSchoolYearStart(string? schoolYear)
+    {
+        if (string.IsNullOrWhiteSpace(schoolYear)) return 0;
+        var m = Regex.Match(schoolYear, @"\d{4}");
+        return m.Success && int.TryParse(m.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var yr) ? yr : 0;
+    }
+
+    private static bool IsCancelledOrRejectedStatus(string? status) =>
+        string.Equals(status, "cancelled", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(status, "rejected", StringComparison.OrdinalIgnoreCase);
+
+    private static LiveTermEnrollmentRow? SelectPreferredTermEnrollment(
+        List<LiveTermEnrollmentRow> terms,
+        string? activeSchoolYear,
+        int? activeSemester)
+    {
+        if (terms.Count == 0) return null;
+
+        var activeKey = NormalizeSchoolYearKey(activeSchoolYear);
+        var validTerms = terms.Where(t => !IsCancelledOrRejectedStatus(t.Status)).ToList();
+        var pool = validTerms.Count > 0 ? validTerms : terms;
+
+        if (!string.IsNullOrWhiteSpace(activeKey))
+        {
+            var exactTerm = pool
+                .Where(t => string.Equals(NormalizeSchoolYearKey(t.SchoolYear), activeKey, StringComparison.OrdinalIgnoreCase)
+                    && (!activeSemester.HasValue || activeSemester.Value <= 0 || t.Semester == activeSemester.Value))
+                .OrderByDescending(t => long.TryParse(t.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : 0)
+                .FirstOrDefault();
+            if (exactTerm is not null)
+            {
+                return exactTerm;
+            }
+        }
+
+        return pool
+            .OrderByDescending(t => ParseSchoolYearStart(t.SchoolYear))
+            .ThenByDescending(t => t.Semester ?? 0)
+            .ThenByDescending(t => long.TryParse(t.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : 0)
+            .FirstOrDefault();
+    }
+
+    private static List<StudentEnrollmentTermDto> BuildEnrollmentTermOptions(List<LiveTermEnrollmentRow> terms)
+    {
+        return terms
+            .Where(t => !IsCancelledOrRejectedStatus(t.Status))
+            .OrderByDescending(t => ParseSchoolYearStart(t.SchoolYear))
+            .ThenByDescending(t => t.Semester ?? 0)
+            .ThenByDescending(t => long.TryParse(t.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : 0)
+            .GroupBy(t => t.Id, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .Select(t => new StudentEnrollmentTermDto(
+                Id: t.Id,
+                SchoolYear: t.SchoolYear ?? string.Empty,
+                Semester: t.Semester is > 0 ? t.Semester.Value : 1,
+                AcademicYear: t.AcademicYear is > 0 ? t.AcademicYear.Value : 1,
+                Status: string.IsNullOrWhiteSpace(t.Status) ? "Enrolled" : t.Status,
+                SubjectsCount: t.SubjectsEnrolled.Count))
+            .ToList();
     }
 
     private sealed record LiveSubjectEnrollmentRow(
@@ -858,24 +1544,33 @@ public sealed class StudentManagementService
         }
 
         // Hydrate active term enrollment metadata when omitted by /api/v1/admin/records/students/{id}
-        var latestTerm = termEnrollments
-            .OrderByDescending(t => !string.Equals(t.Status, "cancelled", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(t.Status, "rejected", StringComparison.OrdinalIgnoreCase))
-            .ThenByDescending(t => int.TryParse(t.Id, out var tid) ? tid : 0)
-            .FirstOrDefault();
+        var hadServerTerm = !string.IsNullOrWhiteSpace(detail.CurrentSchoolYear);
+        var activeCampusSy = _session.Context?.SchoolYearString;
+        var activeCampusSem = _session.Context?.Semester;
+        var selectedTerm = SelectPreferredTermEnrollment(termEnrollments, activeCampusSy, activeCampusSem);
+        var termOptions = BuildEnrollmentTermOptions(termEnrollments);
+        var rawEnrolledClasses = detail.EnrolledClasses ?? [];
 
-        if (latestTerm is not null)
+        if (selectedTerm is not null)
         {
             detail = detail with
             {
-                CurrentEnrollmentId = !string.IsNullOrWhiteSpace(detail.CurrentEnrollmentId) ? detail.CurrentEnrollmentId : latestTerm.Id,
-                CurrentEnrollmentStatus = !string.IsNullOrWhiteSpace(detail.CurrentEnrollmentStatus) ? detail.CurrentEnrollmentStatus : latestTerm.Status,
-                CurrentSchoolYear = !string.IsNullOrWhiteSpace(detail.CurrentSchoolYear) ? detail.CurrentSchoolYear : latestTerm.SchoolYear,
-                CurrentSemester = detail.CurrentSemester > 0
+                CurrentEnrollmentId = !string.IsNullOrWhiteSpace(detail.CurrentEnrollmentId) ? detail.CurrentEnrollmentId : selectedTerm.Id,
+                CurrentEnrollmentStatus = !string.IsNullOrWhiteSpace(detail.CurrentEnrollmentStatus) ? detail.CurrentEnrollmentStatus : selectedTerm.Status,
+                CurrentSchoolYear = hadServerTerm ? detail.CurrentSchoolYear : selectedTerm.SchoolYear,
+                CurrentSemester = hadServerTerm
                     ? detail.CurrentSemester
-                    : (latestTerm.Semester is > 0 ? latestTerm.Semester.Value : 1),
+                    : (selectedTerm.Semester is > 0 ? selectedTerm.Semester.Value : (activeCampusSem is > 0 ? activeCampusSem.Value : 1)),
+                EnrollmentTerms = termOptions.Count > 0 ? termOptions : detail.EnrollmentTerms,
             };
         }
+        else if (termOptions.Count > 0)
+        {
+            detail = detail with { EnrollmentTerms = termOptions };
+        }
+
+        // Hydrate exact current-term enrolled classes + full structured schedule slots in parallel with dictionary prep.
+        var scheduleHydrationTask = HydrateCurrentTermClassesAsync(detail, selectedTerm, ct);
 
         var allSubjectEnrollments = termEnrollments
             .SelectMany(t => t.SubjectsEnrolled)
@@ -919,8 +1614,14 @@ public sealed class StudentManagementService
             }
         }
 
+        var hydratedTermClasses = await scheduleHydrationTask;
+        if (hydratedTermClasses is not null)
+        {
+            detail = detail with { EnrolledClasses = hydratedTermClasses };
+        }
+
         var activeClassesByCode = new Dictionary<string, StudentEnrolledClassDto>(StringComparer.OrdinalIgnoreCase);
-        foreach (var ac in detail.EnrolledClasses ?? [])
+        foreach (var ac in (detail.EnrolledClasses ?? []).Concat(rawEnrolledClasses))
         {
             foreach (var token in ExtractSubjectCodeTokens(ac.SubjectCode))
             {
@@ -1117,7 +1818,7 @@ public sealed class StudentManagementService
             builtSubjects.Add((year, sem, subjDto));
         }
 
-        foreach (var ac in detail.EnrolledClasses ?? [])
+        foreach (var ac in (detail.EnrolledClasses ?? []).Concat(rawEnrolledClasses))
         {
             var codeKey = NormalizeSubjectCode(ac.SubjectCode);
             if (string.IsNullOrWhiteSpace(codeKey) || consumedCodes.Contains(codeKey))
@@ -2441,7 +3142,7 @@ public sealed class StudentManagementService
             ct);
     }
 
-    public async Task<ApiResult<string>> RetryClassEnrollmentAsync(string studentId, string enrollmentId = "all", bool force = true, CancellationToken ct = default)
+    public async Task<ApiResult<string>> RetryClassEnrollmentAsync(string studentId, string? enrollmentId = null, bool force = true, CancellationToken ct = default)
     {
         if (IsOfflinePreview)
         {
@@ -2456,12 +3157,37 @@ public sealed class StudentManagementService
             return ApiResult<string>.Success("Class enrollment sync completed. All enrolled subjects are synced to class rosters.");
         }
 
-        return await SendMutationAsync(
+        if (!string.IsNullOrWhiteSpace(enrollmentId)
+            && !string.Equals(enrollmentId, "all", StringComparison.OrdinalIgnoreCase)
+            && long.TryParse(enrollmentId.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+        {
+            var enrRes = await SendMutationAsync(
+                HttpMethod.Post,
+                $"/api/v1/admin/enrollments/{Uri.EscapeDataString(enrollmentId.Trim())}/retry-class-enrollment",
+                new RetryEnrollmentRequest(enrollmentId.Trim(), force),
+                StudentManagementJsonContext.Default.RetryEnrollmentRequest,
+                ct);
+            if (enrRes.IsSuccess || enrRes.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed))
+            {
+                return enrRes;
+            }
+        }
+
+        var fallbackRes = await SendMutationAsync(
             HttpMethod.Post,
             $"/api/v1/admin/students/{Uri.EscapeDataString(studentId)}/retry-enrollment",
-            new RetryEnrollmentRequest(enrollmentId, force),
+            new RetryEnrollmentRequest(string.IsNullOrWhiteSpace(enrollmentId) ? "all" : enrollmentId, force),
             StudentManagementJsonContext.Default.RetryEnrollmentRequest,
             ct);
+
+        if (!fallbackRes.IsSuccess && fallbackRes.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+        {
+            return ApiResult<string>.Failure(
+                "This student does not have an active term enrollment record to sync class sections for.",
+                status: fallbackRes.StatusCode);
+        }
+
+        return fallbackRes;
     }
 
     // ========================================================================

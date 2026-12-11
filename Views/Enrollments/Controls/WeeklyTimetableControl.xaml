@@ -3,6 +3,7 @@
     x:Class="KoAkademyDesktop.Views.Enrollments.Controls.WeeklyTimetableControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:common="using:KoAkademyDesktop.Views.Common"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
@@ -145,7 +146,7 @@
                     FontWeight="SemiBold"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="TBA / UNSCHEDULED SECTIONS" />
-                <StackPanel x:Name="TbaChipsPanel" Orientation="Horizontal" Spacing="6" />
+                <common:FlowWrapPanel x:Name="TbaChipsPanel" HorizontalSpacing="6" VerticalSpacing="6" />
             </StackPanel>
         </Border>
     </Grid>

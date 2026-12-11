@@ -270,10 +270,24 @@ public sealed record StudentDetailDto(
     [property: JsonPropertyName("updated_at")] string? UpdatedAt = null,
     [property: JsonPropertyName("deleted_at")] string? DeletedAt = null,
     [property: JsonPropertyName("is_trashed")] bool IsTrashed = false,
-    [property: JsonPropertyName("offline_profile")] OfflineStudentProfileSnapshot? OfflineProfile = null)
+    [property: JsonPropertyName("offline_profile")] OfflineStudentProfileSnapshot? OfflineProfile = null,
+    [property: JsonPropertyName("enrollment_terms")] List<StudentEnrollmentTermDto>? EnrollmentTerms = null)
 {
     [JsonIgnore]
     public DateTimeOffset? CachedAtUtc { get; init; }
+}
+
+public sealed record StudentEnrollmentTermDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("school_year")] string SchoolYear,
+    [property: JsonPropertyName("semester")] int Semester,
+    [property: JsonPropertyName("academic_year")] int AcademicYear = 1,
+    [property: JsonPropertyName("status")] string Status = "Enrolled",
+    [property: JsonPropertyName("subjects_count")] int SubjectsCount = 0)
+{
+    public string TermLabel => string.IsNullOrWhiteSpace(SchoolYear)
+        ? $"Semester {Semester}"
+        : $"{SchoolYear} · Sem {Semester}";
 }
 
 public sealed record StudentProfileCompletionDto(
@@ -307,7 +321,12 @@ public sealed record StudentClassScheduleSlotDto(
     [property: JsonPropertyName("day")] string Day,
     [property: JsonPropertyName("start_time")] string StartTime,
     [property: JsonPropertyName("end_time")] string EndTime,
-    [property: JsonPropertyName("room")] string? Room = null);
+    [property: JsonPropertyName("room")] string? Room = null,
+    [property: JsonPropertyName("time_range")] string? TimeRange = null,
+    [property: JsonPropertyName("delivery_mode")] string? DeliveryMode = null,
+    [property: JsonPropertyName("delivery_label")] string? DeliveryLabel = null,
+    [property: JsonPropertyName("is_online")] bool IsOnline = false,
+    [property: JsonPropertyName("checks_time_conflicts")] bool ChecksTimeConflicts = true);
 
 public sealed record StudentEnrolledClassDto(
     [property: JsonPropertyName("id")] string? Id = null,
@@ -320,9 +339,16 @@ public sealed record StudentEnrolledClassDto(
     [property: JsonPropertyName("schedules")] List<StudentClassScheduleSlotDto>? Schedules = null,
     [property: JsonPropertyName("class_id")] string? ClassId = null,
     [property: JsonPropertyName("room_name")] string? RoomName = null,
-    [property: JsonPropertyName("schedule_summary")] string? ScheduleSummary = null)
+    [property: JsonPropertyName("schedule_summary")] string? ScheduleSummary = null,
+    [property: JsonPropertyName("has_class_seat")] bool HasClassSeat = true,
+    [property: JsonPropertyName("delivery_mode")] string? DeliveryMode = null,
+    [property: JsonPropertyName("enrolled_lecture_units")] int? EnrolledLectureUnits = null,
+    [property: JsonPropertyName("enrolled_laboratory_units")] int? EnrolledLaboratoryUnits = null,
+    [property: JsonPropertyName("enrollment_id")] string? EnrollmentId = null,
+    [property: JsonPropertyName("school_year")] string? SchoolYear = null,
+    [property: JsonPropertyName("semester")] int? Semester = null)
 {
-    public string EffectiveId => !string.IsNullOrWhiteSpace(Id) ? Id : (ClassId ?? string.Empty);
+    public string EffectiveId => !string.IsNullOrWhiteSpace(ClassId) ? ClassId : (Id ?? string.Empty);
     public string EffectiveSchedule => !string.IsNullOrWhiteSpace(Schedule) ? Schedule : (ScheduleSummary ?? string.Empty);
 }
 

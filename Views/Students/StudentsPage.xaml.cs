@@ -2552,21 +2552,20 @@ public sealed partial class StudentsPage : Page
                 break;
 
             case "schedule":
-                apiPath = $"/api/v1/admin/students/{d.Id}/schedule";
-                fileName = $"Schedule_{d.StudentId}.pdf";
-                title = $"Study Schedule — {d.FullName}";
-                lines =
-                [
-                    "STUDENT STUDY SCHEDULE & CLASS LOAD",
-                    $"Student: {d.FullName} · ID: {d.StudentId}",
-                    $"Program: {d.Program} · {d.YearLevel}",
-                    "----------------------------------------------------------------------",
-                ];
-                foreach (var c in d.EnrolledClasses ?? [])
+                try
                 {
-                    lines.Add($"{c.SubjectCode,-10} {c.SubjectTitle,-30} ({c.Units:0.#}u) · {c.Section ?? "TBA"} · {c.Schedule ?? "TBA"}");
+                    var termLabel = string.IsNullOrWhiteSpace(d.CurrentSchoolYear)
+                        ? "Current Term"
+                        : $"{d.CurrentSchoolYear} · Semester {(d.CurrentSemester > 0 ? d.CurrentSemester : 1)}";
+                    var localSchedule = await _documentService.RenderStudentScheduleAsync(d, d.EnrolledClasses ?? [], termLabel);
+                    var schedDlg = new DocumentPreviewDialog(localSchedule) { XamlRoot = XamlRoot };
+                    await schedDlg.ShowAsync();
                 }
-                break;
+                catch (Exception ex)
+                {
+                    ShowActionResult(ApiResult<string>.Failure($"Could not generate study schedule PDF: {ex.Message}"));
+                }
+                return;
 
             default:
                 apiPath = $"/api/v1/admin/students/{d.Id}/soa";

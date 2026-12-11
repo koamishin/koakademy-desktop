@@ -5,6 +5,7 @@ using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
+using KoAkademyDesktop.Views.Academics;
 using KoAkademyDesktop.Views.Common;
 using KoAkademyDesktop.Views.Enrollments;
 using KoAkademyDesktop.Views.Enrollments.Controls;
@@ -45,6 +46,13 @@ public sealed partial class StudentDetailPage : Page
     private bool _suppressInlineEdit;
     private bool _scheduleWideMode;
     private string? _signatureFileName;
+    private string? _selectedScheduleEnrollmentId;
+    private string? _selectedScheduleTermLabel;
+    private List<StudentEnrolledClassDto> _displayedScheduleClasses = [];
+    private bool _suppressScheduleTermChange;
+    private CancellationTokenSource? _scheduleTermLoadCts;
+    private readonly List<(string SubjectKey, Border CardBorder, SolidColorBrush NormalBorder, SolidColorBrush AccentBorder)> _scheduleClassCards = [];
+    private readonly Dictionary<string, StudentEnrolledClassDto> _scheduleClassByKey = new(StringComparer.OrdinalIgnoreCase);
 
     public StudentDetailPage()
     {
@@ -52,6 +60,9 @@ public sealed partial class StudentDetailPage : Page
         _studentService = App.Services.GetRequiredService<StudentManagementService>();
         _documentService = App.Services.GetRequiredService<DesktopDocumentService>();
         _feedback = App.Services.GetRequiredService<AppFeedbackService>();
+
+        StudentTimetable.SubjectHovered += HighlightScheduleClassCard;
+        StudentTimetable.SubjectClicked += OnTimetableSubjectClicked;
 
         ActualThemeChanged += (_, _) =>
         {
@@ -71,6 +82,7 @@ public sealed partial class StudentDetailPage : Page
             if (!string.Equals(_studentId, args.StudentId, StringComparison.OrdinalIgnoreCase))
             {
                 _selectedChecklistYear = null;
+                ResetScheduleTermSelection();
             }
             _studentId = args.StudentId;
             _queueIds = args.QueueIds ?? [];
@@ -85,6 +97,7 @@ public sealed partial class StudentDetailPage : Page
             if (!string.Equals(_studentId, idStr, StringComparison.OrdinalIgnoreCase))
             {
                 _selectedChecklistYear = null;
+                ResetScheduleTermSelection();
             }
             _studentId = idStr;
             _queueIds = [];
@@ -135,7 +148,15 @@ public sealed partial class StudentDetailPage : Page
         }
     }
 
-    private async Task LoadAllAsync()
+    private void ResetScheduleTermSelection()
+    {
+        _scheduleTermLoadCts?.Cancel();
+        _selectedScheduleEnrollmentId = null;
+        _selectedScheduleTermLabel = null;
+        _displayedScheduleClasses = [];
+    }
+
+    private async Task LoadAllAsync(bool bypassCache = false)
     {
         if (_isLoading)
         {
@@ -150,7 +171,7 @@ public sealed partial class StudentDetailPage : Page
         try
         {
             var optTask = _options is null ? _studentService.GetOptionsAsync() : Task.FromResult(ApiResult<StudentOptionsDto>.Success(_options));
-            var detailTask = _studentService.GetStudentDetailAsync(_studentId);
+            var detailTask = _studentService.GetStudentDetailAsync(_studentId, bypassCache: bypassCache);
             await Task.WhenAll(optTask, detailTask);
 
             if (optTask.Result.IsSuccess && optTask.Result.Data is not null)
@@ -161,6 +182,14 @@ public sealed partial class StudentDetailPage : Page
             if (detailTask.Result.IsSuccess && detailTask.Result.Data is not null)
             {
                 _detail = detailTask.Result.Data;
+                if (bypassCache
+                    || string.IsNullOrWhiteSpace(_selectedScheduleEnrollmentId)
+                    || string.Equals(_selectedScheduleEnrollmentId, _detail.CurrentEnrollmentId, StringComparison.OrdinalIgnoreCase))
+                {
+                    _selectedScheduleEnrollmentId = _detail.CurrentEnrollmentId;
+                    _selectedScheduleTermLabel = FormatTermSubtitle(_detail.CurrentSchoolYear, _detail.CurrentSemester);
+                    _displayedScheduleClasses = _detail.EnrolledClasses ?? [];
+                }
                 RenderDetail(_detail);
             }
             else
@@ -486,23 +515,178 @@ public sealed partial class StudentDetailPage : Page
         ]);
 
         // Enrolled Classes & Weekly Timetable
-        var classes = d.EnrolledClasses ?? [];
-        var totalUnits = classes.Sum(c => c.Units);
-        ScheduleUnitsText.Text = $"{classes.Count} class{(classes.Count == 1 ? "" : "es")} · {totalUnits:0.#} units";
-        ScheduleSubtitleText.Text = string.IsNullOrWhiteSpace(d.CurrentSchoolYear)
+        PopulateScheduleTermSelector(d);
+        var activeEnrollmentId = !string.IsNullOrWhiteSpace(_selectedScheduleEnrollmentId)
+            ? _selectedScheduleEnrollmentId
+            : d.CurrentEnrollmentId;
+        var activeTermLabel = !string.IsNullOrWhiteSpace(_selectedScheduleTermLabel)
+            ? _selectedScheduleTermLabel
+            : FormatTermSubtitle(d.CurrentSchoolYear, d.CurrentSemester);
+        var classes = _displayedScheduleClasses.Count > 0 || !string.Equals(activeEnrollmentId, d.CurrentEnrollmentId, StringComparison.OrdinalIgnoreCase)
+            ? _displayedScheduleClasses
+            : (d.EnrolledClasses ?? []);
+        _displayedScheduleClasses = classes;
+        RenderScheduleSection(d, classes, activeTermLabel, activeEnrollmentId);
+    }
+
+    private static string FormatTermSubtitle(string? schoolYear, int semester) =>
+        string.IsNullOrWhiteSpace(schoolYear)
             ? "Active class sections and weekly timetable"
-            : $"{d.CurrentSchoolYear} · Semester {d.CurrentSemester}";
+            : $"{schoolYear} · Semester {(semester > 0 ? semester : 1)}";
+
+    private void PopulateScheduleTermSelector(StudentDetailDto d)
+    {
+        var terms = d.EnrollmentTerms ?? [];
+        _suppressScheduleTermChange = true;
+        try
+        {
+            ScheduleTermComboBox.Items.Clear();
+            if (terms.Count <= 1)
+            {
+                ScheduleTermComboBox.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var targetId = !string.IsNullOrWhiteSpace(_selectedScheduleEnrollmentId)
+                ? _selectedScheduleEnrollmentId
+                : d.CurrentEnrollmentId;
+            var selectedIdx = 0;
+
+            for (var i = 0; i < terms.Count; i++)
+            {
+                var term = terms[i];
+                var isCurrent = string.Equals(term.Id, d.CurrentEnrollmentId, StringComparison.OrdinalIgnoreCase);
+                var label = isCurrent ? $"{term.TermLabel} (Current)" : term.TermLabel;
+                ScheduleTermComboBox.Items.Add(new ComboBoxItem { Content = label, Tag = term });
+                if (!string.IsNullOrWhiteSpace(targetId) && string.Equals(term.Id, targetId, StringComparison.OrdinalIgnoreCase))
+                {
+                    selectedIdx = i;
+                }
+            }
+
+            ScheduleTermComboBox.SelectedIndex = selectedIdx;
+            ScheduleTermComboBox.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            _suppressScheduleTermChange = false;
+        }
+    }
+
+    private async void ScheduleTermComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressScheduleTermChange || _detail is null) return;
+        if (ScheduleTermComboBox.SelectedItem is not ComboBoxItem { Tag: StudentEnrollmentTermDto term }) return;
+
+        _scheduleTermLoadCts?.Cancel();
+        _scheduleTermLoadCts = new CancellationTokenSource();
+        var ct = _scheduleTermLoadCts.Token;
+
+        _selectedScheduleEnrollmentId = term.Id;
+        _selectedScheduleTermLabel = FormatTermSubtitle(term.SchoolYear, term.Semester);
+
+        if (string.Equals(term.Id, _detail.CurrentEnrollmentId, StringComparison.OrdinalIgnoreCase))
+        {
+            _displayedScheduleClasses = _detail.EnrolledClasses ?? [];
+            RenderScheduleSection(_detail, _displayedScheduleClasses, _selectedScheduleTermLabel, term.Id);
+            return;
+        }
+
+        ScheduleLoadingRing.IsActive = true;
+        ScheduleLoadingRing.Visibility = Visibility.Visible;
+        try
+        {
+            var res = await _studentService.GetTermScheduleClassesAsync(term.Id, term.SchoolYear, term.Semester, ct);
+            if (ct.IsCancellationRequested || _detail is null) return;
+            if (res.IsSuccess && res.Data is not null)
+            {
+                _displayedScheduleClasses = res.Data;
+                RenderScheduleSection(_detail, _displayedScheduleClasses, _selectedScheduleTermLabel, term.Id);
+            }
+            else
+            {
+                ShowBanner(InfoBarSeverity.Warning, res.ErrorMessage ?? "Could not load classes for that term.");
+            }
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+            {
+                ScheduleLoadingRing.IsActive = false;
+                ScheduleLoadingRing.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void RenderScheduleSection(
+        StudentDetailDto d,
+        IReadOnlyList<StudentEnrolledClassDto> classes,
+        string termLabel,
+        string? enrollmentId)
+    {
+        var totalUnits = classes.Sum(c => c.Units);
+        ScheduleUnitsText.Text = $"{classes.Count} class{(classes.Count == 1 ? "" : "es")} · {totalUnits:0.##} units";
+        ScheduleRailCountText.Text = classes.Count.ToString(CultureInfo.InvariantCulture);
+        ScheduleRailUnitsText.Text = $"Total Units: {totalUnits:0.##}";
+        ScheduleSubtitleText.Text = termLabel;
+        ScheduleViewEnrollmentButton.Visibility = !string.IsNullOrWhiteSpace(enrollmentId)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ScheduleSyncButton.IsEnabled = !string.IsNullOrWhiteSpace(enrollmentId);
+        ToolTipService.SetToolTip(
+            ScheduleSyncButton,
+            !string.IsNullOrWhiteSpace(enrollmentId)
+                ? "Sync enrolled subjects to class sections"
+                : "No term enrollment available to sync");
 
         EnrolledClassesListPanel.Children.Clear();
         EnrolledClassesListPanel.ColumnDefinitions.Clear();
         EnrolledClassesListPanel.RowDefinitions.Clear();
+        _scheduleClassCards.Clear();
+        _scheduleClassByKey.Clear();
+
         var timetableInputs = new List<TimetableSubjectInput>();
 
         if (classes.Count == 0)
         {
             EnrolledClassesListPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             EnrolledClassesListPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            EnrolledClassesListPanel.Children.Add(BuildMutedNote("No enrolled class sections for the current term."));
+
+            var emptyPanel = new StackPanel
+            {
+                Padding = new Thickness(8, 16, 8, 16),
+                Spacing = 8,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            emptyPanel.Children.Add(new FontIcon
+            {
+                Glyph = "\uE787",
+                FontSize = 20,
+                Foreground = BrushOf("TextFillColorTertiaryBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+            });
+            emptyPanel.Children.Add(new TextBlock
+            {
+                Text = "No enrolled class sections for this term.",
+                FontSize = 12,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+            });
+            if (!string.IsNullOrWhiteSpace(enrollmentId))
+            {
+                var openEnrBtn = new Button
+                {
+                    Content = "Open Term Enrollment",
+                    Height = 28,
+                    Padding = new Thickness(10, 0, 10, 0),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                };
+                var capturedEnrId = enrollmentId;
+                openEnrBtn.Click += (_, _) => Frame.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(capturedEnrId, [capturedEnrId]));
+                emptyPanel.Children.Add(openEnrBtn);
+            }
+            EnrolledClassesListPanel.Children.Add(emptyPanel);
         }
         else
         {
@@ -521,69 +705,134 @@ public sealed partial class StudentDetailPage : Page
             {
                 var cls = classes[i];
                 var palette = WeeklyTimetableControl.GetSubjectPalette(this, i);
-                var key = cls.EffectiveId;
+                var key = !string.IsNullOrWhiteSpace(cls.EffectiveId) ? cls.EffectiveId : $"{cls.SubjectCode}-{i}";
+                _scheduleClassByKey[key] = cls;
 
-                var slots = (cls.Schedules ?? []).Select(s => new ScheduleSlotDto(
+                var rawSlots = cls.Schedules is { Count: > 0 }
+                    ? cls.Schedules
+                    : StudentManagementService.ParseScheduleSummaryFallback(cls.EffectiveSchedule, cls.RoomName, cls.DeliveryMode);
+
+                var slots = rawSlots.Select(s => new ScheduleSlotDto(
                     Day: s.Day,
                     StartTime: s.StartTime,
                     EndTime: s.EndTime,
-                    TimeRange: $"{s.StartTime} - {s.EndTime}",
+                    TimeRange: string.IsNullOrWhiteSpace(s.TimeRange) ? $"{s.StartTime} - {s.EndTime}" : s.TimeRange,
                     Room: s.Room,
-                    IsOnline: string.Equals(s.Room, "Online", StringComparison.OrdinalIgnoreCase))).ToList();
+                    DeliveryMode: s.DeliveryMode ?? cls.DeliveryMode,
+                    DeliveryLabel: s.DeliveryLabel,
+                    IsOnline: s.IsOnline
+                        || string.Equals(s.Room, "Online", StringComparison.OrdinalIgnoreCase)
+                        || (s.DeliveryMode?.Contains("online", StringComparison.OrdinalIgnoreCase) == true),
+                    ChecksTimeConflicts: s.ChecksTimeConflicts)).ToList();
 
                 timetableInputs.Add(new TimetableSubjectInput(
                     SubjectKey: key,
                     SubjectCode: cls.SubjectCode,
                     SubjectTitle: cls.SubjectTitle,
-                    Section: cls.Section ?? "Section A",
-                    Instructor: cls.FacultyName ?? "TBA",
+                    Section: string.IsNullOrWhiteSpace(cls.Section) ? (cls.HasClassSeat ? "Section A" : "Unassigned") : cls.Section,
+                    Instructor: string.IsNullOrWhiteSpace(cls.FacultyName) ? "TBA" : cls.FacultyName,
                     Schedules: slots,
-                    PaletteIndex: i));
+                    PaletteIndex: i,
+                    HasSeat: cls.HasClassSeat));
 
+                var normalBorder = palette.Border;
                 var card = new Border
                 {
                     Padding = new Thickness(10, 8, 10, 8),
                     CornerRadius = new CornerRadius(6),
                     Background = BrushOf("KoSurfaceSubtleBrush"),
-                    BorderBrush = palette.Border,
+                    BorderBrush = normalBorder,
                     BorderThickness = new Thickness(3, 1, 1, 1),
                 };
+                EnterpriseVisualHelper.AttachSmoothOpacityTransition(card, 120);
 
-                var sp = new StackPanel { Spacing = 2 };
-                var top = new Grid();
-                top.Children.Add(new TextBlock
+                var sp = new StackPanel { Spacing = 3 };
+                var top = new Grid { ColumnSpacing = 6 };
+                top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var codeText = new TextBlock
                 {
                     Text = cls.SubjectCode,
                     FontSize = 12.5,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = palette.Accent,
-                });
-                top.Children.Add(new TextBlock
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                Grid.SetColumn(codeText, 0);
+                top.Children.Add(codeText);
+
+                var badgesStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+                var hasSeat = cls.HasClassSeat && !string.IsNullOrWhiteSpace(cls.ClassId);
+                var sectionLabel = string.IsNullOrWhiteSpace(cls.Section) ? (hasSeat ? "Sec A" : "Unassigned") : cls.Section;
+                badgesStack.Children.Add(new Border
                 {
-                    Text = $"{cls.Units:0.#} u",
-                    FontSize = 11,
-                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Padding = new Thickness(5, 1, 5, 1),
+                    CornerRadius = new CornerRadius(4),
+                    Background = hasSeat ? BrushOf("KoWorkspaceSurfaceBrush") : BrushOf("KoWarningSoftBrush"),
+                    BorderBrush = hasSeat ? BrushOf("KoHairlineBorderBrush") : BrushOf("KoWarningBrush"),
+                    BorderThickness = new Thickness(1),
+                    Child = new TextBlock
+                    {
+                        Text = sectionLabel,
+                        FontSize = 10,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = hasSeat ? BrushOf("TextFillColorSecondaryBrush") : BrushOf("KoWarningBrush"),
+                    },
+                });
+                badgesStack.Children.Add(new TextBlock
+                {
+                    Text = $"{cls.Units:0.##} u",
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center,
                     Foreground = BrushOf("TextFillColorSecondaryBrush"),
                 });
+                Grid.SetColumn(badgesStack, 1);
+                top.Children.Add(badgesStack);
                 sp.Children.Add(top);
+
                 sp.Children.Add(new TextBlock
                 {
-                    Text = cls.SubjectTitle,
-                    FontSize = 12,
+                    Text = string.IsNullOrWhiteSpace(cls.SubjectTitle) ? "Untitled Subject" : cls.SubjectTitle,
+                    FontSize = 11.5,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                 });
-                sp.Children.Add(new TextBlock
+
+                var metaParts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(cls.FacultyName)) metaParts.Add(cls.FacultyName);
+                if (!string.IsNullOrWhiteSpace(cls.RoomName) && !string.Equals(cls.RoomName, "TBA", StringComparison.OrdinalIgnoreCase))
+                    metaParts.Add(cls.RoomName);
+                var metaRow = new Grid { ColumnSpacing = 4 };
+                metaRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                metaRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var metaText = new TextBlock
                 {
-                    Text = $"{cls.Section ?? "TBA"} · {cls.FacultyName ?? "TBA"}",
-                    FontSize = 11,
+                    Text = metaParts.Count > 0 ? string.Join(" · ", metaParts) : "Instructor TBA",
+                    FontSize = 10.5,
                     Foreground = BrushOf("TextFillColorSecondaryBrush"),
                     TextTrimming = TextTrimming.CharacterEllipsis,
-                });
-                if (!string.IsNullOrWhiteSpace(cls.Schedule))
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                Grid.SetColumn(metaText, 0);
+                metaRow.Children.Add(metaText);
+                var openIcon = new FontIcon
+                {
+                    Glyph = "\uE8A7",
+                    FontSize = 10,
+                    Foreground = BrushOf("TextFillColorTertiaryBrush"),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                Grid.SetColumn(openIcon, 1);
+                metaRow.Children.Add(openIcon);
+                sp.Children.Add(metaRow);
+
+                if (!string.IsNullOrWhiteSpace(cls.EffectiveSchedule))
                 {
                     sp.Children.Add(new TextBlock
                     {
-                        Text = cls.Schedule,
+                        Text = cls.EffectiveSchedule,
                         FontSize = 10.5,
                         Foreground = BrushOf("TextFillColorTertiaryBrush"),
                         TextTrimming = TextTrimming.CharacterEllipsis,
@@ -591,43 +840,184 @@ public sealed partial class StudentDetailPage : Page
                 }
 
                 card.Child = sp;
-                card.PointerEntered += (_, _) => StudentTimetable.SetHighlightedSubject(key);
-                card.PointerExited += (_, _) => StudentTimetable.SetHighlightedSubject(null);
-                Grid.SetRow(card, i / cols);
-                Grid.SetColumn(card, i % cols);
-                EnrolledClassesListPanel.Children.Add(card);
+
+                var capturedKey = key;
+                var capturedCls = cls;
+                var capturedEnrollmentId = enrollmentId;
+                var canOpenClass = capturedCls.HasClassSeat
+                    && !string.IsNullOrWhiteSpace(capturedCls.ClassId)
+                    && long.TryParse(capturedCls.ClassId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _);
+
+                var cardButton = new Button
+                {
+                    Padding = new Thickness(0),
+                    BorderThickness = new Thickness(0),
+                    Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    VerticalContentAlignment = VerticalAlignment.Stretch,
+                    CornerRadius = new CornerRadius(6),
+                    Content = card,
+                };
+
+                ToolTipService.SetToolTip(
+                    cardButton,
+                    $"{capturedCls.SubjectCode} — {capturedCls.SubjectTitle}\n"
+                    + $"Section: {sectionLabel} · {capturedCls.Units:0.##} units\n"
+                    + $"Faculty: {capturedCls.FacultyName ?? "TBA"}\n"
+                    + $"{capturedCls.EffectiveSchedule}\n"
+                    + (canOpenClass ? "Click to open Class Dossier · Right-click for more" : "Click to open Enrollment & assign a class section"));
+
+                AutomationProperties.SetName(cardButton, $"{capturedCls.SubjectCode} {capturedCls.SubjectTitle} {sectionLabel}");
+
+                cardButton.PointerEntered += (_, _) =>
+                {
+                    StudentTimetable.SetHighlightedSubject(capturedKey);
+                    HighlightScheduleClassCard(capturedKey);
+                };
+                cardButton.PointerExited += (_, _) =>
+                {
+                    StudentTimetable.SetHighlightedSubject(null);
+                    HighlightScheduleClassCard(null);
+                };
+                cardButton.Click += (_, _) => OpenEnrolledClass(capturedCls, inNewTab: false, fallbackEnrollmentId: capturedEnrollmentId);
+
+                var flyout = new MenuFlyout();
+                if (canOpenClass)
+                {
+                    var openItem = SemanticIconHelper.CreateMenuItem("Open Class Dossier", "\uE82D", SemanticIconTone.Blue);
+                    openItem.Click += (_, _) => OpenEnrolledClass(capturedCls, inNewTab: false, fallbackEnrollmentId: capturedEnrollmentId);
+                    flyout.Items.Add(openItem);
+
+                    var openNewTabItem = SemanticIconHelper.CreateMenuItem("Open Class in New Tab", "\uE8A7", SemanticIconTone.Cyan);
+                    openNewTabItem.Click += (_, _) => OpenEnrolledClass(capturedCls, inNewTab: true, fallbackEnrollmentId: capturedEnrollmentId);
+                    flyout.Items.Add(openNewTabItem);
+                }
+                if (!string.IsNullOrWhiteSpace(capturedEnrollmentId))
+                {
+                    var openEnrItem = SemanticIconHelper.CreateMenuItem("Open Term Enrollment", "\uE8FD", SemanticIconTone.Indigo);
+                    openEnrItem.Click += (_, _) => Frame.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(capturedEnrollmentId, [capturedEnrollmentId]));
+                    flyout.Items.Add(openEnrItem);
+                }
+                var copyItem = SemanticIconHelper.CreateMenuItem("Copy Class & Schedule", "\uE8C8", SemanticIconTone.Teal);
+                copyItem.Click += (_, _) =>
+                {
+                    var pkg = new DataPackage();
+                    pkg.SetText($"{capturedCls.SubjectCode} ({sectionLabel}) — {capturedCls.SubjectTitle} | {capturedCls.FacultyName ?? "TBA"} | {capturedCls.EffectiveSchedule}");
+                    Clipboard.SetContent(pkg);
+                    _feedback.ShowInfo("Copied", $"Copied {capturedCls.SubjectCode} schedule to clipboard.");
+                };
+                flyout.Items.Add(copyItem);
+                cardButton.ContextFlyout = flyout;
+
+                _scheduleClassCards.Add((capturedKey, card, normalBorder, palette.Accent));
+                Grid.SetRow(cardButton, i / cols);
+                Grid.SetColumn(cardButton, i % cols);
+                EnrolledClassesListPanel.Children.Add(cardButton);
             }
         }
 
         StudentTimetable.SetSubjects(timetableInputs);
     }
 
+    private void HighlightScheduleClassCard(string? subjectKey)
+    {
+        foreach (var (key, border, normalBorder, accentBorder) in _scheduleClassCards)
+        {
+            if (string.IsNullOrWhiteSpace(subjectKey))
+            {
+                border.Opacity = 1.0;
+                border.BorderBrush = normalBorder;
+                border.BorderThickness = new Thickness(3, 1, 1, 1);
+                continue;
+            }
+
+            var isMatch = string.Equals(key, subjectKey, StringComparison.OrdinalIgnoreCase);
+            border.Opacity = isMatch ? 1.0 : 0.48;
+            border.BorderBrush = isMatch ? accentBorder : normalBorder;
+            border.BorderThickness = isMatch ? new Thickness(4, 1.5, 1.5, 1.5) : new Thickness(3, 1, 1, 1);
+        }
+    }
+
+    private void OnTimetableSubjectClicked(string subjectKey)
+    {
+        if (_scheduleClassByKey.TryGetValue(subjectKey, out var cls))
+        {
+            OpenEnrolledClass(cls, inNewTab: false, fallbackEnrollmentId: _selectedScheduleEnrollmentId ?? _detail?.CurrentEnrollmentId);
+        }
+    }
+
+    private void OpenEnrolledClass(StudentEnrolledClassDto cls, bool inNewTab, string? fallbackEnrollmentId)
+    {
+        if (cls.HasClassSeat
+            && !string.IsNullOrWhiteSpace(cls.ClassId)
+            && long.TryParse(cls.ClassId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+        {
+            var navArgs = new ClassDetailNavArgs(cls.ClassId, cls.SubjectCode, cls.Section);
+            var tabTitle = string.IsNullOrWhiteSpace(cls.Section) ? cls.SubjectCode : $"{cls.SubjectCode} ({cls.Section})";
+            if (inNewTab && App.MainWindowInstance is not null)
+            {
+                App.MainWindowInstance.OpenPageInTab("academics", typeof(ClassDetailPage), navArgs, tabTitle, "\uE82D", forceNewTab: true);
+            }
+            else
+            {
+                Frame.Navigate(typeof(ClassDetailPage), navArgs);
+            }
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(fallbackEnrollmentId))
+        {
+            Frame.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(fallbackEnrollmentId, [fallbackEnrollmentId]));
+            return;
+        }
+
+        _feedback.ShowInfo("No Class Section Assigned", $"{cls.SubjectCode} is not linked to a scheduled class section yet.");
+    }
+
+    private void ScheduleViewEnrollment_Click(object sender, RoutedEventArgs e)
+    {
+        var enrollmentId = !string.IsNullOrWhiteSpace(_selectedScheduleEnrollmentId)
+            ? _selectedScheduleEnrollmentId
+            : _detail?.CurrentEnrollmentId;
+        if (string.IsNullOrWhiteSpace(enrollmentId)) return;
+        Frame.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(enrollmentId, [enrollmentId]));
+    }
+
     private void ScheduleSplitGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var shouldBeWide = e.NewSize.Width >= 860;
+        var shouldBeWide = e.NewSize.Width >= 840;
         if (shouldBeWide == _scheduleWideMode) return;
         _scheduleWideMode = shouldBeWide;
         if (_scheduleWideMode)
         {
-            ScheduleLeftCol.Width = new GridLength(240);
+            ScheduleLeftCol.Width = new GridLength(280);
             ScheduleRightCol.Width = new GridLength(1, GridUnitType.Star);
-            Grid.SetRow(EnrolledClassesListPanel, 0);
-            Grid.SetColumn(EnrolledClassesListPanel, 0);
-            Grid.SetRow(StudentTimetable, 0);
-            Grid.SetColumn(StudentTimetable, 1);
+            EnrolledClassesScroller.MaxHeight = 580;
+            Grid.SetRow(ScheduleClassesRailBorder, 0);
+            Grid.SetColumn(ScheduleClassesRailBorder, 0);
+            Grid.SetRow(ScheduleTimetableBorder, 0);
+            Grid.SetColumn(ScheduleTimetableBorder, 1);
         }
         else
         {
             ScheduleLeftCol.Width = new GridLength(1, GridUnitType.Star);
             ScheduleRightCol.Width = new GridLength(0);
-            Grid.SetRow(EnrolledClassesListPanel, 0);
-            Grid.SetColumn(EnrolledClassesListPanel, 0);
-            Grid.SetRow(StudentTimetable, 1);
-            Grid.SetColumn(StudentTimetable, 0);
+            EnrolledClassesScroller.MaxHeight = double.PositiveInfinity;
+            Grid.SetRow(ScheduleClassesRailBorder, 0);
+            Grid.SetColumn(ScheduleClassesRailBorder, 0);
+            Grid.SetRow(ScheduleTimetableBorder, 1);
+            Grid.SetColumn(ScheduleTimetableBorder, 0);
         }
         if (_detail is not null)
         {
-            RenderAcademicTab(_detail);
+            var activeEnrollmentId = !string.IsNullOrWhiteSpace(_selectedScheduleEnrollmentId)
+                ? _selectedScheduleEnrollmentId
+                : _detail.CurrentEnrollmentId;
+            var activeTermLabel = !string.IsNullOrWhiteSpace(_selectedScheduleTermLabel)
+                ? _selectedScheduleTermLabel
+                : FormatTermSubtitle(_detail.CurrentSchoolYear, _detail.CurrentSemester);
+            RenderScheduleSection(_detail, _displayedScheduleClasses, activeTermLabel, activeEnrollmentId);
         }
     }
 
@@ -3388,6 +3778,7 @@ public sealed partial class StudentDetailPage : Page
         _queueIndex--;
         _studentId = _queueIds[_queueIndex];
         _selectedChecklistYear = null;
+        ResetScheduleTermSelection();
         UpdateQueueNavigationUi();
         await LoadAllAsync();
     }
@@ -3398,11 +3789,12 @@ public sealed partial class StudentDetailPage : Page
         _queueIndex++;
         _studentId = _queueIds[_queueIndex];
         _selectedChecklistYear = null;
+        ResetScheduleTermSelection();
         UpdateQueueNavigationUi();
         await LoadAllAsync();
     }
 
-    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await LoadAllAsync();
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await LoadAllAsync(bypassCache: true);
 
     private void DetailTabButton_Click(object sender, RoutedEventArgs e)
     {
@@ -3813,9 +4205,51 @@ public sealed partial class StudentDetailPage : Page
 
     private async void ActionRetryEnrollment_Click(object sender, RoutedEventArgs e)
     {
-        var res = await _studentService.RetryClassEnrollmentAsync(_studentId);
-        ShowBanner(res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? (res.Data ?? "Class enrollment synced.") : (res.ErrorMessage ?? "Sync failed."));
-        await LoadAllAsync();
+        var enrollmentId = !string.IsNullOrWhiteSpace(_selectedScheduleEnrollmentId)
+            ? _selectedScheduleEnrollmentId
+            : _detail?.CurrentEnrollmentId;
+
+        if (string.IsNullOrWhiteSpace(enrollmentId))
+        {
+            ShowBanner(InfoBarSeverity.Warning, "No term enrollment found for this student to sync class sections.");
+            return;
+        }
+
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Syncing...", async () =>
+        {
+            using var progress = _feedback.BeginProgress("Syncing Class Sections", $"Syncing class enrollment for {_detail?.FullName ?? "student"}...");
+            var res = await _studentService.RetryClassEnrollmentAsync(_studentId, enrollmentId, force: true);
+            if (res.IsSuccess)
+            {
+                var msg = res.Data ?? "Class enrollment synced.";
+                progress.CompleteSuccess("Classes Synced", msg);
+                SetLocalBanner(InfoBarSeverity.Success, msg);
+                _studentService.InvalidateCaches();
+                var preservedEnrollmentId = _selectedScheduleEnrollmentId;
+                var preservedTermLabel = _selectedScheduleTermLabel;
+                await LoadAllAsync(bypassCache: true);
+                if (!string.IsNullOrWhiteSpace(preservedEnrollmentId)
+                    && _detail is not null
+                    && !string.Equals(preservedEnrollmentId, _detail.CurrentEnrollmentId, StringComparison.OrdinalIgnoreCase))
+                {
+                    var refreshed = await _studentService.GetTermScheduleClassesAsync(preservedEnrollmentId, bypassCache: true);
+                    if (refreshed.IsSuccess && refreshed.Data is not null && _detail is not null)
+                    {
+                        _selectedScheduleEnrollmentId = preservedEnrollmentId;
+                        _selectedScheduleTermLabel = preservedTermLabel;
+                        _displayedScheduleClasses = refreshed.Data;
+                        PopulateScheduleTermSelector(_detail);
+                        RenderScheduleSection(_detail, _displayedScheduleClasses, preservedTermLabel ?? FormatTermSubtitle(_detail.CurrentSchoolYear, _detail.CurrentSemester), preservedEnrollmentId);
+                    }
+                }
+            }
+            else
+            {
+                var err = res.ErrorMessage ?? "Class enrollment sync failed.";
+                progress.CompleteError("Sync Failed", err);
+                SetLocalBanner(InfoBarSeverity.Error, err);
+            }
+        });
     }
 
     private async void PlaceHold_Click(object sender, RoutedEventArgs e)
@@ -4056,23 +4490,27 @@ public sealed partial class StudentDetailPage : Page
     private async void PrintSchedule_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
-        var lines = new List<string>
-        {
-            "STUDENT STUDY SCHEDULE & CLASS LOAD",
-            $"Student: {_detail.FullName} · ID: {_detail.StudentId}",
-            $"Program: {_detail.Program} · {_detail.YearLevel} · {_detail.CurrentSchoolYear ?? "Current Term"} Sem {_detail.CurrentSemester}",
-            "----------------------------------------------------------------------",
-        };
-        foreach (var c in _detail.EnrolledClasses ?? [])
-        {
-            lines.Add($"{c.SubjectCode,-10} {c.SubjectTitle,-30} ({c.Units:0.#}u) · {c.Section ?? "TBA"} · {c.Schedule ?? "TBA"}");
-        }
+        var detail = _detail;
+        var classes = _displayedScheduleClasses.Count > 0 || !string.Equals(_selectedScheduleEnrollmentId, detail.CurrentEnrollmentId, StringComparison.OrdinalIgnoreCase)
+            ? _displayedScheduleClasses
+            : (detail.EnrolledClasses ?? []);
+        var termLabel = !string.IsNullOrWhiteSpace(_selectedScheduleTermLabel)
+            ? _selectedScheduleTermLabel
+            : FormatTermSubtitle(detail.CurrentSchoolYear, detail.CurrentSemester);
 
-        await PreviewDocumentUrlAsync(
-            $"/api/v1/admin/students/{_detail.Id}/schedule",
-            $"Schedule_{_detail.StudentId}.pdf",
-            $"Study Schedule — {_detail.FullName}",
-            lines);
+        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Preparing...", async () =>
+        {
+            try
+            {
+                var doc = await _documentService.RenderStudentScheduleAsync(detail, classes, termLabel);
+                var dlg = new DocumentPreviewDialog(doc) { XamlRoot = XamlRoot };
+                await dlg.ShowAsync();
+            }
+            catch (Exception ex)
+            {
+                ShowBanner(InfoBarSeverity.Error, $"Could not generate study schedule PDF: {ex.Message}");
+            }
+        });
     }
 
     private async void PrintSoa_Click(object sender, RoutedEventArgs e)

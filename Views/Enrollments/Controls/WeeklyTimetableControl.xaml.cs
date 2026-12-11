@@ -19,6 +19,7 @@ public sealed partial class WeeklyTimetableControl : UserControl
     private List<ScheduleConflictDto> _conflicts = [];
     private string? _highlightedSubjectKey;
     private bool _showClickHint;
+    private string _clickHintText = "Click any block to swap section";
     private readonly List<(string SubjectKey, Border BlockBorder, bool HasConflict, SolidColorBrush NormalBorder)> _renderedBlocks = [];
 
     public event Action<string?>? SubjectHovered;
@@ -34,6 +35,19 @@ public sealed partial class WeeklyTimetableControl : UserControl
         }
     }
 
+    public string ClickHintText
+    {
+        get => _clickHintText;
+        set
+        {
+            _clickHintText = string.IsNullOrWhiteSpace(value) ? "Click any block to swap section" : value;
+            if (InteractionHintText is not null)
+            {
+                InteractionHintText.Text = _clickHintText;
+            }
+        }
+    }
+
     public WeeklyTimetableControl()
     {
         InitializeComponent();
@@ -44,6 +58,7 @@ public sealed partial class WeeklyTimetableControl : UserControl
     {
         if (InteractionHintText is not null)
         {
+            InteractionHintText.Text = _clickHintText;
             InteractionHintText.Visibility = _showClickHint && _subjects.Count > 0
                 ? Visibility.Visible
                 : Visibility.Collapsed;
@@ -257,7 +272,8 @@ public sealed partial class WeeklyTimetableControl : UserControl
         if (tbaItems.Count > 0)
         {
             TbaFooterBorder.Visibility = Visibility.Visible;
-            foreach (var (code, label) in tbaItems.Take(6))
+            const int maxShown = 12;
+            foreach (var (code, label) in tbaItems.Take(maxShown))
             {
                 TbaChipsPanel.Children.Add(new Border
                 {
@@ -270,6 +286,24 @@ public sealed partial class WeeklyTimetableControl : UserControl
                     {
                         Text = $"{code} ({label})",
                         FontSize = 11,
+                        Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                    },
+                });
+            }
+            if (tbaItems.Count > maxShown)
+            {
+                TbaChipsPanel.Children.Add(new Border
+                {
+                    Padding = new Thickness(7, 2, 7, 2),
+                    CornerRadius = new CornerRadius(4),
+                    Background = BrushOf("KoSurfaceSubtleBrush"),
+                    BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                    BorderThickness = new Thickness(1),
+                    Child = new TextBlock
+                    {
+                        Text = $"+{tbaItems.Count - maxShown} more",
+                        FontSize = 11,
+                        FontWeight = FontWeights.SemiBold,
                         Foreground = BrushOf("TextFillColorSecondaryBrush"),
                     },
                 });

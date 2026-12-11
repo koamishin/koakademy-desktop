@@ -72,6 +72,18 @@ public sealed partial class DesktopDocumentService
     internal Task<FetchedDocumentResult> PreviewAssessmentLayoutAsync(AssessmentPdfSettings settings) =>
         RenderAssessmentAsync(EnrollmentAssessmentPdf.CreateSample(), settings, demo: true);
 
+    internal Task<FetchedDocumentResult> RenderStudentScheduleAsync(
+        StudentDetailDto student,
+        IReadOnlyList<StudentEnrolledClassDto> classes,
+        string termLabel)
+    {
+        var settings = _profiles.GetAssessmentSettings(AssessmentSettingsScope);
+        var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
+        var logoPath = settings.ShowLogo ? AssessmentLogoPath : null;
+        var demo = _session.IsDemoPreview;
+        return Task.Run(() => StudentSchedulePdf.Render(student, classes, termLabel, school, logoPath, demo));
+    }
+
     private Task<FetchedDocumentResult> RenderAssessmentAsync(EnrollmentDetailDto detail, AssessmentPdfSettings settings, bool demo)
     {
         var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
