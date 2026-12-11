@@ -4,6 +4,13 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.2] - 2026-12-11
+
+### Fixed
+- Classes and room schedules now use the school year and semester selected in Desktop.
+- Edit an existing meeting from the class Schedule tab without removing and recreating it. The server still checks for room and instructor conflicts.
+- Install the matching KoAkademy server update before upgrading Desktop.
+
 ## [0.21.1] - 2026-12-11
 
 ### Fixed
