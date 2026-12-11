@@ -4,6 +4,13 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2026-12-11
+
+### Fixed
+- Saving a historical subject now targets the selected attempt and keeps its original term.
+- The editor keeps changes on screen if the server rejects the save and refreshes the checklist after a successful save.
+- Historical subject editing requires a KoAkademy server with the matching write API. Saving does not publish the grade.
+
 ## [0.21.0] - 2026-12-10
 
 ### Added
