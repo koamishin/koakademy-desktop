@@ -13,7 +13,6 @@
     <Compile Include="../../Core/Models/DesktopApiModels.cs" Link="DesktopApiModels.cs" />
     <Compile Include="../../Core/Models/EnrollmentManagementModels.cs" Link="EnrollmentManagementModels.cs" />
     <Compile Include="../../Core/Models/StudentManagementModels.cs" Link="StudentManagementModels.cs" />
-    <Compile Include="../../Services/Api/KoAkademyApiClient.cs" Link="KoAkademyApiClient.cs" />
     <Compile Include="../../Services/Documents/DocumentRequestUri.cs" Link="DocumentRequestUri.cs" />
   </ItemGroup>
   <Import Project="../../build/BrandConfig.targets" />
