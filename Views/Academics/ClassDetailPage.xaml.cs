@@ -1176,7 +1176,7 @@ public sealed partial class ClassDetailPage : Page
             return;
         }
 
-        if (!IsLoaded || Frame?.Content != this || _dossierLoad.IsPending || _classId != classId
+        if (!IsLoaded || !ReferenceEquals(Frame?.Content, this) || _dossierLoad.IsPending || _classId != classId
             || !ReferenceEquals(_bundle, bundle)) return;
 
         await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Publishing...", async () =>
