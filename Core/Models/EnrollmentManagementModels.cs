@@ -664,7 +664,15 @@ public sealed record BatchPreviewSectionDto(
 public sealed record BatchPreviewDto(
     [property: JsonPropertyName("students")] List<BatchPreviewStudentDto>? Students,
     [property: JsonPropertyName("subjects")] List<BatchPreviewSubjectDto>? Subjects,
-    [property: JsonPropertyName("available_sections")] List<BatchPreviewSectionDto>? AvailableSections);
+    [property: JsonPropertyName("available_sections")] List<BatchPreviewSectionDto>? AvailableSections,
+    [property: JsonPropertyName("course")] BatchPreviewCourseDto? Course = null,
+    [property: JsonPropertyName("term")] BatchPreviewTermDto? Term = null);
+
+public sealed record BatchPreviewCourseDto([property: JsonPropertyName("id")] int Id);
+
+public sealed record BatchPreviewTermDto(
+    [property: JsonPropertyName("school_year")] string SchoolYear,
+    [property: JsonPropertyName("semester")] int Semester);
 
 public sealed record BatchPreviewEnvelope(
     [property: JsonPropertyName("data")] BatchPreviewDto? Data);
@@ -892,7 +900,8 @@ public sealed record BatchEnrollmentExecuteRequest(
     [property: JsonPropertyName("subject_ids")] List<int> SubjectIds,
     [property: JsonPropertyName("block_section")] string? BlockSection,
     [property: JsonPropertyName("auto_assign_classes")] bool AutoAssignClasses = true,
-    [property: JsonPropertyName("promote_student_year_level")] bool PromoteStudentYearLevel = false);
+    [property: JsonPropertyName("promote_student_year_level")] bool PromoteStudentYearLevel = false,
+    [property: JsonPropertyName("school_year")] string? SchoolYear = null);
 
 public readonly record struct RateProbeCandidate(int SubjectId, string Code, int Lec, int Lab);
 

@@ -21,8 +21,9 @@ public sealed partial class EnrollmentBatchPage : Page
 
     private EnrollmentOptionsDto? _options;
     private BatchPreviewDto? _preview;
-    private int _previewCourseId;
-    private int _previewTargetYear;
+    private BatchEnrollmentTarget? _previewTarget;
+    private bool _isLoadingPreview;
+    private bool _isRunningBatch;
     private readonly HashSet<int> _selectedStudentIds = [];
     private readonly HashSet<int> _selectedSubjectIds = [];
     private CancellationTokenSource? _searchDebounceCts;
@@ -37,7 +38,13 @@ public sealed partial class EnrollmentBatchPage : Page
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(StudentsListPanel, 160);
 
         Loaded += EnrollmentBatchPage_Loaded;
-        Unloaded += (_, _) => _searchDebounceCts?.Cancel();
+        Unloaded += (_, _) =>
+        {
+            _searchDebounceCts?.Cancel();
+            _session.ContextChanged -= Session_ContextChanged;
+            _preview = null;
+            _previewTarget = null;
+        };
         ActualThemeChanged += (_, _) =>
         {
             RenderStudents();
@@ -55,7 +62,8 @@ public sealed partial class EnrollmentBatchPage : Page
 
     private async void EnrollmentBatchPage_Loaded(object sender, RoutedEventArgs e)
     {
-        SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
+        _session.ContextChanged += Session_ContextChanged;
+        UpdateTermSubtitle();
 
         if (_options is null)
         {
@@ -86,36 +94,77 @@ public sealed partial class EnrollmentBatchPage : Page
         }
     }
 
-    private async void LoadCohortButton_Click(object sender, RoutedEventArgs e) => await LoadCohortPreviewAsync();
+    private void Session_ContextChanged(object? sender, EventArgs e) =>
+        DispatcherQueue.TryEnqueue(UpdateTermSubtitle);
+
+    private void UpdateTermSubtitle() =>
+        SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
+
+    private async void LoadCohortButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_isRunningBatch) await LoadCohortPreviewAsync();
+    }
+
+    private BatchEnrollmentTarget? ReadTarget()
+    {
+        if (CourseComboBox.SelectedItem is not ComboBoxItem ci ||
+            !int.TryParse(ci.Tag?.ToString(), out var courseId) ||
+            _session.Context is not { } term ||
+            string.IsNullOrWhiteSpace(term.SchoolYearString) ||
+            term.Semester is < 1 or > 3)
+        {
+            return null;
+        }
+
+        var sourceYear = double.IsNaN(SourceYearBox.Value) ? 1 : (int)SourceYearBox.Value;
+        var targetYear = double.IsNaN(TargetYearBox.Value) ? 1 : (int)TargetYearBox.Value;
+        return new(term.CurrentSchoolId, courseId, sourceYear, targetYear, term.SchoolYearString, term.Semester);
+    }
 
     private async Task LoadCohortPreviewAsync(bool preserveBannerOnError = false)
     {
-        if (CourseComboBox.SelectedItem is not ComboBoxItem ci || !int.TryParse(ci.Tag?.ToString(), out var courseId))
+        if (_isLoadingPreview) return;
+        if (ReadTarget() is not { } target)
         {
-            _feedback.ShowWarning("Select Program", "Select a Program / Course before loading the cohort.");
+            _feedback.ShowWarning("Select Program and Term", "Select a program and school term before loading the cohort.");
             return;
         }
 
+        _isLoadingPreview = true;
         CohortLoadingRing.IsActive = true;
         CohortLoadingRing.Visibility = Visibility.Visible;
         LoadCohortButton.IsEnabled = false;
         StudentsListPanel.Children.Clear();
         SubjectsListPanel.Children.Clear();
         _preview = null;
+        _previewTarget = null;
         _selectedStudentIds.Clear();
         _selectedSubjectIds.Clear();
+        UpdateSummary();
 
-        var srcYr = double.IsNaN(SourceYearBox.Value) ? 1 : (int)SourceYearBox.Value;
-        var tgtYr = double.IsNaN(TargetYearBox.Value) ? 1 : (int)TargetYearBox.Value;
-        var res = await _service.PreviewBatchEnrollmentAsync(courseId, srcYr, tgtYr, _options?.Semester ?? 1);
-
-        CohortLoadingRing.IsActive = false;
-        CohortLoadingRing.Visibility = Visibility.Collapsed;
-        LoadCohortButton.IsEnabled = true;
-
-        if (!res.IsSuccess || res.Data is null)
+        ApiResult<BatchPreviewDto> res;
+        try
         {
-            var err = res.ErrorMessage ?? "Failed to preview cohort.";
+            res = await _service.PreviewBatchEnrollmentAsync(target);
+        }
+        finally
+        {
+            _isLoadingPreview = false;
+            CohortLoadingRing.IsActive = false;
+            CohortLoadingRing.Visibility = Visibility.Collapsed;
+            LoadCohortButton.IsEnabled = true;
+        }
+
+        if (!IsLoaded) return;
+        if (ReadTarget() != target)
+        {
+            ShowStalePreviewWarning();
+            return;
+        }
+
+        if (!res.IsSuccess || res.Data is null || !target.MatchesResponse(res.Data))
+        {
+            var err = res.ErrorMessage ?? "The server did not confirm the requested program and term. Reload the cohort before enrolling.";
             if (!preserveBannerOnError)
             {
                 PageInfoBar.Severity = InfoBarSeverity.Error;
@@ -123,13 +172,11 @@ public sealed partial class EnrollmentBatchPage : Page
                 PageInfoBar.IsOpen = true;
             }
             _feedback.ShowError("Cohort Load Failed", err);
-            UpdateSummary();
             return;
         }
 
         _preview = res.Data;
-        _previewCourseId = courseId;
-        _previewTargetYear = tgtYr;
+        _previewTarget = target;
         _selectedStudentIds.Clear();
         foreach (var s in (_preview.Students ?? []).Where(s => !s.AlreadyEnrolled && s.BlockingHoldsCount == 0))
         {
@@ -338,20 +385,16 @@ public sealed partial class EnrollmentBatchPage : Page
 
     private async void RunBatchButton_Click(object sender, RoutedEventArgs e)
     {
-        if (CourseComboBox.SelectedItem is not ComboBoxItem ci || !int.TryParse(ci.Tag?.ToString(), out var courseId))
+        if (_isRunningBatch || _isLoadingPreview) return;
+        if (_session.IsHistoricalTerm)
         {
-            _feedback.ShowWarning("Program Required", "Select a Program / Course and load a cohort first.");
+            _feedback.ShowWarning("Active Term Required", "Switch back to the active term before creating batch enrollments.");
             return;
         }
 
-        var tgtYr = double.IsNaN(TargetYearBox.Value) ? 1 : (int)TargetYearBox.Value;
-        if (_preview is null || _previewCourseId != courseId || _previewTargetYear != tgtYr)
+        if (_preview is not { } preview || _previewTarget is not { } target || ReadTarget() != target)
         {
-            const string staleMsg = "Program or target year changed since the last preview. Click Load Cohort to refresh the eligible student list first.";
-            PageInfoBar.Severity = InfoBarSeverity.Warning;
-            PageInfoBar.Message = staleMsg;
-            PageInfoBar.IsOpen = true;
-            _feedback.ShowWarning("Reload Cohort First", staleMsg);
+            ShowStalePreviewWarning();
             return;
         }
 
@@ -365,68 +408,86 @@ public sealed partial class EnrollmentBatchPage : Page
             return;
         }
 
-        var promoteNote = PromoteYearToggle.IsOn
-            ? $"Student year levels will also be promoted to Year {tgtYr}."
+        var blockSection = BlockSectionCombo.SelectedItem is ComboBoxItem bi && !string.IsNullOrWhiteSpace(bi.Tag?.ToString())
+            ? bi.Tag.ToString()
             : null;
-        if (!await ActionModalHelper.ConfirmAsync(
-            XamlRoot,
-            $"Enroll {_selectedStudentIds.Count} Student(s)?",
-            $"Create batch enrollments for {_selectedStudentIds.Count} student(s) across {_selectedSubjectIds.Count} subject(s)?",
-            "Run Batch Enrollment",
-            consequenceNote: promoteNote))
-        {
-            return;
-        }
+        var request = target.BuildRequest(
+            _selectedStudentIds.ToList(), _selectedSubjectIds.ToList(),
+            blockSection, AutoAssignToggle.IsOn, PromoteYearToggle.IsOn);
+        var promoteNote = request.PromoteStudentYearLevel
+            ? $"Student year levels will also be promoted to Year {target.TargetYear}."
+            : null;
 
-        HeaderRunButton.IsEnabled = false;
-        RailRunButton.IsEnabled = false;
-        var origHeader = HeaderRunButton.Content;
-        var origRail = RailRunButton.Content;
-        HeaderRunButton.Content = ActionModalHelper.BuildBusyContent("Enrolling...");
-        RailRunButton.Content = ActionModalHelper.BuildBusyContent("Enrolling...");
-        using var progress = _feedback.BeginProgress("Running Batch Enrollment", $"Enrolling {_selectedStudentIds.Count} student(s)...");
-
+        _isRunningBatch = true;
         try
         {
-            var blockSec = BlockSectionCombo.SelectedItem is ComboBoxItem bi && !string.IsNullOrWhiteSpace(bi.Tag?.ToString())
-                ? bi.Tag.ToString()
-                : null;
-
-            var res = await _service.ExecuteBatchEnrollmentAsync(new BatchEnrollmentExecuteRequest(
-                CourseId: courseId,
-                TargetYearLevel: tgtYr,
-                TargetSemester: _options?.Semester ?? 1,
-                StudentIds: _selectedStudentIds.ToList(),
-                SubjectIds: _selectedSubjectIds.ToList(),
-                BlockSection: blockSec,
-                AutoAssignClasses: AutoAssignToggle.IsOn,
-                PromoteStudentYearLevel: PromoteYearToggle.IsOn));
-
-            if (res.IsSuccess)
+            if (!await ActionModalHelper.ConfirmAsync(
+                XamlRoot,
+                $"Enroll {request.StudentIds.Count} Student(s)?",
+                $"Create batch enrollments for {request.StudentIds.Count} student(s) across {request.SubjectIds.Count} subject(s) in SY {target.SchoolYear}, semester {target.Semester}?",
+                "Run Batch Enrollment",
+                consequenceNote: promoteNote))
             {
-                var okMsg = res.Data ?? $"Batch enrollment completed for {_selectedStudentIds.Count} student(s).";
-                progress.CompleteSuccess("Batch Enrollment Complete", okMsg, alsoWindowsToast: true, routeTag: "enrollments");
-                PageInfoBar.Severity = InfoBarSeverity.Success;
-                PageInfoBar.Message = okMsg;
-                PageInfoBar.IsOpen = true;
-                await LoadCohortPreviewAsync(preserveBannerOnError: true);
+                return;
             }
-            else
+
+            if (!IsLoaded || !ReferenceEquals(_preview, preview) || _session.IsHistoricalTerm || ReadTarget() != target)
             {
-                var err = res.ErrorMessage ?? "Batch enrollment failed.";
-                progress.CompleteError("Batch Enrollment Failed", err);
-                PageInfoBar.Severity = InfoBarSeverity.Error;
-                PageInfoBar.Message = err;
-                PageInfoBar.IsOpen = true;
+                ShowStalePreviewWarning();
+                return;
+            }
+
+            HeaderRunButton.IsEnabled = false;
+            RailRunButton.IsEnabled = false;
+            var origHeader = HeaderRunButton.Content;
+            var origRail = RailRunButton.Content;
+            HeaderRunButton.Content = ActionModalHelper.BuildBusyContent("Enrolling...");
+            RailRunButton.Content = ActionModalHelper.BuildBusyContent("Enrolling...");
+            using var progress = _feedback.BeginProgress("Running Batch Enrollment", $"Enrolling {request.StudentIds.Count} student(s)...");
+
+            try
+            {
+                var res = await _service.ExecuteBatchEnrollmentAsync(request);
+
+                if (res.IsSuccess)
+                {
+                    var okMsg = res.Data ?? $"Batch enrollment completed for {request.StudentIds.Count} student(s).";
+                    progress.CompleteSuccess("Batch Enrollment Complete", okMsg, alsoWindowsToast: true, routeTag: "enrollments");
+                    PageInfoBar.Severity = InfoBarSeverity.Success;
+                    PageInfoBar.Message = okMsg;
+                    PageInfoBar.IsOpen = true;
+                    if (IsLoaded && ReadTarget() == target) await LoadCohortPreviewAsync(preserveBannerOnError: true);
+                }
+                else
+                {
+                    var err = res.ErrorMessage ?? "Batch enrollment failed.";
+                    progress.CompleteError("Batch Enrollment Failed", err);
+                    PageInfoBar.Severity = InfoBarSeverity.Error;
+                    PageInfoBar.Message = err;
+                    PageInfoBar.IsOpen = true;
+                }
+            }
+            finally
+            {
+                HeaderRunButton.Content = origHeader;
+                RailRunButton.Content = origRail;
+                HeaderRunButton.IsEnabled = true;
+                RailRunButton.IsEnabled = true;
             }
         }
         finally
         {
-            HeaderRunButton.Content = origHeader;
-            RailRunButton.Content = origRail;
-            HeaderRunButton.IsEnabled = true;
-            RailRunButton.IsEnabled = true;
+            _isRunningBatch = false;
         }
+    }
+
+    private void ShowStalePreviewWarning()
+    {
+        const string message = "The program, cohort year, campus, or term no longer matches the preview. Click Load Cohort before enrolling.";
+        PageInfoBar.Severity = InfoBarSeverity.Warning;
+        PageInfoBar.Message = message;
+        PageInfoBar.IsOpen = true;
+        _feedback.ShowWarning("Reload Cohort First", message);
     }
 
     private void BackToEnrollments_Click(object sender, RoutedEventArgs e)

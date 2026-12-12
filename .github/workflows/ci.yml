@@ -41,6 +41,9 @@ jobs:
           python scripts/resolve_brand.py --base-file brand.properties --github-output "$env:GITHUB_OUTPUT"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Test enrollment batch contracts
+        run: dotnet run --project tests/EnrollmentBatchContracts/EnrollmentBatchContracts.Tests.csproj
+
       - name: Test Student Checklist GWA
         run: dotnet run --project tests/ChecklistGwa/ChecklistGwa.Tests.csproj
 
