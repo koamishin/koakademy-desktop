@@ -20,27 +20,6 @@ public sealed record InstalledPrinterInfo(
     public string DisplayLabel => IsDefault ? $"{Name} (Windows Default)" : Name;
 }
 
-public sealed record ReceiptLineItem(string Label, double Amount);
-
-public sealed record ReceiptPrintPayload(
-    string InstitutionName,
-    string CampusName,
-    string TermLabel,
-    string ReceiptNumber,
-    DateTimeOffset PaidAt,
-    string CashierName,
-    string StudentName,
-    string StudentId,
-    string Program,
-    string PaymentMethod,
-    string? ReferenceNumber,
-    double AmountPaid,
-    double? CashTendered,
-    double? ChangeDue,
-    double? BalanceAfter,
-    string? Remarks,
-    List<ReceiptLineItem>? LineItems = null);
-
 public sealed record PrintJobRecord(
     DateTimeOffset PrintedAt,
     string Kind,
@@ -182,7 +161,11 @@ public sealed class DirectPrintService
         sb.AppendLine(doubleRule);
         sb.AppendLine(FormatPair("OR No:", receipt.ReceiptNumber, cols));
         sb.AppendLine(FormatPair("Date:", receipt.PaidAt.ToLocalTime().ToString("yyyy-MM-dd h:mm tt", CultureInfo.InvariantCulture), cols));
-        sb.AppendLine(FormatPair("Term:", receipt.TermLabel, cols));
+        if (!string.IsNullOrWhiteSpace(receipt.TermLabel))
+        {
+            sb.AppendLine(FormatPair("Term:", receipt.TermLabel, cols));
+        }
+
         sb.AppendLine(FormatPair("Cashier:", receipt.CashierName, cols));
         sb.AppendLine(rule);
         sb.AppendLine(FormatPair("Student:", receipt.StudentName, cols));
@@ -547,7 +530,11 @@ public sealed class DirectPrintService
         WriteLine(doubleRule);
         WriteLine(FormatPair("OR No:", receipt.ReceiptNumber, cols));
         WriteLine(FormatPair("Date:", receipt.PaidAt.ToLocalTime().ToString("yyyy-MM-dd h:mm tt", CultureInfo.InvariantCulture), cols));
-        WriteLine(FormatPair("Term:", receipt.TermLabel, cols));
+        if (!string.IsNullOrWhiteSpace(receipt.TermLabel))
+        {
+            WriteLine(FormatPair("Term:", receipt.TermLabel, cols));
+        }
+
         WriteLine(FormatPair("Cashier:", receipt.CashierName, cols));
         WriteLine(rule);
         WriteLine(FormatPair("Student:", receipt.StudentName, cols));
