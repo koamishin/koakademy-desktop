@@ -300,10 +300,11 @@ public sealed partial class SignInView : UserControl
             var unreachableBrush = new SolidColorBrush(Color.FromArgb(255, 161, 161, 170));
             ServerStatusDot.Fill = unreachableBrush;
             LockedServerStatusDot.Fill = unreachableBrush;
-            ToolTipService.SetToolTip(ServerPickerButton, $"Server unreachable ({server.BaseUrl})");
+            var diagnostic = probe.ErrorMessage ?? "The server could not be verified.";
+            ToolTipService.SetToolTip(ServerPickerButton, $"{diagnostic} ({server.BaseUrl})");
             ToolTipService.SetToolTip(
                 LockedServerIndicator,
-                $"Default server unreachable ({server.BaseUrl}). Change it in Application Settings.");
+                $"{diagnostic} ({server.BaseUrl}) Change it in Application Settings.");
         }
 
         RenderSocialProviders(socialTask.Result);
