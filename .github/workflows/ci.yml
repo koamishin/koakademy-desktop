@@ -47,6 +47,9 @@ jobs:
       - name: Test Student Checklist GWA
         run: dotnet run --project tests/ChecklistGwa/ChecklistGwa.Tests.csproj
 
+      - name: Test class publication status
+        run: dotnet run --project tests/ClassPublicationStatus/ClassPublicationStatus.Tests.csproj
+
       - name: Test class roster Excel export
         run: dotnet run --project tests/ClassRosterExcel/ClassRosterExcel.Tests.csproj
 

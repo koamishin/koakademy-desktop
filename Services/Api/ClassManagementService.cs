@@ -761,7 +761,7 @@ public sealed class ClassManagementService
         var enrollmentsTask = GetClassEnrollmentsAsync(classId, forceRefresh, ct);
         var postsTask = SendGetAsync($"/api/class-posts/class/{classId}?per_page=50", ClassManagementJsonContext.Default.ClassPostCollectionEnvelope, ct);
         var statsTask = SendGetAsync($"/api/class-enrollments/class/{classId}/statistics", ClassManagementJsonContext.Default.ClassGradeStatisticsEnvelope, ct);
-        var releaseTask = SendGetAsync("/api/v1/admin/grade-releases", ClassManagementJsonContext.Default.GradeReleaseSummaryEnvelope, ct);
+        var releaseTask = SendGetAsync(ClassGradePublication.StatusPath(classId), ClassManagementJsonContext.Default.ClassGradeReleaseStatusEnvelope, ct);
         var workspaceTask = GetWorkspaceSnapshotAsync(forceRefresh: forceRefresh, ct: ct);
 
         await Task.WhenAll(detailTask, enrollmentsTask, postsTask, statsTask, releaseTask, workspaceTask);
@@ -808,7 +808,7 @@ public sealed class ClassManagementService
             : ComputeLocalGradeStatistics(classId, detail.Section, enrollments);
 
         var releaseItem = releaseRes.IsSuccess
-            ? releaseRes.Data?.Data?.FirstOrDefault(r => string.Equals(r.Id, detail.Id, StringComparison.OrdinalIgnoreCase))
+            ? ClassGradePublication.Validate(classId, releaseRes.Data?.Data)
             : null;
 
         var schedules = ClassDossierSchedule.ResolveSlots(detail, enrichedRow?.Schedules);
