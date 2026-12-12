@@ -65,4 +65,25 @@ var edgeGrid = ClassDossierSchedule.ToTimetableSlot(edge);
 Check(edgeGrid.StartTime == "00:00" && edgeGrid.EndTime == "01:00", "Midnight and ASCII separator normalize correctly");
 Check(ClassDossierSchedule.WeeklyHours([edge with { Day = "TBA" }]) == 0, "An unknown meeting day does not count toward weekly hours");
 
+var load = new ClassDossierLoad();
+var requested = load.Begin(10);
+Check(load.IsPending && load.IsCurrent(requested), "A switch marks the dossier pending");
+Check(requested.MatchesClassId("10") && !requested.MatchesClassId("11") && !requested.MatchesClassId("CLASS-10"),
+    "Only the requested server class ID can become active");
+load.Invalidate();
+var reopened = load.Begin(10);
+Check(!load.IsCurrent(requested) && !load.Finish(requested) && load.IsCurrent(reopened),
+    "A response from a prior page visit cannot overwrite or finish the new request, even for the same class");
+Check(load.Finish(reopened) && !load.IsPending, "The active request completes and clears the loading state");
+
+var selectedRows = new HashSet<int> { 101, 102 };
+var batch = ClassDossierLoad.CaptureGradeBatch(10, selectedRows);
+var otherSection = load.Begin(11);
+selectedRows.Clear();
+selectedRows.Add(201);
+Check(batch.ClassId == 10 && batch.EnrollmentIds.ToHashSet().SetEquals([101, 102]),
+    "A grade batch remains scoped to the starting section and original rows after selection changes");
+Check(otherSection.MatchesClassId("11"), "An independent section switch targets its own class");
+load.Finish(otherSection);
+
 Console.WriteLine($"Passed {testCount} class dossier schedule checks.");

@@ -58,6 +58,7 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <Button
                             x:Name="EnrollStudentHeaderBtn"
+                            IsEnabled="False"
                             Height="30"
                             Padding="10,0"
                             Click="EnrollStudentBtn_Click"
@@ -68,28 +69,28 @@
                             </StackPanel>
                         </Button>
 
-                        <Button Height="30" Padding="9,0" Click="PublishGradesBtn_Click">
+                        <Button x:Name="PublishGradesHeaderBtn" IsEnabled="False" Height="30" Padding="9,0" Click="PublishGradesBtn_Click">
                             <StackPanel Orientation="Horizontal" Spacing="5">
                                 <FontIcon FontSize="11" Glyph="&#xE724;" />
                                 <TextBlock FontSize="11.5" Text="Publish Grades" />
                             </StackPanel>
                         </Button>
 
-                        <Button Height="30" Padding="9,0" Click="ExportCsvBtn_Click">
+                        <Button x:Name="ExportCsvHeaderBtn" IsEnabled="False" Height="30" Padding="9,0" Click="ExportCsvBtn_Click">
                             <StackPanel Orientation="Horizontal" Spacing="5">
                                 <FontIcon FontSize="11" Glyph="&#xE896;" />
                                 <TextBlock FontSize="11.5" Text="Export CSV" />
                             </StackPanel>
                         </Button>
 
-                        <Button x:Name="OpenWebPortalBtn" Height="30" Padding="9,0" Click="OpenWebPortalBtn_Click">
+                        <Button x:Name="OpenWebPortalBtn" IsEnabled="False" Height="30" Padding="9,0" Click="OpenWebPortalBtn_Click">
                             <StackPanel Orientation="Horizontal" Spacing="5">
                                 <FontIcon FontSize="11" Glyph="&#xE774;" />
                                 <TextBlock FontSize="11.5" Text="Web" />
                             </StackPanel>
                         </Button>
 
-                        <Button Width="30" Height="30" Padding="0" Click="RefreshBtn_Click" ToolTipService.ToolTip="Refresh (F5)">
+                        <Button x:Name="RefreshDossierBtn" Width="30" Height="30" Padding="0" Click="RefreshBtn_Click" ToolTipService.ToolTip="Refresh (F5)">
                             <FontIcon FontSize="12" Glyph="&#xE72C;" />
                         </Button>
                     </StackPanel>
@@ -159,6 +160,8 @@
                 Severity="Informational" />
 
             <ScrollViewer
+                x:Name="DossierBody"
+                Visibility="Collapsed"
                 Grid.Row="1"
                 Padding="20,14,20,28"
                 HorizontalScrollBarVisibility="Disabled"
