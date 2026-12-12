@@ -111,25 +111,11 @@ public sealed partial class KoAkademyApiClient
 
             if (!mobileOk && !settingsOk)
             {
-                // If both API endpoints returned HTTP responses (e.g. 404 on a non-standard host),
-                // verify whether the root origin itself is reachable so icon and title discovery can still run.
-                if (mobileStatus is not null || settingsStatus is not null)
-                {
-                    var (rootReachable, htmlTitle) = await TryProbeRootAndTitleAsync(normalizedBaseUrl, ct);
-                    if (rootReachable)
-                    {
-                        return new ServerProbeResult(
-                            IsReachable: true,
-                            InstitutionName: htmlTitle,
-                            ErrorMessage: null);
-                    }
-                }
-
-                var errorMessage = mobileError
-                    ?? settingsError
-                    ?? (mobileStatus is not null ? $"Server returned HTTP {(int)mobileStatus}" : null)
-                    ?? (settingsStatus is not null ? $"Server returned HTTP {(int)settingsStatus}" : null)
-                    ?? "Unable to reach server.";
+                // A reverse proxy, generic login page, or wrong site can return HTML
+                // even when the KoAkademy API is not configured on this URL.
+                var errorMessage = mobileStatus is not null || settingsStatus is not null
+                    ? "The URL responded, but the KoAkademy API could not be verified. Check the Portal URL and server configuration."
+                    : mobileError ?? settingsError ?? "Unable to reach server.";
                 return new ServerProbeResult(false, ErrorMessage: errorMessage);
             }
 
@@ -216,21 +202,31 @@ public sealed partial class KoAkademyApiClient
         string baseUrl,
         CancellationToken ct)
     {
+        HttpStatusCode? responseStatus = null;
         try
         {
             using var request = BuildRequest(HttpMethod.Get, baseUrl, "/api/v1/public/mobile-config");
             using var response = await _httpClient.SendAsync(request, ct);
+            responseStatus = response.StatusCode;
             if (!response.IsSuccessStatusCode)
             {
                 return (false, null, response.StatusCode, null);
             }
 
             var data = await DeserializeAsync(response, DesktopJsonContext.Default.MobileConfigEnvelope, ct);
-            return (true, data, response.StatusCode, null);
+            var institution = data?.Institution;
+            var hasInstitution = FirstNonEmpty(institution?.Name, institution?.ShortName) is not null;
+            return hasInstitution
+                ? (true, data, response.StatusCode, null)
+                : (false, null, response.StatusCode, "The mobile configuration is missing institution details.");
         }
         catch (TaskCanceledException)
         {
             return (false, null, null, "Connection timed out. Check the server URL.");
+        }
+        catch (JsonException)
+        {
+            return (false, null, responseStatus, "The server did not return KoAkademy API data.");
         }
         catch (Exception ex)
         {
@@ -242,21 +238,34 @@ public sealed partial class KoAkademyApiClient
         string baseUrl,
         CancellationToken ct)
     {
+        HttpStatusCode? responseStatus = null;
         try
         {
             using var request = BuildRequest(HttpMethod.Get, baseUrl, "/api/v1/public/settings");
             using var response = await _httpClient.SendAsync(request, ct);
+            responseStatus = response.StatusCode;
             if (!response.IsSuccessStatusCode)
             {
                 return (false, null, response.StatusCode, null);
             }
 
             var envelope = await DeserializeAsync(response, DesktopJsonContext.Default.PublicSettingsEnvelope, ct);
-            return (true, envelope?.Data, response.StatusCode, null);
+            var data = envelope?.Data;
+            var hasSettings = FirstNonEmpty(
+                data?.SiteName, data?.SchoolPortalTitle, data?.SiteDescription,
+                data?.ThemeColor, data?.LogoUrl, data?.SchoolPortalLogo, data?.SiteLogo,
+                data?.FaviconUrl, data?.Favicon) is not null;
+            return hasSettings
+                ? (true, data, response.StatusCode, null)
+                : (false, null, response.StatusCode, "The public settings response did not contain recognizable settings.");
         }
         catch (TaskCanceledException)
         {
             return (false, null, null, "Connection timed out. Check the server URL.");
+        }
+        catch (JsonException)
+        {
+            return (false, null, responseStatus, "The server did not return KoAkademy API data.");
         }
         catch (Exception ex)
         {

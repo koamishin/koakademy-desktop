@@ -50,6 +50,9 @@ jobs:
       - name: Test class dossier timetable
         run: dotnet run --project tests/ClassDossierSchedule/ClassDossierSchedule.Tests.csproj
 
+      - name: Test student workflow and server contracts
+        run: dotnet run --project tests/StudentWorkflowContracts/StudentWorkflowContracts.Tests.csproj
+
       - name: Restore dependencies
         run: |
           $ErrorActionPreference = 'Stop'
