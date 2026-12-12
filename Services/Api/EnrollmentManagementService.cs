@@ -1911,7 +1911,7 @@ public sealed class EnrollmentManagementService
         return res.IsSuccess ? ApiResult<string>.Success(res.Data?.Message ?? "Removed from waitlist.") : ApiResult<string>.Failure(res.ErrorMessage ?? "Could not remove from waitlist.", status: res.StatusCode);
     }
 
-    public async Task<ApiResult<BatchPreviewDto>> PreviewBatchEnrollmentAsync(int courseId, int sourceYear, int targetYear, int semester, CancellationToken ct = default)
+    internal async Task<ApiResult<BatchPreviewDto>> PreviewBatchEnrollmentAsync(BatchEnrollmentTarget target, CancellationToken ct = default)
     {
         if (IsOfflinePreview)
         {
@@ -1932,10 +1932,12 @@ public sealed class EnrollmentManagementService
                     new("BSCS-1A", 4, 4, 12, false),
                     new("BSCS-1B", 4, 4, 8, false),
                     new("BSCS-1C", 3, 4, 5, false),
-                ]));
+                ],
+                new(target.CourseId),
+                new(target.SchoolYear, target.Semester)));
         }
 
-        var url = $"{BaseUrl}/api/v1/admin/enrollments/batch/preview?course_id={courseId}&source_year_level={sourceYear}&target_year_level={targetYear}&target_semester={semester}";
+        var url = $"{BaseUrl}{target.PreviewPath}";
         var res = await SendAsync(HttpMethod.Get, url, EnrollmentManagementJsonContext.Default.BatchPreviewEnvelope, null, null, ct);
         return res.IsSuccess && res.Data?.Data is not null
             ? ApiResult<BatchPreviewDto>.Success(res.Data.Data)
