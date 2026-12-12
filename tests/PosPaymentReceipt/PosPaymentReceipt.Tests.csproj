@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Core/Models/AdminWorkspaceModels.cs" Link="AdminWorkspaceModels.cs" />
+    <Compile Include="../../Core/Models/ClassManagementModels.cs" Link="ClassManagementModels.cs" />
+    <Compile Include="../../Services/Finance/PosPaymentReceiptSubmission.cs" Link="PosPaymentReceiptSubmission.cs" />
+    <Compile Include="../../Services/Hardware/ReceiptPrintPayload.cs" Link="ReceiptPrintPayload.cs" />
+  </ItemGroup>
+</Project>

@@ -614,12 +614,15 @@ public sealed partial class FinancePage : Page
             StudentId: student.StudentId,
             Program: $"{student.Program} · {student.YearLevel}",
             PaymentMethod: method,
-            ReferenceNumber: string.IsNullOrWhiteSpace(PosReferenceBox.Text) ? null : PosReferenceBox.Text.Trim(),
+            ReferenceNumber: ReadOptionalPosText(PosReferenceBox.Text),
             AmountPaid: amount,
             CashTendered: tendered,
             ChangeDue: changeDue,
             BalanceAfter: balanceAfter,
-            Remarks: string.IsNullOrWhiteSpace(PosRemarksBox.Text) ? null : PosRemarksBox.Text.Trim());
+            Remarks: ReadOptionalPosText(PosRemarksBox.Text));
+
+    private static string? ReadOptionalPosText(string text) =>
+        string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     private async void PostPaymentAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
@@ -690,12 +693,28 @@ public sealed partial class FinancePage : Page
 
         try
         {
+            // The cashier can select or edit another draft while the request is in flight.
+            var postingContext = _session.Context;
+            var isDemo = _session.IsDemoPreview;
+            var draft = BuildReceiptPayload(
+                receiptNumber: "OR-PREVIEW",
+                student: posStudent,
+                amount: amount,
+                method: method,
+                tendered: isCash && tendered > 0 ? tendered : null,
+                changeDue: null,
+                balanceAfter: Math.Max(0, Math.Round(posStudent.Balance - amount, 2)));
+            var submission = new PosPaymentReceiptSubmission(
+                posStudent.Id,
+                draft,
+                AutoPrint: PosAutoPrintCheckBox.IsChecked == true,
+                KickDrawer: PosKickDrawerCheckBox.IsChecked == true);
             var req = new RecordPaymentRequest(
-                StudentQuery: posStudent.StudentId,
-                Amount: amount,
-                PaymentMethod: method,
-                ReferenceNumber: string.IsNullOrWhiteSpace(PosReferenceBox.Text) ? null : PosReferenceBox.Text.Trim(),
-                Remarks: string.IsNullOrWhiteSpace(PosRemarksBox.Text) ? $"Counter POS payment via {BrandConfig.AppName}" : PosRemarksBox.Text.Trim());
+                StudentQuery: submission.Draft.StudentId,
+                Amount: submission.Draft.AmountPaid,
+                PaymentMethod: submission.Draft.PaymentMethod,
+                ReferenceNumber: submission.Draft.ReferenceNumber,
+                Remarks: submission.Draft.Remarks ?? $"Counter POS payment via {BrandConfig.AppName}");
 
             var res = await _workspaceService.RecordPaymentAsync(req);
             if (!res.IsSuccess || res.Data is null)
@@ -716,17 +735,22 @@ public sealed partial class FinancePage : Page
                 recorded.Amount,
                 req.ReferenceNumber);
 
-            var changeDue = isCash && tendered > 0 ? Math.Round(tendered - recorded.Amount, 2) : (double?)null;
-            _lastPrintedReceipt = BuildReceiptPayload(
-                recorded.ReceiptNumber,
-                _selectedPosStudent,
-                recorded.Amount,
-                recorded.PaymentMethod,
-                isCash && tendered > 0 ? tendered : null,
-                changeDue,
-                recorded.BalanceAfter);
-
-            PosReceiptPreviewText.Text = _directPrintService.BuildReceiptTextPreview(_lastPrintedReceipt);
+            var postedReceipt = submission.Complete(recorded, isDemo);
+            _lastPrintedReceipt = postedReceipt;
+            var sameStudent = submission.MatchesStudent(recorded);
+            var sameContext = ReferenceEquals(postingContext, _session.Context);
+            var currentStudent = _selectedPosStudent;
+            var updateCurrentStudent = sameContext && submission.CanUpdateBalance(currentStudent, recorded);
+            var sameDraft = updateCurrentStudent
+                && ParsePeso(PosAmountBox.Text) == draft.AmountPaid
+                && GetSelectedPaymentMethod() == draft.PaymentMethod
+                && (isCash ? ParsePeso(PosTenderedBox.Text) : 0) == tendered
+                && ReadOptionalPosText(PosReferenceBox.Text) == draft.ReferenceNumber
+                && ReadOptionalPosText(PosRemarksBox.Text) == draft.Remarks;
+            if (sameDraft)
+            {
+                PosReceiptPreviewText.Text = _directPrintService.BuildReceiptTextPreview(postedReceipt);
+            }
             PosPostSuccessActions.Visibility = Visibility.Visible;
 
             App.Services.GetRequiredService<WorkstationActivityService>().Record(
@@ -734,35 +758,52 @@ public sealed partial class FinancePage : Page
                 title: $"Collected ₱{recorded.Amount:N2} · {recorded.ReceiptNumber}",
                 subtitle: $"{recorded.StudentName} ({recorded.StudentId}) · {recorded.PaymentMethod}",
                 routeTag: "finance",
-                receiptPayload: _lastPrintedReceipt);
+                receiptPayload: postedReceipt);
 
             var printNote = string.Empty;
-            if (PosAutoPrintCheckBox.IsChecked == true && _directPrintService.HasDefaultReceiptPrinter)
+            if (!sameStudent)
+            {
+                printNote = " · Server returned a different student ID. Verify the posted receipt before reprinting.";
+            }
+            else if (submission.AutoPrint && _directPrintService.HasDefaultReceiptPrinter)
             {
                 var printRes = _directPrintService.PrintThermalReceipt(
-                    _lastPrintedReceipt,
-                    kickCashDrawer: isCash && PosKickDrawerCheckBox.IsChecked == true);
+                    postedReceipt,
+                    kickCashDrawer: submission.ShouldKickDrawer(recorded));
                 printNote = printRes.IsSuccess
                     ? $" · Printed to {printRes.PrinterName}"
                     : $" · Print warning: {printRes.Message}";
             }
-            else if (isCash && PosKickDrawerCheckBox.IsChecked == true && _directPrintService.HasDefaultReceiptPrinter)
+            else if (submission.ShouldKickDrawer(recorded) && _directPrintService.HasDefaultReceiptPrinter)
             {
                 _ = _directPrintService.KickCashDrawer();
             }
 
-            // Refresh student balance cleanly in UI
-            _selectedPosStudent = _selectedPosStudent with { Balance = recorded.BalanceAfter };
-            PosBalanceText.Text = _selectedPosStudent.BalanceFormatted;
-            PosPaidText.Text = _selectedPosStudent.PaidFormatted;
-            PosPaymentProgressBar.Value = _selectedPosStudent.PaidPercent;
-            PosBalanceAfterText.Text = $"₱{recorded.BalanceAfter:N2}";
+            if (updateCurrentStudent && currentStudent is not null)
+            {
+                var updated = currentStudent with { Balance = recorded.BalanceAfter };
+                _selectedPosStudent = updated;
+                PosBalanceText.Text = updated.BalanceFormatted;
+                PosPaidText.Text = updated.PaidFormatted;
+                PosPaymentProgressBar.Value = updated.PaidPercent;
+                if (sameDraft)
+                {
+                    PosBalanceAfterText.Text = $"₱{recorded.BalanceAfter:N2}";
+                }
+                else
+                {
+                    UpdateChangeAndPreview();
+                }
+            }
 
             ShowPosFeedback(
-                $"Posted {recorded.ReceiptNumber} · ₱{recorded.Amount:N2} ({recorded.PaymentMethod}). Remaining balance: ₱{recorded.BalanceAfter:N2}{printNote}",
-                InfoBarSeverity.Success);
+                $"Posted {recorded.ReceiptNumber} for {recorded.StudentId} · ₱{recorded.Amount:N2} ({recorded.PaymentMethod}). Remaining balance: ₱{recorded.BalanceAfter:N2}{printNote}",
+                sameStudent ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
 
-            await LoadPosStudentsAsync(PosStudentSearchBox.Text.Trim(), autoSelectFirst: false);
+            if (updateCurrentStudent)
+            {
+                await LoadPosStudentsAsync(PosStudentSearchBox.Text.Trim(), autoSelectFirst: false);
+            }
         }
         finally
         {
