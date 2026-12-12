@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Core/Models/AdminWorkspaceModels.cs" Link="AdminWorkspaceModels.cs" />
+    <Compile Include="../../Core/Models/ClassDossierLoad.cs" Link="ClassDossierLoad.cs" />
     <Compile Include="../../Core/Models/ClassManagementModels.cs" Link="ClassManagementModels.cs" />
     <Compile Include="../../Core/Models/EnrollmentManagementModels.cs" Link="EnrollmentManagementModels.cs" />
     <Compile Include="../../Core/Models/StudentManagementModels.cs" Link="StudentManagementModels.cs" />

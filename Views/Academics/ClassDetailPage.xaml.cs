@@ -33,6 +33,7 @@ public sealed partial class ClassDetailPage : Page
     private int _classId;
     private string _initialTab = "roster";
     private ClassDossierBundle? _bundle;
+    private readonly ClassDossierLoad _dossierLoad = new();
 
     private string _rosterStatusFilter = "all";
     private string _rosterSearchText = string.Empty;
@@ -60,7 +61,14 @@ public sealed partial class ClassDetailPage : Page
         base.OnNavigatedTo(e);
         if (e.Parameter is ClassDetailNavArgs args)
         {
-            int.TryParse(args.ClassId, out _classId);
+            int.TryParse(args.ClassId, out var classId);
+            if (_classId != classId)
+            {
+                _bundle = null;
+                _selectedGradeEnrollmentIds.Clear();
+                SetDossierLoading(false);
+            }
+            _classId = classId;
             if (!string.IsNullOrWhiteSpace(args.InitialTab))
             {
                 _initialTab = args.InitialTab.Trim().ToLowerInvariant();
@@ -92,23 +100,65 @@ public sealed partial class ClassDetailPage : Page
         UpdateVisibleTabPanel(tag);
     }
 
-    private async Task LoadDossierAsync(bool forceRefresh)
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
-        if (_classId <= 0) return;
+        _dossierLoad.Invalidate();
+        base.OnNavigatedFrom(e);
+    }
 
-        TopProgressBar.Visibility = Visibility.Visible;
-        var res = await _classService.GetClassDossierAsync(_classId, forceRefresh);
-        TopProgressBar.Visibility = Visibility.Collapsed;
+    private async Task LoadDossierAsync(bool forceRefresh, int? targetClassId = null)
+    {
+        var requestedClassId = targetClassId ?? _classId;
+        if (requestedClassId <= 0 || _dossierLoad.IsPending) return;
 
-        if (!res.IsSuccess || res.Data is null)
+        var request = _dossierLoad.Begin(requestedClassId);
+        SetDossierLoading(true);
+        try
         {
-            ShowFeedback(res.ErrorMessage ?? "Could not load class dossier.", InfoBarSeverity.Error);
-            return;
-        }
+            var res = await _classService.GetClassDossierAsync(requestedClassId, forceRefresh);
+            if (!_dossierLoad.IsCurrent(request)) return;
 
-        _bundle = res.Data;
-        _selectedGradeEnrollmentIds.Clear();
-        RenderAll();
+            if (!res.IsSuccess || res.Data is null)
+            {
+                ShowFeedback(res.ErrorMessage ?? "Could not load class dossier.", InfoBarSeverity.Error);
+                return;
+            }
+
+            if (!request.MatchesClassId(res.Data.Detail.Id))
+            {
+                ShowFeedback("The server returned a different class section. Please refresh and try again.", InfoBarSeverity.Error);
+                return;
+            }
+
+            // Keep the displayed section and its action target together. A failed switch
+            // leaves the previous section intact, including its roster and action target.
+            _classId = requestedClassId;
+            _bundle = res.Data;
+            _selectedGradeEnrollmentIds.Clear();
+            RenderAll();
+        }
+        catch (Exception)
+        {
+            if (_dossierLoad.IsCurrent(request))
+                ShowFeedback("Could not load class dossier. Please refresh and try again.", InfoBarSeverity.Error);
+        }
+        finally
+        {
+            if (_dossierLoad.Finish(request))
+                SetDossierLoading(false);
+        }
+    }
+
+    private void SetDossierLoading(bool loading)
+    {
+        TopProgressBar.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
+        DossierBody.Visibility = !loading && _bundle is not null ? Visibility.Visible : Visibility.Collapsed;
+        SiblingSwitcherPanel.Visibility = !loading && _bundle is not null ? Visibility.Visible : Visibility.Collapsed;
+        EnrollStudentHeaderBtn.IsEnabled = !loading && _bundle is not null;
+        PublishGradesHeaderBtn.IsEnabled = !loading && _bundle is not null;
+        ExportCsvHeaderBtn.IsEnabled = !loading && _bundle is not null;
+        OpenWebPortalBtn.IsEnabled = !loading && _bundle is not null;
+        RefreshDossierBtn.IsEnabled = !loading;
     }
 
     private void RenderAll()
@@ -159,8 +209,7 @@ public sealed partial class ClassDetailPage : Page
                 pillBtn.Click += async (_, _) =>
                 {
                     if (capturedSib.NumericId == _classId) return;
-                    _classId = capturedSib.NumericId;
-                    await LoadDossierAsync(forceRefresh: false);
+                    await LoadDossierAsync(forceRefresh: false, targetClassId: capturedSib.NumericId);
                 };
                 SiblingSwitcherPanel.Children.Add(pillBtn);
             }
@@ -1115,20 +1164,25 @@ public sealed partial class ClassDetailPage : Page
 
     private async void PublishGradesBtn_Click(object sender, RoutedEventArgs e)
     {
+        if (_dossierLoad.IsPending || _bundle is not { } bundle) return;
+        var classId = _classId;
         if (!await ActionModalHelper.ConfirmAsync(
             XamlRoot,
             "Publish Class Grades?",
-            $"Release finalized grades for {_bundle?.Detail.SubjectCode} ({_bundle?.Detail.Section}) to student portals?",
+            $"Release finalized grades for {bundle.Detail.SubjectCode} ({bundle.Detail.Section}) to student portals?",
             "Publish Grades",
             consequenceNote: "Enrolled students will immediately see their published grades."))
         {
             return;
         }
 
+        if (!IsLoaded || Frame?.Content != this || _dossierLoad.IsPending || _classId != classId
+            || !ReferenceEquals(_bundle, bundle)) return;
+
         await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Publishing...", async () =>
         {
             using var progress = _feedback.BeginProgress("Publishing Grades", "Releasing grades to student portals...");
-            var r = await _classService.PublishClassGradesAsync(_classId);
+            var r = await _classService.PublishClassGradesAsync(classId);
             if (r.IsSuccess)
             {
                 var ok = r.Data ?? "Grades published.";
