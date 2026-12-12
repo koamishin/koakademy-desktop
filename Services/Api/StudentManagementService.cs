@@ -3995,15 +3995,17 @@ public sealed class StudentManagementService
             ct);
     }
 
-    public async Task<ApiResult<string>> SendBulkDocumentRemindersAsync(List<int>? studentIds = null, string? documentKey = null, CancellationToken ct = default)
+    public async Task<ApiResult<string>> SendBulkDocumentRemindersAsync(List<int> studentIds, string? documentKey = null, CancellationToken ct = default)
     {
+        if (studentIds.Count is 0 or > 500 || studentIds.Any(id => id <= 0))
+        {
+            return ApiResult<string>.Failure("Select between 1 and 500 students with valid IDs before sending reminders.");
+        }
+
         if (IsOfflinePreview)
         {
-            var count = studentIds is { Count: > 0 }
-                ? studentIds.Count
-                : _previewDetails.Count(d => !_previewArchivedIds.Contains(d.Id) && (d.Dossier?.Summary.MissingCount ?? 0) > 0);
             var targetDesc = string.IsNullOrWhiteSpace(documentKey) ? "missing documents" : documentKey.Replace('_', ' ');
-            return ApiResult<string>.Success($"Sent {targetDesc} reminders to {Math.Max(1, count)} student(s).");
+            return ApiResult<string>.Success($"Preview only: no {targetDesc} reminders were sent.");
         }
 
         return await SendMutationAsync(
@@ -4665,7 +4667,7 @@ public sealed class StudentManagementService
             Meta: wsMeta,
             MatrixColumns: columns,
             ColumnStats: columnStats,
-            Kpis: kpis));
+            Kpis: kpis) { UsesLegacyFallback = true });
     }
 
     // ========================================================================

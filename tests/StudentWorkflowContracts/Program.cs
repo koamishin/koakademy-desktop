@@ -59,6 +59,33 @@ Check(hub.Data?.Students[0].Slots[0].PreviewUrl?.Contains("/api/v1/admin/student
     "Documents hub retains authenticated API file URLs");
 Check(hub.Data?.Kpis.PendingReview == 1 && hub.Data.Meta.PerPage == 25, "Documents hub reads authoritative KPIs and pagination");
 
+var sample = hub.Data!.Students[0];
+var documentSlot = sample.Slots[0] with { Status = "missing" };
+var missing = sample with { Slots = [documentSlot] };
+var rejected = sample with { Id = "22", Slots = [documentSlot with { Status = "rejected" }] };
+var optional = sample with { Id = "23", Slots = [documentSlot with { Required = false }] };
+var otherDocument = sample with { Id = "24", Slots = [documentSlot with { Key = "form_138" }] };
+var inconsistent = sample with { Id = "25", Slots = [documentSlot with { IsCompliant = true }] };
+var verified = sample with { Id = "26", Slots = [documentSlot with { Status = "verified" }] };
+var malformed = missing with { Id = "not-an-id" };
+Check(DocumentReminderRecipients.ForVisibleRows(hub.Data with { Students = [sample] }, documentSlot.Key).Count == 0,
+    "A document waiting for staff review does not trigger reminders");
+Check(DocumentReminderRecipients.ForVisibleRows(hub.Data with { Students = [optional, otherDocument, inconsistent, malformed, verified] }, documentSlot.Key).Count == 0,
+    "Optional, unrelated, compliant, malformed-ID and verified rows are excluded");
+var recipients = DocumentReminderRecipients.ForVisibleRows(
+    hub.Data with { Students = [missing, rejected, missing, optional, otherDocument, sample] }, documentSlot.Key.ToUpperInvariant());
+Check(recipients.SequenceEqual([21, 22]), "Only distinct matching recipients on the current page are selected");
+var partialFallback = hub.Data with { Students = [missing, rejected], UsesLegacyFallback = true };
+Check(!DocumentReminderRecipients.SupportsReminders(partialFallback) && !DocumentReminderRecipients.SupportsReminders(null),
+    "Selection reminders cannot use unverified fallback or absent results");
+Check(DocumentReminderRecipients.ForVisibleRows(partialFallback, documentSlot.Key).Count == 0,
+    "Legacy fallback missing/rejected statuses cannot yield column reminder recipients");
+var reminderPayload = JsonSerializer.Serialize(new BulkRemindDocsRequest(recipients, documentSlot.Key), json.BulkRemindDocsRequest);
+using var reminderJson = JsonDocument.Parse(reminderPayload);
+Check(reminderJson.RootElement.GetProperty("student_ids").EnumerateArray().Select(x => x.GetInt32()).SequenceEqual([21, 22])
+    && reminderJson.RootElement.GetProperty("document_key").GetString() == "birth_certificate",
+    "The server receives explicit student primary keys and the requested document, not a cohort request");
+
 const string server = "https://campus.example.test";
 const string document = "/api/v1/admin/students/21/tor";
 Check(DocumentRequestUri.Resolve(server, document)?.AbsoluteUri == $"{server}{document}", "Relative PDF link resolves against the connected server");
