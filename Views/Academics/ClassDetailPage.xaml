@@ -342,6 +342,7 @@
                                                 <StackPanel Grid.Column="0" Spacing="2">
                                                     <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Grade Governance &amp; Verification" />
                                                     <TextBlock x:Name="GradesSummaryLine" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="0 Verified · 0 Finalized · 0 Pending" />
+                                                    <TextBlock x:Name="GradePublicationLine" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Publication status unavailable" TextWrapping="Wrap" />
                                                 </StackPanel>
                                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                                     <Button Height="28" Padding="9,0" Click="SaveAllGradesBtn_Click" Content="Save Changes" FontSize="11.5" />

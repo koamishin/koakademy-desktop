@@ -280,21 +280,21 @@ public sealed record ClassGradeStatisticsDto(
     [property: JsonPropertyName("passing_rate")] double? PassingRate = null,
     [property: JsonPropertyName("grade_distribution")] Dictionary<string, int>? GradeDistribution = null);
 
-public sealed record GradeReleaseSummaryItemDto(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("subject_code")] string SubjectCode,
-    [property: JsonPropertyName("subject_title")] string SubjectTitle,
-    [property: JsonPropertyName("section")] string Section,
-    [property: JsonPropertyName("faculty_name")] string FacultyName,
-    [property: JsonPropertyName("school_year")] string? SchoolYear = null,
-    [property: JsonPropertyName("semester")] JsonElement? Semester = null,
-    [property: JsonPropertyName("enrolled_count")] int EnrolledCount = 0,
-    [property: JsonPropertyName("graded_count")] int GradedCount = 0,
-    [property: JsonPropertyName("finalized_count")] int FinalizedCount = 0,
-    [property: JsonPropertyName("is_published")] bool IsPublished = false);
+public sealed record ClassGradeReleaseStatusDto(
+    [property: JsonPropertyName("id")] string? Id,
+    [property: JsonPropertyName("school_year")] string? SchoolYear,
+    [property: JsonPropertyName("semester")] int? Semester,
+    [property: JsonPropertyName("enrolled_count")] int? EnrolledCount,
+    [property: JsonPropertyName("linked_subject_count")] int? LinkedSubjectCount,
+    [property: JsonPropertyName("graded_count")] int? GradedCount,
+    [property: JsonPropertyName("finalized_count")] int? FinalizedCount,
+    [property: JsonPropertyName("verified_count")] int? VerifiedCount,
+    [property: JsonPropertyName("published_count")] int? PublishedCount,
+    [property: JsonPropertyName("is_published")] bool? IsPublished,
+    [property: JsonPropertyName("requires_publish")] bool? RequiresPublish);
 
-public sealed record GradeReleaseSummaryEnvelope(
-    [property: JsonPropertyName("data")] List<GradeReleaseSummaryItemDto>? Data);
+public sealed record ClassGradeReleaseStatusEnvelope(
+    [property: JsonPropertyName("data")] ClassGradeReleaseStatusDto? Data);
 
 // ───────────────────────────────────────────────────────────────────────────
 // Class Posts API DTOs (/api/class-posts/*)
@@ -406,7 +406,7 @@ public sealed record ClassDossierBundle(
     List<CampusScheduleSlotDto> Schedules,
     List<ClassPostItemDto> Posts,
     ClassGradeStatisticsDto? GradeStats,
-    GradeReleaseSummaryItemDto? ReleaseStatus,
+    ClassGradeReleaseStatusDto? ReleaseStatus,
     List<EnrichedClassRow> SiblingSections,
     List<ClassRoomDto> AvailableRooms,
     List<CampusScheduleSlotDto> AllCampusSchedules,
@@ -443,8 +443,7 @@ public sealed record ClassDossierBundle(
 [JsonSerializable(typeof(PublishClassGradesRequest))]
 [JsonSerializable(typeof(ClassGradeStatisticsEnvelope))]
 [JsonSerializable(typeof(ClassGradeStatisticsDto))]
-[JsonSerializable(typeof(GradeReleaseSummaryEnvelope))]
-[JsonSerializable(typeof(GradeReleaseSummaryItemDto))]
+[JsonSerializable(typeof(ClassGradeReleaseStatusEnvelope))]
 [JsonSerializable(typeof(ClassPostCollectionEnvelope))]
 [JsonSerializable(typeof(SingleClassPostEnvelope))]
 [JsonSerializable(typeof(ClassPostItemDto))]

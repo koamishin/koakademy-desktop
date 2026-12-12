@@ -603,6 +603,7 @@ public sealed partial class ClassDetailPage : Page
         var finalized = active.Count(e => e.IsGradesFinalized == true);
         var pending = active.Count(e => !e.HasAnyGrade);
         GradesSummaryLine.Text = $"{verified}/{active.Count} Verified · {finalized} Finalized · {pending} Pending";
+        GradePublicationLine.Text = ClassGradePublication.Label(_bundle.ReleaseStatus);
 
         if (active.Count == 0)
         {
