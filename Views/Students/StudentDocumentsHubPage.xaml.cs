@@ -39,6 +39,7 @@ public sealed partial class StudentDocumentsHubPage : Page
     private bool _isLoading;
     private HubQuery? _displayedQuery;
     private bool _isSendingReminder;
+    private const string LegacyReminderWarning = "Document status may be incomplete because the server does not support the current Hub. Reminders are unavailable from this view.";
 
     private sealed record HubQuery(string? Search, string Compliance, string? MissingDoc, string? StudentType, string? CourseId, int Page);
 
@@ -208,6 +209,15 @@ public sealed partial class StudentDocumentsHubPage : Page
             {
                 _hub = res.Data;
                 _displayedQuery = query;
+                if (_hub.UsesLegacyFallback)
+                {
+                    _selectedStudentIds.Clear();
+                    SetLocalBanner(InfoBarSeverity.Warning, LegacyReminderWarning);
+                }
+                else if (PageInfoBar.Message == LegacyReminderWarning)
+                {
+                    PageInfoBar.IsOpen = false;
+                }
                 SyncMissingDocOptions(_hub.MatrixColumns);
                 RenderHub(_hub);
             }
@@ -281,7 +291,7 @@ public sealed partial class StudentDocumentsHubPage : Page
 
             var sub = new Grid();
             sub.Children.Add(new TextBlock { Text = $"{st.Missing} miss · {st.PendingReview} pend", FontSize = 10.5, VerticalAlignment = VerticalAlignment.Center, Foreground = BrushOf("TextFillColorSecondaryBrush") });
-            var recipients = DocumentReminderRecipients.ForVisibleRows(hub.Students, st.Key);
+            var recipients = DocumentReminderRecipients.ForVisibleRows(hub, st.Key);
             if (recipients.Count > 0)
             {
                 var remBtn = new Button
@@ -309,7 +319,8 @@ public sealed partial class StudentDocumentsHubPage : Page
     {
         if (_isSendingReminder) return;
 
-        bool IsCurrentPage() => !_isLoading && ReferenceEquals(_hub, renderedHub) && _displayedQuery == ReadHubQuery();
+        bool IsCurrentPage() => DocumentReminderRecipients.SupportsReminders(_hub)
+            && !_isLoading && ReferenceEquals(_hub, renderedHub) && _displayedQuery == ReadHubQuery();
         if (!IsCurrentPage())
         {
             ShowBanner(InfoBarSeverity.Warning, "Refresh the current results before sending reminders.");
@@ -373,7 +384,13 @@ public sealed partial class StudentDocumentsHubPage : Page
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var chk = new CheckBox { MinWidth = 28, IsChecked = _selectedStudentIds.Contains(row.Id), VerticalAlignment = VerticalAlignment.Center };
+            var chk = new CheckBox
+            {
+                MinWidth = 28,
+                IsChecked = _selectedStudentIds.Contains(row.Id),
+                IsEnabled = DocumentReminderRecipients.SupportsReminders(_hub),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
             chk.Checked += (_, _) => { _selectedStudentIds.Add(row.Id); UpdateSelectionBar(); };
             chk.Unchecked += (_, _) => { _selectedStudentIds.Remove(row.Id); UpdateSelectionBar(); };
             Grid.SetColumn(chk, 0);
@@ -499,8 +516,10 @@ public sealed partial class StudentDocumentsHubPage : Page
         newTabItem.Click += (_, _) => OpenStudentInNewTab(student.Id, student.FullName);
 
         var remindItem = SemanticIconHelper.CreateMenuItem("Send Missing-Doc Reminder", "\uE715", SemanticIconTone.Amber);
+        remindItem.IsEnabled = DocumentReminderRecipients.SupportsReminders(_hub);
         remindItem.Click += async (_, _) =>
         {
+            if (!DocumentReminderRecipients.SupportsReminders(_hub)) return;
             if (!int.TryParse(student.Id, out var numId) || numId <= 0)
             {
                 ShowBanner(InfoBarSeverity.Error, $"Cannot send reminder for {student.FullName}: invalid student ID.");
@@ -1414,6 +1433,8 @@ public sealed partial class StudentDocumentsHubPage : Page
 
     private async void RemindSelected_Click(object sender, RoutedEventArgs e)
     {
+        if (!DocumentReminderRecipients.SupportsReminders(_hub)) return;
+
         var ids = _selectedStudentIds.Select(s => int.TryParse(s, out var v) ? v : 0).Where(v => v > 0).ToList();
         if (ids.Count == 0)
         {
@@ -1427,6 +1448,12 @@ public sealed partial class StudentDocumentsHubPage : Page
             $"Send missing-document reminder notifications to {ids.Count} selected student(s)?",
             "Send Reminders"))
         {
+            return;
+        }
+
+        if (!DocumentReminderRecipients.SupportsReminders(_hub))
+        {
+            ShowBanner(InfoBarSeverity.Warning, LegacyReminderWarning);
             return;
         }
 
@@ -1490,7 +1517,8 @@ public sealed partial class StudentDocumentsHubPage : Page
 
     private void UpdateSelectionBar()
     {
-        BulkRemindBar.Visibility = _selectedStudentIds.Count > 0 && !_isSplitMode ? Visibility.Visible : Visibility.Collapsed;
+        BulkRemindBar.Visibility = DocumentReminderRecipients.SupportsReminders(_hub)
+            && _selectedStudentIds.Count > 0 && !_isSplitMode ? Visibility.Visible : Visibility.Collapsed;
         SelectedCountText.Text = $"{_selectedStudentIds.Count} student{(_selectedStudentIds.Count == 1 ? "" : "s")} selected";
     }
 

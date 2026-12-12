@@ -5,12 +5,15 @@ namespace KoAkademyDesktop.Services.Documents;
 
 internal static class DocumentReminderRecipients
 {
-    internal static List<int> ForVisibleRows(IEnumerable<StudentDocumentMatrixRowDto> rows, string documentKey)
+    internal static bool SupportsReminders(StudentDocumentsHubDto? hub) => hub is { UsesLegacyFallback: false };
+
+    internal static List<int> ForVisibleRows(StudentDocumentsHubDto hub, string documentKey)
     {
+        if (!SupportsReminders(hub)) return [];
         var recipients = new List<int>();
         var seen = new HashSet<int>();
 
-        foreach (var row in rows)
+        foreach (var row in hub.Students)
         {
             if (!int.TryParse(row.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0)
             {

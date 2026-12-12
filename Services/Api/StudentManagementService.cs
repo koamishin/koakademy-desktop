@@ -4667,7 +4667,7 @@ public sealed class StudentManagementService
             Meta: wsMeta,
             MatrixColumns: columns,
             ColumnStats: columnStats,
-            Kpis: kpis));
+            Kpis: kpis) { UsesLegacyFallback = true });
     }
 
     // ========================================================================

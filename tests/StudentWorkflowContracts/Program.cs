@@ -68,13 +68,18 @@ var otherDocument = sample with { Id = "24", Slots = [documentSlot with { Key = 
 var inconsistent = sample with { Id = "25", Slots = [documentSlot with { IsCompliant = true }] };
 var verified = sample with { Id = "26", Slots = [documentSlot with { Status = "verified" }] };
 var malformed = missing with { Id = "not-an-id" };
-Check(DocumentReminderRecipients.ForVisibleRows([sample], documentSlot.Key).Count == 0,
+Check(DocumentReminderRecipients.ForVisibleRows(hub.Data with { Students = [sample] }, documentSlot.Key).Count == 0,
     "A document waiting for staff review does not trigger reminders");
-Check(DocumentReminderRecipients.ForVisibleRows([optional, otherDocument, inconsistent, malformed, verified], documentSlot.Key).Count == 0,
+Check(DocumentReminderRecipients.ForVisibleRows(hub.Data with { Students = [optional, otherDocument, inconsistent, malformed, verified] }, documentSlot.Key).Count == 0,
     "Optional, unrelated, compliant, malformed-ID and verified rows are excluded");
 var recipients = DocumentReminderRecipients.ForVisibleRows(
-    [missing, rejected, missing, optional, otherDocument, sample], documentSlot.Key.ToUpperInvariant());
+    hub.Data with { Students = [missing, rejected, missing, optional, otherDocument, sample] }, documentSlot.Key.ToUpperInvariant());
 Check(recipients.SequenceEqual([21, 22]), "Only distinct matching recipients on the current page are selected");
+var partialFallback = hub.Data with { Students = [missing, rejected], UsesLegacyFallback = true };
+Check(!DocumentReminderRecipients.SupportsReminders(partialFallback) && !DocumentReminderRecipients.SupportsReminders(null),
+    "Selection reminders cannot use unverified fallback or absent results");
+Check(DocumentReminderRecipients.ForVisibleRows(partialFallback, documentSlot.Key).Count == 0,
+    "Legacy fallback missing/rejected statuses cannot yield column reminder recipients");
 var reminderPayload = JsonSerializer.Serialize(new BulkRemindDocsRequest(recipients, documentSlot.Key), json.BulkRemindDocsRequest);
 using var reminderJson = JsonDocument.Parse(reminderPayload);
 Check(reminderJson.RootElement.GetProperty("student_ids").EnumerateArray().Select(x => x.GetInt32()).SequenceEqual([21, 22])

@@ -661,7 +661,12 @@ public sealed record StudentDocumentsHubDto(
     [property: JsonPropertyName("meta")] PaginationMetaDto Meta,
     [property: JsonPropertyName("matrix_columns")] List<StudentMatrixColumnDto> MatrixColumns,
     [property: JsonPropertyName("column_stats")] List<StudentMatrixColumnStatDto> ColumnStats,
-    [property: JsonPropertyName("kpis")] StudentDocumentsKpisDto Kpis);
+    [property: JsonPropertyName("kpis")] StudentDocumentsKpisDto Kpis)
+{
+    // Local provenance: the legacy fallback cannot verify that a document is missing.
+    [JsonIgnore]
+    public bool UsesLegacyFallback { get; init; }
+}
 
 public sealed record StudentDocumentsHubEnvelope(
     [property: JsonPropertyName("data")] StudentDocumentsHubDto? Data);
