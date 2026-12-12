@@ -27,6 +27,11 @@ internal sealed class ClassDossierLoad
 
     public void Invalidate() => _pending = null;
 
+    public static GradeBatchTarget CaptureGradeBatch(int classId, IEnumerable<int> selectedEnrollments) =>
+        new(classId, selectedEnrollments.ToArray());
+
+    internal sealed record GradeBatchTarget(int ClassId, IReadOnlyList<int> EnrollmentIds);
+
     internal sealed record Request(int ClassId)
     {
         public bool MatchesClassId(string? responseId) =>

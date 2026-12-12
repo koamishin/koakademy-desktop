@@ -54,6 +54,10 @@ public sealed partial class ClassDetailPage : Page
         ActualThemeChanged += (_, _) => RenderAll();
     }
 
+    private bool IsShowingClass(int classId) =>
+        IsLoaded && ReferenceEquals(Frame?.Content, this) && !_dossierLoad.IsPending
+        && _classId == classId && _bundle is not null;
+
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -1254,7 +1258,9 @@ public sealed partial class ClassDetailPage : Page
 
     private async void FinalizeSelectedBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedGradeEnrollmentIds.Count == 0)
+        var target = ClassDossierLoad.CaptureGradeBatch(_classId, _selectedGradeEnrollmentIds);
+        if (!IsShowingClass(target.ClassId)) return;
+        if (target.EnrollmentIds.Count == 0)
         {
             ShowFeedback("Select at least one student row first.", InfoBarSeverity.Warning);
             return;
@@ -1262,7 +1268,7 @@ public sealed partial class ClassDetailPage : Page
 
         await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Finalizing...", async () =>
         {
-            var ids = _selectedGradeEnrollmentIds.ToList();
+            var ids = target.EnrollmentIds;
             using var progress = _feedback.BeginProgress("Finalizing Grades", $"Finalizing 0 of {ids.Count} record(s)...");
             int ok = 0;
             var failDetails = new List<string>();
@@ -1270,7 +1276,7 @@ public sealed partial class ClassDetailPage : Page
             {
                 var id = ids[i];
                 progress.Update($"Finalizing {i + 1} of {ids.Count}...");
-                var r = await _classService.FinalizeGradesAsync(id, _classId);
+                var r = await _classService.FinalizeGradesAsync(id, target.ClassId);
                 if (r.IsSuccess) ok++;
                 else failDetails.Add($"Enrollment #{id}: {r.ErrorMessage ?? "Could not finalize"}");
             }
@@ -1279,22 +1285,22 @@ public sealed partial class ClassDetailPage : Page
             {
                 var msg = $"Finalized {ok} grade record(s).";
                 progress.CompleteSuccess("Grades Finalized", msg);
-                SetLocalFeedback(msg, InfoBarSeverity.Success);
+                if (IsShowingClass(target.ClassId)) SetLocalFeedback(msg, InfoBarSeverity.Success);
             }
             else if (ok > 0)
             {
                 var msg = $"Finalized {ok} record(s); {failDetails.Count} skipped.";
                 progress.CompleteWarning("Partial Finalization", msg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Grade Finalization Results", msg, failDetails, isWarning: true));
-                SetLocalFeedback(msg, InfoBarSeverity.Warning);
+                if (IsShowingClass(target.ClassId)) SetLocalFeedback(msg, InfoBarSeverity.Warning);
             }
             else
             {
                 var msg = failDetails.FirstOrDefault() ?? "Could not finalize selected grades.";
                 progress.CompleteError("Finalize Failed", msg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Grade Finalization Errors", "None of the selected grades could be finalized.", failDetails, isError: true));
-                SetLocalFeedback(msg, InfoBarSeverity.Error);
+                if (IsShowingClass(target.ClassId)) SetLocalFeedback(msg, InfoBarSeverity.Error);
             }
 
-            if (ok > 0)
+            if (ok > 0 && IsShowingClass(target.ClassId))
             {
                 GradesSelectAllCheckBox.IsChecked = false;
                 await LoadDossierAsync(forceRefresh: true);
@@ -1304,7 +1310,9 @@ public sealed partial class ClassDetailPage : Page
 
     private async void VerifySelectedBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedGradeEnrollmentIds.Count == 0)
+        var target = ClassDossierLoad.CaptureGradeBatch(_classId, _selectedGradeEnrollmentIds);
+        if (!IsShowingClass(target.ClassId)) return;
+        if (target.EnrollmentIds.Count == 0)
         {
             ShowFeedback("Select at least one finalized student row first.", InfoBarSeverity.Warning);
             return;
@@ -1313,7 +1321,7 @@ public sealed partial class ClassDetailPage : Page
         await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Verifying...", async () =>
         {
             var notes = VerificationNotesBox.Text.Trim();
-            var ids = _selectedGradeEnrollmentIds.ToList();
+            var ids = target.EnrollmentIds;
             using var progress = _feedback.BeginProgress("Verifying Grades", $"Verifying 0 of {ids.Count} record(s)...");
             int ok = 0;
             var failDetails = new List<string>();
@@ -1321,7 +1329,7 @@ public sealed partial class ClassDetailPage : Page
             {
                 var id = ids[i];
                 progress.Update($"Verifying {i + 1} of {ids.Count}...");
-                var r = await _classService.VerifyGradesAsync(id, _classId, notes);
+                var r = await _classService.VerifyGradesAsync(id, target.ClassId, notes);
                 if (r.IsSuccess) ok++;
                 else failDetails.Add($"Enrollment #{id}: {r.ErrorMessage ?? "Could not verify"}");
             }
@@ -1330,22 +1338,22 @@ public sealed partial class ClassDetailPage : Page
             {
                 var msg = $"Verified {ok} grade record(s).";
                 progress.CompleteSuccess("Grades Verified", msg);
-                SetLocalFeedback(msg, InfoBarSeverity.Success);
+                if (IsShowingClass(target.ClassId)) SetLocalFeedback(msg, InfoBarSeverity.Success);
             }
             else if (ok > 0)
             {
                 var msg = $"Verified {ok} record(s); {failDetails.Count} skipped.";
                 progress.CompleteWarning("Partial Verification", msg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Grade Verification Results", msg, failDetails, isWarning: true));
-                SetLocalFeedback(msg, InfoBarSeverity.Warning);
+                if (IsShowingClass(target.ClassId)) SetLocalFeedback(msg, InfoBarSeverity.Warning);
             }
             else
             {
                 var msg = failDetails.FirstOrDefault() ?? "Could not verify selected grades.";
                 progress.CompleteError("Verification Failed", msg, "View Details", () => _ = ActionModalHelper.ShowOutcomeModalAsync(XamlRoot, "Grade Verification Errors", "None of the selected grades could be verified.", failDetails, isError: true));
-                SetLocalFeedback(msg, InfoBarSeverity.Error);
+                if (IsShowingClass(target.ClassId)) SetLocalFeedback(msg, InfoBarSeverity.Error);
             }
 
-            if (ok > 0)
+            if (ok > 0 && IsShowingClass(target.ClassId))
             {
                 GradesSelectAllCheckBox.IsChecked = false;
                 await LoadDossierAsync(forceRefresh: true);
@@ -1355,7 +1363,8 @@ public sealed partial class ClassDetailPage : Page
 
     private async void EnrollStudentBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (XamlRoot is null) return;
+        var classId = _classId;
+        if (XamlRoot is null || !IsShowingClass(classId)) return;
 
         var dlgErrBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = true, IsOpen = false };
         var searchBox = new AutoSuggestBox { PlaceholderText = "Search student name or ID...", QueryIcon = new SymbolIcon(Symbol.Find) };
@@ -1403,6 +1412,7 @@ public sealed partial class ClassDetailPage : Page
                     var captured = stu;
                     btn.Click += async (_, _) =>
                     {
+                        if (!IsShowingClass(classId)) return;
                         if (!int.TryParse(captured.Id, out var sid))
                         {
                             dlgErrBar.Message = $"Cannot enroll {captured.FullName}: invalid student ID.";
@@ -1413,7 +1423,7 @@ public sealed partial class ClassDetailPage : Page
                         dlgErrBar.IsOpen = false;
                         await ActionModalHelper.RunButtonBusyAsync(btn, "Enrolling...", async () =>
                         {
-                            var r = await _classService.EnrollStudentAsync(_classId, sid);
+                            var r = await _classService.EnrollStudentAsync(classId, sid);
                             if (r.IsSuccess)
                             {
                                 dlg?.Hide();
@@ -1458,7 +1468,8 @@ public sealed partial class ClassDetailPage : Page
 
     private async Task OpenScheduleSlotEditorAsync(int? scheduleId = null, CampusScheduleSlotDto? slot = null)
     {
-        if (XamlRoot is null || _bundle is null) return;
+        var classId = _classId;
+        if (XamlRoot is null || _bundle is not { } bundle || !IsShowingClass(classId)) return;
 
         var editing = scheduleId.HasValue;
         var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
@@ -1480,7 +1491,7 @@ public sealed partial class ClassDetailPage : Page
 
         var roomCombo = new ComboBox { Header = "Room", HorizontalAlignment = HorizontalAlignment.Stretch };
         roomCombo.Items.Add(new ComboBoxItem { Content = "Unassigned / Online", Tag = "" });
-        foreach (var rm in _bundle.AvailableRooms)
+        foreach (var rm in bundle.AvailableRooms)
         {
             roomCombo.Items.Add(new ComboBoxItem { Content = rm.DisplayLabel, Tag = rm.Id });
         }
@@ -1522,6 +1533,7 @@ public sealed partial class ClassDetailPage : Page
         var saved = false;
         dlg.PrimaryButtonClick += async (_, args) =>
         {
+            if (!IsShowingClass(classId)) { args.Cancel = true; return; }
             errBar.IsOpen = false;
             var startMin = ScheduleConflictEngine.ParseTimeToMinutes(startBox.Text.Trim());
             var endMin = ScheduleConflictEngine.ParseTimeToMinutes(endBox.Text.Trim());
@@ -1552,8 +1564,8 @@ public sealed partial class ClassDetailPage : Page
                 var endIso = $"{endMin / 60:00}:{endMin % 60:00}";
 
                 var r = scheduleId is int id
-                    ? await _classService.UpdateScheduleSlotAsync(id, _classId, new UpdateClassScheduleRequest(day, startIso, endIso, rid, delivery, slot?.Status))
-                    : await _classService.AddScheduleSlotAsync(new StoreClassScheduleRequest(_classId, day, startIso, endIso, rid, delivery, "published", forceCheck.IsChecked == true));
+                    ? await _classService.UpdateScheduleSlotAsync(id, classId, new UpdateClassScheduleRequest(day, startIso, endIso, rid, delivery, slot?.Status))
+                    : await _classService.AddScheduleSlotAsync(new StoreClassScheduleRequest(classId, day, startIso, endIso, rid, delivery, "published", forceCheck.IsChecked == true));
                 if (!r.IsSuccess)
                 {
                     args.Cancel = true;
