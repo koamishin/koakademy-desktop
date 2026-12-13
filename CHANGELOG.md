@@ -4,6 +4,16 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2026-12-13
+
+### Added
+- **Redesigned Students Split-View Summary Bento**: Rebuilt the Students master-detail Summary tab into a responsive 2-column operational Bento with semantic progress-bar KPI cards (Documents, Balance with 1-click Cashier POS **Collect** jump, and Profile readiness with missing-field preview), a contextual Needs-Attention blocker banner, a live Current Term & Study Load snapshot, copyable Email/Mobile actions, Portal/Emergency/Latest Payment summary, and a compact right-hand Standing & Clearance + Workflow Actions rail without duplicate header buttons.
+- **Interactive Split-View Curriculum Checklist**: Added an on-demand lazy-hydrated **Checklist** tab directly inside the Students Split View with Overall/Year/Semester GWA calculations, Admin View vs. Student View preview toggle, instant local subject search, visibility filter pills, Year-Level tabs, retake history rows, non-credited external subjects, and a click-any-row **Insert / Update / Remove Subject Record** modal (`ChecklistSubjectEditorDialog`) matching web portal behavior.
+
+### Fixed
+- **Blank Quick-Edit Dropdowns in Split View**: Fixed the async race between `LoadOptionsAsync()` and `RenderMasterDossier()` that left Enrollment Status and Academic Level dropdowns blank on load.
+- **Split-View Chrome, Roster & Theme Polish**: Normalized raw lowercase `none` scholarship labels, switched left master-roster rows to exception-first badges with `Student ID · Year Level · Program` ordering, prevented top-right Refresh clipping and multi-line hero metadata wrapping, reset dossier scroll on tab switch, and subscribed to `ThemeService.AppearanceChanged` so live Dark/Light theme switching cleanly repaints all dynamic badges and tabs.
+
 ## [0.24.0] - 2026-12-13
 
 ### Added
