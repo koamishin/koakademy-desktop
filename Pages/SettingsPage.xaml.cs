@@ -190,9 +190,9 @@ public sealed partial class SettingsPage : Page
         ApplyUpdateStatus(_updateService.LastResult);
 
         RefreshServerBrandingCard();
-        RefreshPrintersUi();
+        _ = RefreshPrintersUiAsync(reloadPrinters: true);
         RefreshAssessmentLayoutSettings();
-        RefreshCacheSummaryUi();
+        _ = RefreshCacheSummaryUiAsync();
         _offlineSync.Changed -= OfflineSync_Changed;
         _offlineSync.Changed += OfflineSync_Changed;
         _session.ContextChanged -= Session_OfflineContextChanged;
@@ -1168,13 +1168,23 @@ public sealed partial class SettingsPage : Page
     // Printers & Hardware
     // ─────────────────────────────────────────────────────────────────────
 
-    private void RefreshPrintersUi()
+    private async Task RefreshPrintersUiAsync(bool reloadPrinters)
+    {
+        if (reloadPrinters)
+        {
+            var detected = await Task.Run(() => _directPrintService.GetInstalledPrinters().ToList());
+            _installedPrinters = detected;
+        }
+
+        ApplyPrintersUi();
+    }
+
+    private void ApplyPrintersUi()
     {
         var previousInit = _isInitializing;
         _isInitializing = true;
 
         var prefs = _profileService.Preferences;
-        _installedPrinters = [.. _directPrintService.GetInstalledPrinters()];
         PrintersCountBadgeText.Text = _installedPrinters.Count == 1
             ? "1 printer"
             : $"{_installedPrinters.Count} printers";
@@ -1231,7 +1241,7 @@ public sealed partial class SettingsPage : Page
         var idx = ReceiptPrinterComboBox.SelectedIndex;
         var selectedName = idx > 0 && idx <= _installedPrinters.Count ? _installedPrinters[idx - 1].Name : null;
         _profileService.UpdatePreferences(p => p with { DefaultReceiptPrinter = selectedName });
-        RefreshPrintersUi();
+        ApplyPrintersUi();
     }
 
     private void ReceiptPaperWidthComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1239,7 +1249,7 @@ public sealed partial class SettingsPage : Page
         if (_isInitializing) return;
         var widthMm = ReceiptPaperWidthComboBox.SelectedIndex == 1 ? 58 : 80;
         _profileService.UpdatePreferences(p => p with { ReceiptPaperWidthMm = widthMm });
-        RefreshPrintersUi();
+        ApplyPrintersUi();
     }
 
     private void ReceiptOptionsCheckBox_Changed(object sender, RoutedEventArgs e)
@@ -1258,14 +1268,14 @@ public sealed partial class SettingsPage : Page
         var idx = DocumentPrinterComboBox.SelectedIndex;
         var selectedName = idx > 0 && idx <= _installedPrinters.Count ? _installedPrinters[idx - 1].Name : null;
         _profileService.UpdatePreferences(p => p with { DefaultDocumentPrinter = selectedName });
-        RefreshPrintersUi();
+        ApplyPrintersUi();
     }
 
     private void SilentPrintDocumentsToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_isInitializing) return;
         _profileService.UpdatePreferences(p => p with { SilentPrintDocuments = SilentPrintDocumentsToggle.IsOn });
-        RefreshPrintersUi();
+        ApplyPrintersUi();
     }
 
     private void GlobalBarcodeScannerToggle_Toggled(object sender, RoutedEventArgs e)
@@ -1285,9 +1295,9 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void RefreshPrintersButton_Click(object sender, RoutedEventArgs e)
+    private async void RefreshPrintersButton_Click(object sender, RoutedEventArgs e)
     {
-        RefreshPrintersUi();
+        await RefreshPrintersUiAsync(reloadPrinters: true);
         HardwareStatusText.Text = $"Refreshed Windows printer list ({_installedPrinters.Count} detected).";
     }
 
@@ -1337,13 +1347,13 @@ public sealed partial class SettingsPage : Page
             return;
         }
 
-        var res = _directPrintService.PrintThermalReceipt(sample, kickCashDrawer: false);
+        var res = await Task.Run(() => _directPrintService.PrintThermalReceipt(sample, kickCashDrawer: false));
         StatusToast(HardwareStatusText, res.Message, res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? "Test Receipt Sent" : "Test Receipt Failed");
     }
 
-    private void TestCashDrawerButton_Click(object sender, RoutedEventArgs e)
+    private async void TestCashDrawerButton_Click(object sender, RoutedEventArgs e)
     {
-        var res = _directPrintService.KickCashDrawer();
+        var res = await Task.Run(() => _directPrintService.KickCashDrawer());
         StatusToast(HardwareStatusText, res.Message, res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Error, res.IsSuccess ? "Cash Drawer Opened" : "Cash Drawer Failed");
     }
 
@@ -1414,9 +1424,12 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void RefreshCacheSummaryUi()
+    private void RefreshCacheSummaryUi() => _ = RefreshCacheSummaryUiAsync();
+
+    private async Task RefreshCacheSummaryUiAsync()
     {
-        var summary = _resilienceStore.GetCacheSummary(_session.ActiveServer?.Id);
+        var serverId = _session.ActiveServer?.Id;
+        var summary = await Task.Run(() => _resilienceStore.GetCacheSummary(serverId));
         var kb = Math.Max(0, (summary.TotalBytes + 1023) / 1024);
         var updated = summary.LastUpdatedUtc.HasValue
             ? $" · Last synced {summary.LastUpdatedUtc.Value.LocalDateTime:MMM d, h:mm tt}"

@@ -37,11 +37,20 @@ public sealed class SecureConnectionService
 {
     private readonly ServerProfileService _profileService;
     private readonly ConcurrentDictionary<string, ConnectionSecuritySnapshot> _snapshots = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Lazy<SocketsHttpHandler> _sharedSocketsHandler;
 
     public SecureConnectionService(ServerProfileService profileService)
     {
         _profileService = profileService;
+        _sharedSocketsHandler = new Lazy<SocketsHttpHandler>(CreateHardenedSocketsHandler, LazyThreadSafetyMode.ExecutionAndPublication);
     }
+
+    /// <summary>
+    /// Shared singleton SocketsHttpHandler used by all KoAkademy API HttpClients so they
+    /// multiplex requests over a single warm HTTP/2 + TLS 1.3 connection pool to the VPS
+    /// instead of opening 10 separate TCP/TLS/OCSP handshakes.
+    /// </summary>
+    public SocketsHttpHandler GetSharedSocketsHandler() => _sharedSocketsHandler.Value;
 
     public event EventHandler? SecurityStateChanged;
 
@@ -107,9 +116,13 @@ public sealed class SecureConnectionService
             // Never auto-follow redirects so Bearer tokens can never leak across origins or https -> http downgrades.
             AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Brotli,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(15),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(5),
             EnableMultipleHttp2Connections = true,
+            KeepAlivePingPolicy = HttpKeepAlivePingPolicy.Always,
+            KeepAlivePingDelay = TimeSpan.FromSeconds(30),
+            KeepAlivePingTimeout = TimeSpan.FromSeconds(10),
+            InitialHttp2StreamWindowSize = 256 * 1024,
             MaxConnectionsPerServer = 16,
             ConnectTimeout = TimeSpan.FromSeconds(10),
             ConnectCallback = ConnectPreferIpv4Async,
@@ -142,7 +155,7 @@ public sealed class SecureConnectionService
         }
         else
         {
-            var resolved = await Dns.GetHostAddressesAsync(host, cancellationToken);
+            var resolved = await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
             if (resolved.Length == 0)
             {
                 throw new SocketException((int)SocketError.HostNotFound);
@@ -166,7 +179,7 @@ public sealed class SecureConnectionService
             {
                 using var perAddressCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 perAddressCts.CancelAfter(TimeSpan.FromSeconds(address.AddressFamily == AddressFamily.InterNetwork ? 8 : 4));
-                await socket.ConnectAsync(new IPEndPoint(address, port), perAddressCts.Token);
+                await socket.ConnectAsync(new IPEndPoint(address, port), perAddressCts.Token).ConfigureAwait(false);
                 return new NetworkStream(socket, ownsSocket: true);
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

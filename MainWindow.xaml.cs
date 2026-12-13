@@ -758,7 +758,12 @@ public sealed partial class MainWindow : Window
             .Take(6)
             .ToList();
 
-        _profileService.UpdatePreferences(p => p with { SavedTabRoutes = routes });
+        if ((_profileService.Preferences.SavedTabRoutes ?? []).SequenceEqual(routes, StringComparer.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _ = Task.Run(() => _profileService.UpdatePreferences(p => p with { SavedTabRoutes = routes }));
     }
 
     private void ApplyBrandingChrome()

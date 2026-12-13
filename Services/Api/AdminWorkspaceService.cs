@@ -20,8 +20,16 @@ public sealed class AdminWorkspaceService
     private static readonly ConcurrentDictionary<string, (List<ClassItemDto> Data, DateTimeOffset ExpiresAt)> ClassesCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan ClassesTtl = TimeSpan.FromSeconds(25);
 
-    // Stateful preview collections so actions feel live in Offline Preview mode too
-    private readonly List<EnrollmentItemDto> _previewEnrollments =
+    // Lazily allocated preview collections so live production mode pays zero constructor allocation cost.
+    private List<EnrollmentItemDto>? _previewEnrollmentsStorage;
+    private List<StudentItemDto>? _previewStudentsStorage;
+    private List<PaymentItemDto>? _previewPaymentsStorage;
+    private List<TuitionRequestItemDto>? _previewTuitionRequestsStorage;
+    private List<ClassItemDto>? _previewClassesStorage;
+    private List<FacultyItemDto>? _previewFacultyStorage;
+    private List<ManagedUserItemDto>? _previewUsersStorage;
+
+    private List<EnrollmentItemDto> _previewEnrollments => _previewEnrollmentsStorage ??=
     [
         new("101", "Alicia Mercado", "2024-0192", "BSCS", "2025 - 2026", 1, 3, "Pending", "12 mins ago"),
         new("102", "Miguel Santos", "2024-0411", "BSIT", "2025 - 2026", 1, 1, "Verified", "28 mins ago"),
@@ -31,7 +39,7 @@ public sealed class AdminWorkspaceService
         new("106", "Gabriel Torres", "2023-0612", "BSEE", "2025 - 2026", 1, 3, "Enrolled", "Yesterday"),
     ];
 
-    private readonly List<StudentItemDto> _previewStudents =
+    private List<StudentItemDto> _previewStudents => _previewStudentsStorage ??=
     [
         new("1", "2024-0192", "Alicia Mercado", "alicia.mercado@school.edu", "0917-555-0142", "3rd Year", "BSCS", "BS Computer Science", "Active", 34500, 12450, true, 0),
         new("2", "2024-0411", "Miguel Santos", "miguel.santos@school.edu", "0917-555-0198", "1st Year", "BSIT", "BS Information Technology", "Active", 31200, 0, true, 0),
@@ -41,7 +49,7 @@ public sealed class AdminWorkspaceService
         new("5", "2025-0034", "Sofia Villanueva", "sofia.v@school.edu", "0919-555-0412", "1st Year", "BSBA", "BS Business Administration", "Active", 28900, 14450, true, 0),
     ];
 
-    private readonly List<PaymentItemDto> _previewPayments =
+    private List<PaymentItemDto> _previewPayments => _previewPaymentsStorage ??=
     [
         new("501", "Miguel Santos", "2024-0411", "OR-2025-4418", "GCash", 15600, "Paid", "Today · 9:18 AM", "M. Cruz", "Tuition Fee", "Full downpayment"),
         new("502", "Daniel Mendoza", "2022-0519", "OR-2025-4417", "Cash", 8500, "Paid", "Today · 8:52 AM", "M. Cruz", "Tuition Fee", "Midterm installment"),
@@ -49,14 +57,14 @@ public sealed class AdminWorkspaceService
         new("504", "Gabriel Torres", "2023-0612", "OR-2025-4405", "Cash", 14200, "Paid", "Yesterday · 1:05 PM", "M. Cruz", "Laboratory Fee", "Lab + tuition installment"),
     ];
 
-    private readonly List<TuitionRequestItemDto> _previewTuitionRequests =
+    private List<TuitionRequestItemDto> _previewTuitionRequests => _previewTuitionRequestsStorage ??=
     [
         new(81, "Alicia Mercado", "2024-0192", "2025 - 2026", 1, "Bank Deposit Verification", 6200, "BPI-884192", "Uploaded BPI transfer slip for prelim payment.", "pending", "18 mins ago", 12450),
         new(82, "Sofia Villanueva", "2025-0034", "2025 - 2026", 1, "GCash Payment Credit", 7225, "GC-992104", "GCash reference attached for 1st installment.", "pending", "1 hour ago", 14450),
         new(83, "Clara Reyes", "2023-0884", "2025 - 2026", 1, "Scholarship Discount Sync", 5000, "SCH-2025-19", "Dean's Lister 25% tuition discount memo.", "in_review", "Yesterday", 18400),
     ];
 
-    private readonly List<ClassItemDto> _previewClasses =
+    private List<ClassItemDto> _previewClasses => _previewClassesStorage ??=
     [
         new("201", "CS 301", "Software Engineering", "BSCS-3A", "Prof. Rafael Navarro", "Lab 204", "Mon/Wed 9:00 AM–10:30 AM", 36, 40),
         new("202", "IT 102", "Computer Programming 1", "BSIT-1B", "Prof. Andrea Bautista", "Lab 102", "Tue/Thu 1:00 PM–2:30 PM", 39, 40),
@@ -64,7 +72,7 @@ public sealed class AdminWorkspaceService
         new("204", "CS 402", "Artificial Intelligence", "BSCS-4A", "Dr. Marco Aquino", "Lab 201", "Fri 8:00 AM–11:00 AM", 22, 30),
     ];
 
-    private readonly List<FacultyItemDto> _previewFaculty =
+    private List<FacultyItemDto> _previewFaculty => _previewFacultyStorage ??=
     [
         new("301", "FAC-014", "Prof. Rafael Navarro", "r.navarro@school.edu", "Computer Science", "Associate Professor", "active", 5),
         new("302", "FAC-027", "Prof. Andrea Bautista", "a.bautista@school.edu", "Information Technology", "Assistant Professor", "active", 6),
@@ -72,7 +80,7 @@ public sealed class AdminWorkspaceService
         new("304", "FAC-008", "Dr. Marco Aquino", "m.aquino@school.edu", "Computer Science", "Department Chair", "active", 3),
     ];
 
-    private readonly List<ManagedUserItemDto> _previewUsers =
+    private List<ManagedUserItemDto> _previewUsers => _previewUsersStorage ??=
     [
         new("1", "Dr. Elena Reyes", "registrar@koakademy.edu", "super_admin", "Super Administrator", "Administration", true, false, true, true, "Just now", 2, false),
         new("2", "Maria Cruz", "cashier@koakademy.edu", "cashier", "Cashier", "Finance Office", true, false, true, true, "4 mins ago", 1, true),

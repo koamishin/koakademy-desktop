@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.Net;
+using System.Runtime.InteropServices;
 using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Core.Context;
 using Windows.ApplicationModel;
@@ -49,44 +50,49 @@ public partial class App : Application
         services.AddSingleton<ThemeService>();
 
         services.AddHttpClient<KoAkademyApiClient>()
-            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<AdminWorkspaceService>()
-            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<StudentManagementService>()
-            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient(nameof(OfflineStudentSyncService))
-            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<EnrollmentManagementService>()
-            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<ClassManagementService>()
-            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<DesktopDocumentService>()
-            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<ProfileAccountService>()
-            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddSingleton<DocumentOcrService>();
         services.AddHttpClient("GitHubUpdates");
         services.AddHttpClient("ServerBranding");
-        services.AddHttpClient("RealtimeAuth")
-            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler());
+        services.AddHttpClient("RealtimeAuth", client =>
+            {
+                client.DefaultRequestVersion = HttpVersion.Version20;
+                client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+            })
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient("GlobalSearch", client => client.Timeout = TimeSpan.FromSeconds(12))
-            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().CreateHardenedSocketsHandler())
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddSingleton<GlobalQuickSearchService>();

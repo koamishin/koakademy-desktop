@@ -32,13 +32,14 @@ public sealed class SecureApiDelegatingHandler : DelegatingHandler
         }
 
         ApplyStandardSecurityHeaders(request);
+        ApplyHttp2Defaults(request);
 
         var currentRequest = request;
         var redirects = 0;
 
         while (true)
         {
-            var response = await base.SendAsync(currentRequest, cancellationToken);
+            var response = await base.SendAsync(currentRequest, cancellationToken).ConfigureAwait(false);
 
             if (IsRedirectStatus(response.StatusCode)
                 && response.Headers.Location is not null
@@ -63,6 +64,7 @@ public sealed class SecureApiDelegatingHandler : DelegatingHandler
 
                 response.Dispose();
                 var nextReq = new HttpRequestMessage(currentRequest.Method, nextUri);
+                ApplyHttp2Defaults(nextReq);
                 foreach (var header in currentRequest.Headers)
                 {
                     nextReq.Headers.TryAddWithoutValidation(header.Key, header.Value);
@@ -82,6 +84,15 @@ public sealed class SecureApiDelegatingHandler : DelegatingHandler
             }
 
             return response;
+        }
+    }
+
+    private static void ApplyHttp2Defaults(HttpRequestMessage request)
+    {
+        if (request.Version == HttpVersion.Version11)
+        {
+            request.Version = HttpVersion.Version20;
+            request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
         }
     }
 

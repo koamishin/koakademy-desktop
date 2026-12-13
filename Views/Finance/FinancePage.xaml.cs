@@ -170,23 +170,23 @@ public sealed partial class FinancePage : Page
         RefreshShiftStrip();
         ApplyActiveModeVisibility();
 
+        var initialPosQuery = !string.IsNullOrWhiteSpace(_pendingPosQuery) ? _pendingPosQuery : string.Empty;
         if (!string.IsNullOrWhiteSpace(_pendingPosQuery))
         {
             PosStudentSearchBox.Text = _pendingPosQuery;
-            await LoadPosStudentsAsync(_pendingPosQuery, autoSelectFirst: true);
             _pendingPosQuery = null;
         }
-        else
-        {
-            await LoadPosStudentsAsync(string.Empty, autoSelectFirst: true);
-        }
+
+        var posLoadTask = LoadPosStudentsAsync(initialPosQuery, autoSelectFirst: true);
+        var dataLoadTask = LoadDataAsync();
+        await posLoadTask;
 
         ApplyPosPrefillValues(_pendingPosAmount, _pendingPosReference, _pendingPosPaymentMethod);
         _pendingPosAmount = null;
         _pendingPosReference = null;
         _pendingPosPaymentMethod = null;
 
-        await LoadDataAsync();
+        await dataLoadTask;
     }
 
     private void ApplyPosPrefillValues(double? amount, string? reference, string? paymentMethod)
@@ -265,8 +265,9 @@ public sealed partial class FinancePage : Page
         {
             SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
             FinanceSplitView.IsPaneOpen = false;
-            await LoadPosStudentsAsync(PosStudentSearchBox.Text, autoSelectFirst: false);
-            await LoadDataAsync();
+            await Task.WhenAll(
+                LoadPosStudentsAsync(PosStudentSearchBox.Text, autoSelectFirst: false),
+                LoadDataAsync());
         });
     }
 
@@ -767,16 +768,17 @@ public sealed partial class FinancePage : Page
             }
             else if (submission.AutoPrint && _directPrintService.HasDefaultReceiptPrinter)
             {
-                var printRes = _directPrintService.PrintThermalReceipt(
+                var shouldKick = submission.ShouldKickDrawer(recorded);
+                var printRes = await Task.Run(() => _directPrintService.PrintThermalReceipt(
                     postedReceipt,
-                    kickCashDrawer: submission.ShouldKickDrawer(recorded));
+                    kickCashDrawer: shouldKick));
                 printNote = printRes.IsSuccess
                     ? $" · Printed to {printRes.PrinterName}"
                     : $" · Print warning: {printRes.Message}";
             }
             else if (submission.ShouldKickDrawer(recorded) && _directPrintService.HasDefaultReceiptPrinter)
             {
-                _ = _directPrintService.KickCashDrawer();
+                _ = Task.Run(() => _directPrintService.KickCashDrawer());
             }
 
             if (updateCurrentStudent && currentStudent is not null)
@@ -802,7 +804,8 @@ public sealed partial class FinancePage : Page
 
             if (updateCurrentStudent)
             {
-                await LoadPosStudentsAsync(PosStudentSearchBox.Text.Trim(), autoSelectFirst: false);
+                var refreshQuery = PosStudentSearchBox.Text.Trim();
+                _ = LoadPosStudentsAsync(refreshQuery, autoSelectFirst: false);
             }
         }
         finally
@@ -814,14 +817,15 @@ public sealed partial class FinancePage : Page
         }
     }
 
-    private void PosReprintOrButton_Click(object sender, RoutedEventArgs e)
+    private async void PosReprintOrButton_Click(object sender, RoutedEventArgs e)
     {
         if (_lastPrintedReceipt is null)
         {
             return;
         }
 
-        var res = _directPrintService.PrintThermalReceipt(_lastPrintedReceipt, kickCashDrawer: false);
+        var receiptToPrint = _lastPrintedReceipt;
+        var res = await Task.Run(() => _directPrintService.PrintThermalReceipt(receiptToPrint, kickCashDrawer: false));
         ShowPosFeedback(res.Message, res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
     }
 
@@ -937,9 +941,9 @@ public sealed partial class FinancePage : Page
         }
     }
 
-    private void KickDrawerButton_Click(object sender, RoutedEventArgs e)
+    private async void KickDrawerButton_Click(object sender, RoutedEventArgs e)
     {
-        var res = _directPrintService.KickCashDrawer();
+        var res = await Task.Run(() => _directPrintService.KickCashDrawer());
         ShowPosFeedback(res.Message, res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
     }
 
@@ -1237,7 +1241,7 @@ public sealed partial class FinancePage : Page
             return;
         }
 
-        var res = _directPrintService.PrintThermalReceipt(receipt, kickCashDrawer: false);
+        var res = await Task.Run(() => _directPrintService.PrintThermalReceipt(receipt, kickCashDrawer: false));
         ActionFeedbackBar.Severity = res.IsSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
         ActionFeedbackBar.Message = res.Message;
         ActionFeedbackBar.IsOpen = true;
