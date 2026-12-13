@@ -4,6 +4,24 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-13
+
+### Added
+- **Local SQLite FTS5 Mirror & Incremental Delta Sync**: Added per-tenant SQLite + FTS5 local read mirror (`LocalMirrorStore`), background delta synchronization (`DeltaSyncService` against `GET /api/v1/admin/sync/delta`), and transparent HTTP ETag `304 Not Modified` caching (`ConditionalGetEtagHandler`) for `<2 ms` Quick Search and walk-up lookups over WAN connections.
+- **Instant Local Counter PDFs (`PDFsharp-MigraDoc`)**: Added local workstation vector PDF generators (`EnrollmentCounterPdf`) for Certificate of Enrollment (COR), Registration Form (Study Load), Term Grade Report, and A5 Official Receipts (~4–15 ms render time with zero VPS Gotenberg wait), while preserving a **Server-Signed Copies (Gotenberg)** submenu and summary-only fallback.
+- **Excel-Paste Bulk Grading**: Added `GradePasteParser` and a **Paste Excel** dialog in Class Detail → Grades & Verify supporting keyed (`Student ID [Name] | P | M | F`) and positional pastes, automatic clipboard prefill, blank-cell grade preservation, and alignment protection across finalized/verified rows.
+- **Cashier POS Batch Payment Import**: Added `PosBatchPaymentParser` and a **Batch Payments** dialog in Finance & Cashier for pasting Excel, bank deposit, and GCash rows with currency/header normalization, instant local mirror student-name preview, live posting progress, and automatic shift tracking.
+- **Automated Test Coverage**: Added `LocalMirrorSync.Tests` (SQLite FTS5 search, tenant isolation, delta deletion, and ETag `304` replay) and `Phase3NativeTools.Tests` (local PDF rendering, grade-paste parser, and POS batch payment parser).
+
+### Performance
+- **HTTP/2 Connection Pooling & Non-Blocking UI I/O**: Consolidated API services onto shared `SocketsHttpHandler` HTTP/2 keep-alive pools, parallelized split-view dossier fetches, eliminated double renders and `O(N^2)` conflict scans, restored Quick Search virtualization, enabled `NavigationCacheMode` on core workspaces, and optimistically patched Cashier POS balances immediately after payment posting.
+
+### Fixed
+- **Parity & Safety Hardening**: Bound class batch actions and modal saves to the displayed section, verified KoAkademy API readiness before showing connected, bound bulk enrollment submission to its reviewed cohort preview, scoped document reminders to confirmed pages, read exact class publication status, and bound POS receipts strictly to the submitted payment.
+
+### Deployment
+- Delta sync (`GET /api/v1/admin/sync/delta`), ETag conditional caching, unified Scout search (`GET /api/v1/admin/search`), and N+1 billing/grade optimizations require the matching KoAkademy server update (`9ea92273`).
+
 ## [0.23.0] - 2026-12-11
 
 ### Added
