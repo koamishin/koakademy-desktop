@@ -10,15 +10,6 @@ using KoAkademyDesktop.Services.Auth;
 
 namespace KoAkademyDesktop.Services.Documents;
 
-public sealed record FetchedDocumentResult(
-    bool IsSuccess,
-    string Title,
-    string FileName,
-    string ContentType,
-    byte[] Bytes,
-    string? DocumentNumber = null,
-    string? ErrorMessage = null);
-
 public sealed partial class DesktopDocumentService
 {
     private readonly HttpClient _http;
@@ -82,6 +73,42 @@ public sealed partial class DesktopDocumentService
         var logoPath = settings.ShowLogo ? AssessmentLogoPath : null;
         var demo = _session.IsDemoPreview;
         return Task.Run(() => StudentSchedulePdf.Render(student, classes, termLabel, school, logoPath, demo));
+    }
+
+    internal Task<FetchedDocumentResult> RenderCorAsync(EnrollmentDetailDto detail)
+    {
+        var settings = _profiles.GetAssessmentSettings(AssessmentSettingsScope);
+        var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
+        var logoPath = settings.ShowLogo ? AssessmentLogoPath : null;
+        var demo = _session.IsDemoPreview;
+        return Task.Run(() => EnrollmentCounterPdf.RenderCor(detail, school, logoPath, settings.ShowSignatures, demo));
+    }
+
+    internal Task<FetchedDocumentResult> RenderRegistrationFormAsync(EnrollmentDetailDto detail)
+    {
+        var settings = _profiles.GetAssessmentSettings(AssessmentSettingsScope);
+        var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
+        var logoPath = settings.ShowLogo ? AssessmentLogoPath : null;
+        var demo = _session.IsDemoPreview;
+        return Task.Run(() => EnrollmentCounterPdf.RenderRegistrationForm(detail, school, logoPath, settings.ShowSignatures, demo));
+    }
+
+    internal Task<FetchedDocumentResult> RenderGradeReportAsync(EnrollmentDetailDto detail)
+    {
+        var settings = _profiles.GetAssessmentSettings(AssessmentSettingsScope);
+        var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
+        var logoPath = settings.ShowLogo ? AssessmentLogoPath : null;
+        var demo = _session.IsDemoPreview;
+        return Task.Run(() => EnrollmentCounterPdf.RenderGradeReport(detail, school, logoPath, settings.ShowSignatures, demo));
+    }
+
+    internal Task<FetchedDocumentResult> RenderOfficialReceiptAsync(EnrollmentDetailDto detail, EnrollmentTransactionDto transaction)
+    {
+        var settings = _profiles.GetAssessmentSettings(AssessmentSettingsScope);
+        var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
+        var logoPath = settings.ShowLogo ? AssessmentLogoPath : null;
+        var demo = _session.IsDemoPreview;
+        return Task.Run(() => EnrollmentCounterPdf.RenderOfficialReceipt(detail, transaction, school, logoPath, settings.ShowSignatures, demo));
     }
 
     private Task<FetchedDocumentResult> RenderAssessmentAsync(EnrollmentDetailDto detail, AssessmentPdfSettings settings, bool demo)

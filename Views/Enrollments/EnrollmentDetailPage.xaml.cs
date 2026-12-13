@@ -1117,18 +1117,10 @@ public sealed partial class EnrollmentDetailPage : Page
                 {
                     var previewBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Receipt", "\uE8A5", SemanticIconTone.Purple, 11, 11.5, spacing: 5), FontSize = 11.5, Padding = new Thickness(8, 3, 8, 3) };
                     AutomationProperties.SetName(previewBtn, $"Preview Receipt {tx.InvoiceNumber}");
-                    previewBtn.Click += async (_, _) => await PreviewDocumentAsync(
-                        $"api/v1/admin/enrollments/{Uri.EscapeDataString(d.Id)}/documents/receipt/{Uri.EscapeDataString(capturedTx.Id)}?disposition=inline",
-                        $"receipt-{capturedTx.InvoiceNumber}.pdf",
-                        $"Official eReceipt · {capturedTx.InvoiceNumber}",
-                        BuildReceiptPreviewLines(d, capturedTx));
+                    previewBtn.Click += async (_, _) => await OpenLocalReceiptAsync(d, capturedTx, saveToDownloads: false);
                     var dlBtn = new Button { Padding = new Thickness(7, 3, 7, 3), Content = SemanticIconHelper.CreateIcon("\uE896", SemanticIconTone.Cyan, 11) };
-                    ToolTipService.SetToolTip(dlBtn, "Save Official eReceipt to Downloads");
-                    dlBtn.Click += async (_, _) => await DirectDownloadDocumentAsync(
-                        $"api/v1/admin/enrollments/{Uri.EscapeDataString(d.Id)}/documents/receipt/{Uri.EscapeDataString(capturedTx.Id)}",
-                        $"receipt-{capturedTx.InvoiceNumber}.pdf",
-                        $"Official eReceipt · {capturedTx.InvoiceNumber}",
-                        BuildReceiptPreviewLines(d, capturedTx));
+                    ToolTipService.SetToolTip(dlBtn, "Save Official Receipt PDF to Downloads");
+                    dlBtn.Click += async (_, _) => await OpenLocalReceiptAsync(d, capturedTx, saveToDownloads: true);
                     actions.Children.Add(previewBtn);
                     actions.Children.Add(dlBtn);
                 }
@@ -1862,6 +1854,57 @@ public sealed partial class EnrollmentDetailPage : Page
 
     private async void DocPreviewCor_Click(object sender, RoutedEventArgs e)
     {
+        var detail = _detail;
+        if (detail is null) return;
+        if (detail.IsSummaryOnly)
+        {
+            await PreviewDocumentAsync(
+                $"api/v1/admin/enrollments/{Uri.EscapeDataString(detail.Id)}/documents/cor?variant=full_certificate&disposition=inline",
+                $"COR_{detail.StudentId}.pdf",
+                $"Certificate of Enrollment (COR) · {detail.StudentName}",
+                BuildEnrollmentDocumentLines(detail, "CERTIFICATE OF ENROLLMENT"));
+            return;
+        }
+
+        await OpenLocalEnrollmentDocumentAsync(() => _documents.RenderCorAsync(detail), "Certificate of Enrollment (COR)");
+    }
+
+    private async void DocPreviewRegForm_Click(object sender, RoutedEventArgs e)
+    {
+        var detail = _detail;
+        if (detail is null) return;
+        if (detail.IsSummaryOnly)
+        {
+            await PreviewDocumentAsync(
+                $"api/v1/admin/enrollments/{Uri.EscapeDataString(detail.Id)}/documents/registration-form?variant=student_copy&disposition=inline",
+                $"RegistrationForm_{detail.StudentId}.pdf",
+                $"Registration Form · {detail.StudentName}",
+                BuildEnrollmentDocumentLines(detail, "OFFICIAL REGISTRATION / STUDY LOAD"));
+            return;
+        }
+
+        await OpenLocalEnrollmentDocumentAsync(() => _documents.RenderRegistrationFormAsync(detail), "Registration Form");
+    }
+
+    private async void DocPreviewGradeReport_Click(object sender, RoutedEventArgs e)
+    {
+        var detail = _detail;
+        if (detail is null) return;
+        if (detail.IsSummaryOnly)
+        {
+            await PreviewDocumentAsync(
+                $"api/v1/admin/enrollments/{Uri.EscapeDataString(detail.Id)}/documents/grade-report?variant=official_record&disposition=inline",
+                $"GradeReport_{detail.StudentId}.pdf",
+                $"Grade Report · {detail.StudentName}",
+                BuildEnrollmentDocumentLines(detail, "TERM GRADE REPORT"));
+            return;
+        }
+
+        await OpenLocalEnrollmentDocumentAsync(() => _documents.RenderGradeReportAsync(detail), "Grade Report");
+    }
+
+    private async void DocServerCor_Click(object sender, RoutedEventArgs e)
+    {
         if (_detail is null) return;
         await PreviewDocumentAsync(
             $"api/v1/admin/enrollments/{Uri.EscapeDataString(_detail.Id)}/documents/cor?variant=full_certificate&disposition=inline",
@@ -1870,7 +1913,7 @@ public sealed partial class EnrollmentDetailPage : Page
             BuildEnrollmentDocumentLines(_detail, "CERTIFICATE OF ENROLLMENT"));
     }
 
-    private async void DocPreviewRegForm_Click(object sender, RoutedEventArgs e)
+    private async void DocServerRegForm_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
         await PreviewDocumentAsync(
@@ -1880,7 +1923,7 @@ public sealed partial class EnrollmentDetailPage : Page
             BuildEnrollmentDocumentLines(_detail, "OFFICIAL REGISTRATION / STUDY LOAD"));
     }
 
-    private async void DocPreviewGradeReport_Click(object sender, RoutedEventArgs e)
+    private async void DocServerGradeReport_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
         await PreviewDocumentAsync(
@@ -1888,6 +1931,44 @@ public sealed partial class EnrollmentDetailPage : Page
             $"GradeReport_{_detail.StudentId}.pdf",
             $"Grade Report · {_detail.StudentName}",
             BuildEnrollmentDocumentLines(_detail, "TERM GRADE REPORT"));
+    }
+
+    private async Task OpenLocalEnrollmentDocumentAsync(Func<Task<FetchedDocumentResult>> renderAsync, string label)
+    {
+        var detail = _detail;
+        if (detail is null || detail.Id != _enrollmentId || !DocumentsMenuButton.IsEnabled) return;
+        DocumentsMenuButton.IsEnabled = false;
+        try
+        {
+            var document = await renderAsync();
+            if (!IsLoaded || detail.Id != _enrollmentId || !ReferenceEquals(detail, _detail)) return;
+            await new DocumentPreviewDialog(document) { XamlRoot = XamlRoot }.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowFeedback(ApiResult<string>.Failure($"Could not render {label}. {ex.Message}"));
+        }
+        finally
+        {
+            DocumentsMenuButton.IsEnabled = true;
+        }
+    }
+
+    private async Task OpenLocalReceiptAsync(EnrollmentDetailDto detail, EnrollmentTransactionDto tx, bool saveToDownloads)
+    {
+        try
+        {
+            var document = await _documents.RenderOfficialReceiptAsync(detail, tx);
+            if (!IsLoaded || detail.Id != _enrollmentId) return;
+            if (saveToDownloads)
+                await SaveDocumentAsync(document);
+            else
+                await new DocumentPreviewDialog(document) { XamlRoot = XamlRoot }.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowFeedback(ApiResult<string>.Failure($"Could not render official receipt. {ex.Message}"));
+        }
     }
 
     private async void DocRegenerateAssessment_Click(object sender, RoutedEventArgs e)

@@ -96,6 +96,12 @@
                                 <MenuFlyoutItem x:Name="DocDirectDownloadAssessmentItem" Click="DocDirectDownloadAssessment_Click" Text="Save Assessment to Downloads">
                                     <MenuFlyoutItem.Icon><FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE896;" /></MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
+                                <MenuFlyoutSubItem Text="Server-Signed Copies (Gotenberg)">
+                                    <MenuFlyoutSubItem.Icon><FontIcon Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE753;" /></MenuFlyoutSubItem.Icon>
+                                    <MenuFlyoutItem Click="DocServerCor_Click" Text="Official Signed COR (Server)" />
+                                    <MenuFlyoutItem Click="DocServerRegForm_Click" Text="Official Signed Registration Form (Server)" />
+                                    <MenuFlyoutItem Click="DocServerGradeReport_Click" Text="Official Signed Grade Report (Server)" />
+                                </MenuFlyoutSubItem>
                             </MenuFlyout>
                         </Button.Flyout>
                         <StackPanel Orientation="Horizontal" Spacing="6">
