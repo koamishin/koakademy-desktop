@@ -1,57 +1,191 @@
 using System.Diagnostics;
+using KoAkademyDesktop.Core.Branding;
+using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Shapes;
 
 namespace KoAkademyDesktop.Views.Common;
 
 public sealed partial class UpdateAvailableDialog : ContentDialog
 {
-    private readonly AppUpdateService _updateService;
+    private readonly IAppUpdateService _updateService;
     private readonly UpdateReleaseInfo _release;
+    private readonly List<Ellipse> _highlightBullets = [];
     private CancellationTokenSource? _downloadCts;
     private bool _isInstalling;
+    private bool _isUnloaded;
 
-    public UpdateAvailableDialog(AppUpdateService updateService, UpdateReleaseInfo release)
+    public bool SkippedVersion { get; private set; }
+
+    public UpdateAvailableDialog(IAppUpdateService updateService, UpdateReleaseInfo release)
     {
         InitializeComponent();
 
         _updateService = updateService;
         _release = release;
 
-        Title = $"Update Available · v{release.VersionString}";
-        ReleaseTitleText.Text = release.Title;
+        var headline = string.IsNullOrWhiteSpace(release.Title)
+            ? $"{BrandConfig.AppName} v{release.VersionString}"
+            : release.Title.Trim();
+        UpdateDialogHeadlineText.Text = headline;
+        AutomationProperties.SetName(UpdateDialogHeadlineText, headline);
 
-        var publishedPart = release.PublishedAt is not null
-            ? $" · Released {release.PublishedAt.Value.ToLocalTime():MMM d, yyyy}"
-            : string.Empty;
-        VersionSummaryText.Text = $"v{updateService.CurrentVersionDisplay} → v{release.VersionString}{publishedPart}";
+        var versionTransition = $"v{updateService.CurrentVersionDisplay}  →  v{release.VersionString}";
+        UpdateDialogVersionText.Text = versionTransition;
+        AutomationProperties.SetName(UpdateDialogVersionText, versionTransition);
 
-        var installerKind = release.InstallerAssetName?.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) == true
-            ? "MSI"
-            : release.InstallerAssetName?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true
-                ? "EXE"
-                : "Installer";
+        if (release.PublishedAt is not null)
+        {
+            ReleaseDateText.Text = release.PublishedAt.Value.ToLocalTime().ToString("MMM d, yyyy");
+            ReleaseDateText.Visibility = Visibility.Visible;
+        }
 
+        var installerKind = ResolveInstallerKind(release.InstallerAssetName);
         AssetSizeBadgeText.Text = release.InstallerSizeBytes > 0
             ? $"{installerKind} · {AppUpdateService.FormatBytes(release.InstallerSizeBytes)}"
-            : $"Windows {installerKind}";
+            : installerKind;
 
-        ReleaseNotesText.Text = release.ReleaseNotes;
+        RenderConciseHighlights(release.ReleaseNotes);
 
-        if (string.IsNullOrWhiteSpace(release.InstallerDownloadUrl))
+        if (string.IsNullOrWhiteSpace(release.InstallerDownloadUrl) && !release.IsSimulated)
         {
             PrimaryButtonText = "Open Download Page";
         }
 
+        if (string.IsNullOrWhiteSpace(release.HtmlUrl))
+        {
+            ViewReleaseNotesButton.Visibility = Visibility.Collapsed;
+        }
+
+        Loaded += UpdateAvailableDialog_Loaded;
+        Unloaded += UpdateAvailableDialog_Unloaded;
+        ActualThemeChanged += UpdateAvailableDialog_ActualThemeChanged;
         PrimaryButtonClick += UpdateAvailableDialog_PrimaryButtonClick;
-        SecondaryButtonClick += UpdateAvailableDialog_SecondaryButtonClick;
         CloseButtonClick += UpdateAvailableDialog_CloseButtonClick;
+    }
+
+    private void UpdateAvailableDialog_Loaded(object sender, RoutedEventArgs e)
+    {
+        _isUnloaded = false;
+        if (XamlRoot?.Content is FrameworkElement rootElement)
+        {
+            RequestedTheme = rootElement.ActualTheme;
+        }
+
+        RefreshHighlightBulletBrushes();
+    }
+
+    private void UpdateAvailableDialog_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        RefreshHighlightBulletBrushes();
+    }
+
+    private void UpdateAvailableDialog_Unloaded(object sender, RoutedEventArgs e)
+    {
+        _isUnloaded = true;
+        var cts = _downloadCts;
+        if (cts is not null)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+    }
+
+    private void RefreshHighlightBulletBrushes()
+    {
+        if (_highlightBullets.Count == 0)
+        {
+            return;
+        }
+
+        var accentBrush = ThemeBrushHelper.GetBrush(this, "KoBrandAccentBrush");
+        foreach (var bullet in _highlightBullets)
+        {
+            bullet.Fill = accentBrush;
+        }
+    }
+
+    private void RenderConciseHighlights(string? rawReleaseNotes)
+    {
+        UpdateDialogSummaryList.Children.Clear();
+        _highlightBullets.Clear();
+        var summary = UpdateSummaryFormatter.Format(rawReleaseNotes);
+        var items = summary.Highlights.Count > 0
+            ? summary.Highlights
+            : new[] { summary.Headline };
+
+        var accentBrush = ThemeBrushHelper.GetBrush(this, "KoBrandAccentBrush");
+
+        foreach (var highlight in items.Take(3))
+        {
+            var row = new Grid { ColumnSpacing = 9 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var dot = new Ellipse
+            {
+                Width = 5,
+                Height = 5,
+                Margin = new Thickness(0, 6.5, 0, 0),
+                VerticalAlignment = VerticalAlignment.Top,
+                Fill = accentBrush,
+            };
+            _highlightBullets.Add(dot);
+
+            var text = new TextBlock
+            {
+                Text = highlight,
+                FontSize = 12.5,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
+            };
+            AutomationProperties.SetName(text, highlight);
+
+            Grid.SetColumn(dot, 0);
+            Grid.SetColumn(text, 1);
+            row.Children.Add(dot);
+            row.Children.Add(text);
+            UpdateDialogSummaryList.Children.Add(row);
+        }
+    }
+
+    private static string ResolveInstallerKind(string? assetName)
+    {
+        if (string.IsNullOrWhiteSpace(assetName))
+        {
+            return "Installer";
+        }
+
+        if (assetName.EndsWith(".msix", StringComparison.OrdinalIgnoreCase)
+            || assetName.EndsWith(".msixbundle", StringComparison.OrdinalIgnoreCase))
+        {
+            return "MSIX";
+        }
+
+        if (assetName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+        {
+            return "MSI";
+        }
+
+        if (assetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return "EXE";
+        }
+
+        return "Installer";
     }
 
     private async void UpdateAvailableDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
-        if (string.IsNullOrWhiteSpace(_release.InstallerDownloadUrl))
+        if (string.IsNullOrWhiteSpace(_release.InstallerDownloadUrl) && !_release.IsSimulated)
         {
             OpenUrl(_release.HtmlUrl);
             return;
@@ -65,47 +199,76 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
 
         _isInstalling = true;
         IsPrimaryButtonEnabled = false;
-        IsSecondaryButtonEnabled = false;
+        SkipVersionButton.Visibility = Visibility.Collapsed;
         CloseButtonText = "Cancel";
-        ProgressPanel.Visibility = Visibility.Visible;
-        DialogStatusBar.IsOpen = false;
+        UpdateProgressPanel.Visibility = Visibility.Visible;
+        ProgressStageText.Text = "Preparing download...";
+        ProgressPercentText.Text = "0%";
+        DownloadProgressBar.IsIndeterminate = false;
+        DownloadProgressBar.Value = 0;
+        UpdateDialogStatusBar.IsOpen = false;
 
-        _downloadCts = new CancellationTokenSource();
+        var cts = new CancellationTokenSource();
+        _downloadCts = cts;
         var progress = new Progress<UpdateDownloadProgress>(update =>
         {
-            DispatcherQueue.TryEnqueue(() =>
+            if (_isUnloaded || !_isInstalling)
             {
-                ProgressStageText.Text = update.Stage;
-                if (update.Percentage is double pct)
-                {
-                    DownloadProgressBar.IsIndeterminate = false;
-                    DownloadProgressBar.Value = pct;
-                    ProgressPercentText.Text = $"{pct:0}%";
-                }
-                else
-                {
-                    DownloadProgressBar.IsIndeterminate = true;
-                    ProgressPercentText.Text = AppUpdateService.FormatBytes(update.BytesReceived);
-                }
-            });
+                return;
+            }
+
+            ProgressStageText.Text = update.Stage;
+            if (update.Percentage is double pct)
+            {
+                DownloadProgressBar.IsIndeterminate = false;
+                DownloadProgressBar.Value = pct;
+                ProgressPercentText.Text = $"{pct:0}%";
+            }
+            else
+            {
+                DownloadProgressBar.IsIndeterminate = true;
+                ProgressPercentText.Text = AppUpdateService.FormatBytes(update.BytesReceived);
+            }
         });
 
-        var result = await _updateService.DownloadAndInstallAsync(_release, progress, _downloadCts.Token);
+        UpdateInstallResult result;
+        try
+        {
+            result = await _updateService.DownloadAndInstallAsync(_release, progress, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            result = new UpdateInstallResult(
+                IsSuccess: false,
+                RequiresManualInstallerCompletion: false,
+                Message: "Update download was cancelled.",
+                IsCancelled: true);
+        }
+        finally
+        {
+            _isInstalling = false;
+            if (ReferenceEquals(_downloadCts, cts))
+            {
+                _downloadCts = null;
+            }
+            cts.Dispose();
+        }
 
-        _isInstalling = false;
-        _downloadCts.Dispose();
-        _downloadCts = null;
+        if (_isUnloaded)
+        {
+            return;
+        }
 
         if (result.IsSuccess)
         {
-            DialogStatusBar.Severity = InfoBarSeverity.Success;
-            DialogStatusBar.Title = result.ShouldExitApp
+            UpdateDialogStatusBar.Severity = InfoBarSeverity.Success;
+            UpdateDialogStatusBar.Title = result.ShouldExitApp
                 ? "Restarting to Apply Update"
                 : result.RequiresManualInstallerCompletion
                     ? "Installer Launched"
                     : "Update Installed";
-            DialogStatusBar.Message = result.Message;
-            DialogStatusBar.IsOpen = true;
+            UpdateDialogStatusBar.Message = result.Message;
+            UpdateDialogStatusBar.IsOpen = true;
 
             if (result.ShouldExitApp)
             {
@@ -113,7 +276,7 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
                 DownloadProgressBar.IsIndeterminate = true;
                 ProgressPercentText.Text = string.Empty;
                 IsPrimaryButtonEnabled = false;
-                IsSecondaryButtonEnabled = false;
+                SkipVersionButton.Visibility = Visibility.Collapsed;
                 CloseButtonText = "Restarting...";
                 await Task.Delay(350);
                 if (App.MainWindowInstance is not null)
@@ -124,47 +287,92 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
                 {
                     Application.Current.Exit();
                 }
+
                 return;
             }
 
-            CloseButtonText = "Close";
+            DownloadProgressBar.IsIndeterminate = false;
+            DownloadProgressBar.Value = 100;
+            ProgressPercentText.Text = "100%";
+            ProgressStageText.Text = "Complete";
+            CloseButtonText = "Done";
+        }
+        else if (result.IsCancelled)
+        {
+            UpdateProgressPanel.Visibility = Visibility.Collapsed;
+            DownloadProgressBar.IsIndeterminate = false;
+            DownloadProgressBar.Value = 0;
+            ProgressPercentText.Text = "0%";
+            IsPrimaryButtonEnabled = true;
+            SkipVersionButton.Visibility = Visibility.Visible;
+            CloseButtonText = "Later";
+
+            UpdateDialogStatusBar.Severity = InfoBarSeverity.Informational;
+            UpdateDialogStatusBar.Title = "Update Cancelled";
+            UpdateDialogStatusBar.Message = "Update download cancelled.";
+            UpdateDialogStatusBar.IsOpen = true;
         }
         else
         {
-            DialogStatusBar.Severity = InfoBarSeverity.Error;
-            DialogStatusBar.Title = "Update Failed";
-            DialogStatusBar.Message = result.Message;
-            DialogStatusBar.IsOpen = true;
+            UpdateProgressPanel.Visibility = Visibility.Collapsed;
+            DownloadProgressBar.IsIndeterminate = false;
+            DownloadProgressBar.Value = 0;
+            ProgressPercentText.Text = "0%";
             IsPrimaryButtonEnabled = true;
-            IsSecondaryButtonEnabled = true;
+            SkipVersionButton.Visibility = Visibility.Visible;
             CloseButtonText = "Later";
-        }
-    }
 
-    private void UpdateAvailableDialog_SecondaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
-    {
-        _updateService.SkipVersion(_release.VersionString);
+            UpdateDialogStatusBar.Severity = InfoBarSeverity.Error;
+            UpdateDialogStatusBar.Title = "Update Failed";
+            UpdateDialogStatusBar.Message = result.Message;
+            UpdateDialogStatusBar.IsOpen = true;
+        }
     }
 
     private void UpdateAvailableDialog_CloseButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
         if (_isInstalling)
         {
-            _downloadCts?.Cancel();
             args.Cancel = true;
+            try
+            {
+                _downloadCts?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
     }
 
-    private void OpenGitHubLink_Click(object sender, RoutedEventArgs e)
+    private void SkipVersionButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isInstalling)
+        {
+            return;
+        }
+
+        _updateService.SkipVersion(_release.VersionString);
+        SkippedVersion = true;
+        Hide();
+    }
+
+    private void ViewReleaseNotesButton_Click(object sender, RoutedEventArgs e)
     {
         OpenUrl(_release.HtmlUrl);
     }
 
     private static void OpenUrl(string url)
     {
+        if (string.IsNullOrWhiteSpace(url)
+            || !UpdateReleaseEvaluator.IsTrustedHttpsDownloadUri(url, out var safeUri)
+            || !string.IsNullOrEmpty(safeUri.UserInfo))
+        {
+            return;
+        }
+
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(safeUri.AbsoluteUri) { UseShellExecute = true });
         }
         catch
         {

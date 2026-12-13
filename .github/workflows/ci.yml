@@ -62,6 +62,9 @@ jobs:
       - name: Test sign-in server probe
         run: dotnet run --project tests/ServerProbeContracts/ServerProbeContracts.Tests.csproj
 
+      - name: Test update workflow contracts
+        run: dotnet run --project tests/UpdateWorkflowContracts/UpdateWorkflowContracts.Tests.csproj
+
       - name: Restore dependencies
         run: |
           $ErrorActionPreference = 'Stop'

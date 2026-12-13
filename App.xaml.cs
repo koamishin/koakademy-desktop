@@ -123,7 +123,14 @@ public partial class App : Application
         services.AddSingleton<DesktopNotificationService>();
         services.AddSingleton<AppFeedbackService>();
         services.AddSingleton<IdleLockMonitorService>();
+#if DEBUG
+        services.AddSingleton(UpdateSimulationOptions.Resolve(Environment.GetCommandLineArgs()));
+#else
+        services.AddSingleton(new UpdateSimulationOptions(Enabled: false));
+#endif
         services.AddSingleton<AppUpdateService>();
+        services.AddSingleton<IAppUpdateService>(sp => sp.GetRequiredService<AppUpdateService>());
+        services.AddSingleton<UpdateCheckCoordinator>();
         services.AddSingleton<AuthSessionService>();
 
         return services.BuildServiceProvider();

@@ -66,11 +66,16 @@ public sealed partial class MainWindow : Window
     private readonly DesktopNotificationService _notificationService;
     private readonly SystemTrayService _trayService;
     private readonly IdleLockMonitorService _idleLockService;
-    private readonly AppUpdateService _updateService;
+    private readonly IAppUpdateService _updateService;
+    private readonly UpdateCheckCoordinator _updateCoordinator;
     private readonly AppFeedbackService _feedback;
 
+    private readonly CancellationTokenSource _windowLifetimeCts = new();
     private CancellationTokenSource? _heartbeatCts;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _deferredUpdatePromptTimer;
     private bool _handlingUnauthorized;
+    private bool _isUpdateDialogOpen;
+    private bool _isWindowClosed;
     private string _activeActivityFilter = "all";
 
     private sealed class WorkspaceTabState
@@ -139,7 +144,8 @@ public sealed partial class MainWindow : Window
         _notificationService = App.Services.GetRequiredService<DesktopNotificationService>();
         _trayService = App.Services.GetRequiredService<SystemTrayService>();
         _idleLockService = App.Services.GetRequiredService<IdleLockMonitorService>();
-        _updateService = App.Services.GetRequiredService<AppUpdateService>();
+        _updateService = App.Services.GetRequiredService<IAppUpdateService>();
+        _updateCoordinator = App.Services.GetRequiredService<UpdateCheckCoordinator>();
         _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         ExtendsContentIntoTitleBar = true;
@@ -156,6 +162,7 @@ public sealed partial class MainWindow : Window
         RootLayout.ActualThemeChanged += RootLayout_ActualThemeChanged;
         RootLayout.PreviewKeyDown += RootLayout_PreviewKeyDown;
         AppWindow.Closing += AppWindow_Closing;
+        Activated += MainWindow_Activated;
         Closed += MainWindow_Closed;
 
         _session.SessionChanged += Session_SessionChanged;
@@ -225,18 +232,29 @@ public sealed partial class MainWindow : Window
             SignInControl.RefreshServerState();
         }
 
-        if (!_idMakerStandalone && _profileService.Preferences.AutoCheckUpdates)
+        if (!_idMakerStandalone
+            && !_isWindowClosed
+            && !_windowLifetimeCts.IsCancellationRequested
+            && (_profileService.Preferences.AutoCheckUpdates || _updateService.IsSimulationActive))
         {
-            _ = CheckForUpdatesSilentlyAsync();
+            _ = CheckForUpdatesSilentlyAsync(_windowLifetimeCts.Token);
         }
     }
 
-    private async Task CheckForUpdatesSilentlyAsync()
+    private async Task CheckForUpdatesSilentlyAsync(CancellationToken ct)
     {
         try
         {
-            await Task.Delay(2500);
-            await _updateService.CheckForUpdatesAsync(includeSkipped: false);
+            await Task.Delay(_updateService.StartupCheckDelayMs, ct);
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            await _updateService.CheckForUpdatesAutomaticallyAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch
         {
@@ -244,37 +262,183 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private PromptEligibilityContext BuildPromptEligibilityContext()
+    {
+        var isWindowVisible = false;
+        var isWindowMinimized = false;
+        if (!_isWindowClosed)
+        {
+            try
+            {
+                isWindowVisible = AppWindow.IsVisible;
+                isWindowMinimized = AppWindow.Presenter is OverlappedPresenter overlapped
+                    && overlapped.State == OverlappedPresenterState.Minimized;
+            }
+            catch
+            {
+                isWindowVisible = false;
+            }
+        }
+
+        return new PromptEligibilityContext(
+            IsStandaloneIdMaker: _idMakerStandalone,
+            IsDebugCaptureMode: _isDebugCaptureMode,
+            IsWorkstationLocked: _isWorkstationLocked,
+            IsWindowVisible: isWindowVisible,
+            IsWindowMinimized: isWindowMinimized,
+            HasOpenModalDialog: _isUpdateDialogOpen || _activeScanDialog is not null || HasOpenContentDialog(),
+            IsXamlRootReady: !_isWindowClosed && RootLayout.XamlRoot is not null);
+    }
+
+    private bool HasOpenContentDialog()
+    {
+        var xamlRoot = RootLayout.XamlRoot;
+        if (xamlRoot is null)
+        {
+            return false;
+        }
+
+        return VisualTreeHelper.GetOpenPopupsForXamlRoot(xamlRoot)
+            .Any(p => p.Child is ContentDialog);
+    }
+
     private void UpdateService_UpdateStateChanged(object? sender, UpdateCheckResult result)
     {
+        if (_isWindowClosed)
+        {
+            return;
+        }
+
         DispatcherQueue.TryEnqueue(() =>
         {
+            if (_isWindowClosed)
+            {
+                return;
+            }
+
+            var action = _updateCoordinator.OnCheckResult(result, BuildPromptEligibilityContext());
+
             if (result.IsSuccess && result.IsUpdateAvailable && result.LatestRelease is not null)
             {
                 _pendingUpdateRelease = result.LatestRelease;
-                UpdateInfoBar.Title = $"Update Available · v{result.LatestRelease.VersionString}";
-                UpdateInfoBar.Message = $"A new version of {BrandConfig.AppName} is ready (you have v{result.CurrentVersion}).";
-                UpdateInfoBar.IsOpen = true;
+
+                if (action == UpdatePromptAction.ShowPromptNow)
+                {
+                    StopDeferredUpdatePromptTimer();
+                    UpdateInfoBar.IsOpen = false;
+                    _ = ShowUpdateAvailableDialogAsync(result.LatestRelease);
+                }
+                else if (action == UpdatePromptAction.DeferPrompt)
+                {
+                    EnsureDeferredUpdatePromptTimer();
+                }
             }
             else if (result.IsSuccess && !result.IsUpdateAvailable)
             {
                 _pendingUpdateRelease = null;
+                StopDeferredUpdatePromptTimer();
                 UpdateInfoBar.IsOpen = false;
             }
         });
     }
 
-    private async void UpdateInfoBarActionButton_Click(object sender, RoutedEventArgs e)
+    private void EnsureDeferredUpdatePromptTimer()
     {
-        if (_pendingUpdateRelease is null || RootLayout.XamlRoot is null)
+        if (_isWindowClosed || !_updateCoordinator.HasDeferredPrompt)
         {
             return;
         }
 
-        var dialog = new UpdateAvailableDialog(_updateService, _pendingUpdateRelease)
+        if (_deferredUpdatePromptTimer is null)
         {
-            XamlRoot = RootLayout.XamlRoot,
-        };
-        await dialog.ShowAsync();
+            _deferredUpdatePromptTimer = DispatcherQueue.CreateTimer();
+            _deferredUpdatePromptTimer.Interval = TimeSpan.FromMilliseconds(750);
+            _deferredUpdatePromptTimer.IsRepeating = true;
+            _deferredUpdatePromptTimer.Tick += DeferredUpdatePromptTimer_Tick;
+        }
+
+        if (!_deferredUpdatePromptTimer.IsRunning)
+        {
+            _deferredUpdatePromptTimer.Start();
+        }
+    }
+
+    private void StopDeferredUpdatePromptTimer()
+    {
+        _deferredUpdatePromptTimer?.Stop();
+    }
+
+    private void DeferredUpdatePromptTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        TryPresentDeferredUpdatePrompt();
+    }
+
+    private void TryPresentDeferredUpdatePrompt()
+    {
+        if (_isWindowClosed || !_updateCoordinator.HasDeferredPrompt)
+        {
+            StopDeferredUpdatePromptTimer();
+            return;
+        }
+
+        var release = _updateCoordinator.TryConsumeDeferredPrompt(BuildPromptEligibilityContext());
+        if (release is null)
+        {
+            if (!_updateCoordinator.HasDeferredPrompt)
+            {
+                StopDeferredUpdatePromptTimer();
+            }
+
+            return;
+        }
+
+        StopDeferredUpdatePromptTimer();
+        _ = ShowUpdateAvailableDialogAsync(release);
+    }
+
+    private async Task ShowUpdateAvailableDialogAsync(UpdateReleaseInfo release)
+    {
+        if (_isWindowClosed
+            || _isWorkstationLocked
+            || _isUpdateDialogOpen
+            || RootLayout.XamlRoot is null
+            || HasOpenContentDialog())
+        {
+            return;
+        }
+
+        _isUpdateDialogOpen = true;
+        _pendingUpdateRelease = release;
+        _updateCoordinator.MarkVersionHandled(release.VersionString);
+        UpdateInfoBar.IsOpen = false;
+
+        try
+        {
+            var dialog = new UpdateAvailableDialog(_updateService, release)
+            {
+                XamlRoot = RootLayout.XamlRoot,
+                RequestedTheme = RootLayout.ActualTheme,
+            };
+            await dialog.ShowAsync();
+        }
+        catch
+        {
+            // Ignore modal show failures if window is tearing down.
+        }
+        finally
+        {
+            _isUpdateDialogOpen = false;
+        }
+    }
+
+    private async void UpdateInfoBarActionButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingUpdateRelease is null)
+        {
+            return;
+        }
+
+        await ShowUpdateAvailableDialogAsync(_pendingUpdateRelease);
     }
 
 #if DEBUG
@@ -1715,7 +1879,16 @@ public sealed partial class MainWindow : Window
         {
             try { AppWindow.Show(); } catch { }
             Activate();
+            TryPresentDeferredUpdatePrompt();
         });
+    }
+
+    private void MainWindow_Activated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState != Microsoft.UI.Xaml.WindowActivationState.Deactivated)
+        {
+            TryPresentDeferredUpdatePrompt();
+        }
     }
 
     public void ExitApplicationExplicitly()
@@ -2184,6 +2357,8 @@ public sealed partial class MainWindow : Window
             AppTitleBar.IsPaneToggleButtonVisible = true;
             AppTitleBar.IsBackButtonVisible = ActiveFrame?.CanGoBack ?? false;
         }
+
+        TryPresentDeferredUpdatePrompt();
     }
 
     private void LockWorkstationAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -2531,6 +2706,18 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        _isWindowClosed = true;
+        Activated -= MainWindow_Activated;
+        _updateService.UpdateStateChanged -= UpdateService_UpdateStateChanged;
+        StopDeferredUpdatePromptTimer();
+        if (_deferredUpdatePromptTimer is not null)
+        {
+            _deferredUpdatePromptTimer.Tick -= DeferredUpdatePromptTimer_Tick;
+            _deferredUpdatePromptTimer = null;
+        }
+        _windowLifetimeCts.Cancel();
+        _windowLifetimeCts.Dispose();
+
         CloseIdMakerWindow();
         PersistOpenTabRoutes();
         StopPresenceHeartbeat();
@@ -3199,14 +3386,20 @@ public sealed partial class MainWindow : Window
     {
         using var progress = _feedback.BeginProgress("Checking for Updates", "Querying GitHub Releases...");
         var result = await _updateService.CheckForUpdatesAsync(includeSkipped: true);
-        if (result.IsSuccess && result.IsUpdateAvailable && result.LatestRelease is not null && RootLayout.XamlRoot is not null)
+        if (result.IsSuccess && result.IsUpdateAvailable && result.LatestRelease is not null)
         {
-            progress.CompleteSuccess("Update Available", $"Version {result.LatestRelease.VersionString} is ready to install.");
-            var dlg = new UpdateAvailableDialog(_updateService, result.LatestRelease)
+            _pendingUpdateRelease = result.LatestRelease;
+            if (_isWorkstationLocked)
             {
-                XamlRoot = RootLayout.XamlRoot,
-            };
-            await dlg.ShowAsync();
+                progress.CompleteSuccess("Update Available", $"Version {result.LatestRelease.VersionString} is ready. Unlock workstation to review and install.");
+                return;
+            }
+
+            if (RootLayout.XamlRoot is not null)
+            {
+                progress.CompleteSuccess("Update Available", $"Version {result.LatestRelease.VersionString} is ready to install.");
+                await ShowUpdateAvailableDialogAsync(result.LatestRelease);
+            }
         }
         else if (result.IsSuccess)
         {
