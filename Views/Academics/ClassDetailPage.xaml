@@ -348,7 +348,13 @@
                                                     <TextBlock x:Name="GradePublicationLine" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Publication status unavailable" TextWrapping="Wrap" />
                                                 </StackPanel>
                                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                                    <Button Height="28" Padding="9,0" Click="SaveAllGradesBtn_Click" Content="Save Changes" FontSize="11.5" />
+                                                    <Button x:Name="PasteExcelGradesBtn" Height="28" Padding="9,0" Click="PasteExcelGradesBtn_Click" FontSize="11.5" ToolTipService.ToolTip="Paste grades directly from Excel or Google Sheets (Tab/CSV)">
+                                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                                            <FontIcon FontSize="11" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE77F;" />
+                                                            <TextBlock FontSize="11.5" Text="Paste Excel" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <Button x:Name="SaveAllGradesBtn" Height="28" Padding="9,0" Click="SaveAllGradesBtn_Click" Content="Save Changes" FontSize="11.5" />
                                                     <Button Height="28" Padding="9,0" Click="FinalizeSelectedBtn_Click" Content="Finalize Selected" FontSize="11.5" />
                                                     <Button Height="28" Padding="9,0" Click="VerifySelectedBtn_Click" Content="Verify Selected" FontSize="11.5" Style="{StaticResource KoPrimaryButtonStyle}" />
                                                 </StackPanel>

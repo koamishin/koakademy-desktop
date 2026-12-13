@@ -8,6 +8,7 @@ using KoAkademyDesktop.Services.Finance;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Resilience;
+using KoAkademyDesktop.Services.Sync;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,8 @@ public sealed partial class FinancePage : Page
     private readonly CashierShiftService _shiftService;
     private readonly CounterSoundService _soundService;
     private readonly AppFeedbackService _feedback;
+    private readonly LocalMirrorStore _mirrorStore;
+    private readonly DeltaSyncService _deltaSync;
 
     private string _activeMode = "pos"; // "pos" | "requests" | "payments"
     private bool _hasExplicitNavigationMode;
@@ -61,6 +64,8 @@ public sealed partial class FinancePage : Page
         _shiftService = App.Services.GetRequiredService<CashierShiftService>();
         _soundService = App.Services.GetRequiredService<CounterSoundService>();
         _feedback = App.Services.GetRequiredService<AppFeedbackService>();
+        _mirrorStore = App.Services.GetRequiredService<LocalMirrorStore>();
+        _deltaSync = App.Services.GetRequiredService<DeltaSyncService>();
 
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(FinanceListView, 170);
 
@@ -798,6 +803,11 @@ public sealed partial class FinancePage : Page
                 }
             }
 
+            if (sameContext)
+            {
+                PatchPosStudentBalanceOptimistically(recorded.StudentId, recorded.BalanceAfter);
+            }
+
             ShowPosFeedback(
                 $"Posted {recorded.ReceiptNumber} for {recorded.StudentId} · ₱{recorded.Amount:N2} ({recorded.PaymentMethod}). Remaining balance: ₱{recorded.BalanceAfter:N2}{printNote}",
                 sameStudent ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
@@ -873,6 +883,379 @@ public sealed partial class FinancePage : Page
             InfoBarSeverity.Warning => "Cashier Notice",
             _ => "Finance Update",
         });
+    }
+
+    private void PatchPosStudentBalanceOptimistically(string? studentId, double balanceAfter)
+    {
+        if (string.IsNullOrWhiteSpace(studentId) || _posStudents.Count == 0)
+        {
+            return;
+        }
+
+        var changed = false;
+        for (var i = 0; i < _posStudents.Count; i++)
+        {
+            var s = _posStudents[i];
+            if (string.Equals(s.StudentId, studentId, StringComparison.OrdinalIgnoreCase))
+            {
+                _posStudents[i] = s with { Balance = balanceAfter };
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            RenderPosStudentMatches();
+        }
+    }
+
+    private string? LookupLocalMirrorStudentName(string studentQuery)
+    {
+        try
+        {
+            var scopeKey = _deltaSync.CurrentScopeKey;
+            if (string.IsNullOrWhiteSpace(scopeKey) || string.IsNullOrWhiteSpace(studentQuery))
+            {
+                return null;
+            }
+
+            var hits = _mirrorStore.Search(scopeKey, studentQuery, maxTotal: 3, kindFilter: "Student");
+            if (hits.Count == 0)
+            {
+                return null;
+            }
+
+            var exact = hits.FirstOrDefault(h =>
+                string.Equals(h.PrimaryCode, studentQuery, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(h.Title, studentQuery, StringComparison.OrdinalIgnoreCase));
+            var chosen = exact ?? hits[0];
+            return string.IsNullOrWhiteSpace(chosen.Title) ? null : chosen.Title;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async void BatchPaymentsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (XamlRoot is null)
+        {
+            return;
+        }
+
+        var mono = new FontFamily("Cascadia Mono, Consolas");
+        var initialText = string.Empty;
+        try
+        {
+            var clip = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+            if (clip.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+            {
+                var text = await clip.GetTextAsync();
+                if (!string.IsNullOrWhiteSpace(text) && (text.Contains('\t') || text.Contains(',')) && text.Contains('\n'))
+                {
+                    initialText = text;
+                }
+            }
+        }
+        catch
+        {
+            // Clipboard unavailable; user can paste manually
+        }
+
+        var hintText = new TextBlock
+        {
+            Text = "Paste rows from Excel, GCash, or bank deposit sheets (Student ID, Amount, Method?, Reference?, Remarks?). Student names resolve instantly from the local mirror.",
+            FontSize = 11.5,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+
+        var defaultMethodCombo = new ComboBox
+        {
+            Header = "Default Payment Method (when column is omitted)",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        foreach (var item in new[] { "Bank Transfer", "GCash", "Maya", "Cash", "Check", "Credit Card", "Debit Card" })
+        {
+            defaultMethodCombo.Items.Add(new ComboBoxItem { Content = item });
+        }
+        defaultMethodCombo.SelectedIndex = 0;
+
+        var pasteBox = new TextBox
+        {
+            Header = "Batch Payment Rows (Tab, CSV, or Semicolon)",
+            AcceptsReturn = true,
+            Height = 165,
+            FontFamily = mono,
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.NoWrap,
+            PlaceholderText = "2026-0001\t5000.00\tGCash\tGC-901234\tMidterm\n2026-0002\t₱12,500.00\tBank Transfer\tBDO-88211\tFull Tuition",
+            Text = initialText,
+        };
+        ScrollViewer.SetVerticalScrollBarVisibility(pasteBox, ScrollBarVisibility.Auto);
+        ScrollViewer.SetHorizontalScrollBarVisibility(pasteBox, ScrollBarVisibility.Auto);
+
+        var summaryBar = new InfoBar
+        {
+            IsClosable = false,
+            IsOpen = false,
+        };
+
+        var batchProgressBar = new ProgressBar
+        {
+            Minimum = 0,
+            Maximum = 1,
+            Value = 0,
+            Visibility = Visibility.Collapsed,
+        };
+
+        var previewPanel = new StackPanel { Spacing = 3 };
+        var previewScroll = new ScrollViewer
+        {
+            MaxHeight = 165,
+            Content = previewPanel,
+            Visibility = Visibility.Collapsed,
+        };
+
+        PosBatchParseResult latestParse = new(false, Array.Empty<PosBatchPaymentRow>(), Array.Empty<PosBatchParseIssue>());
+        var batchFinished = false;
+        var postedCount = 0;
+        var postedTotal = 0.0;
+        var failedCount = 0;
+
+        var dialog = new ContentDialog
+        {
+            Title = "Batch Payment Import",
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonText = "Post Batch",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false,
+            Content = new StackPanel
+            {
+                Spacing = 10,
+                MinWidth = 540,
+                Children = { hintText, defaultMethodCombo, pasteBox, summaryBar, batchProgressBar, previewScroll },
+            },
+        };
+
+        string GetDefaultMethod() =>
+            (defaultMethodCombo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Bank Transfer";
+
+        void RefreshPreview()
+        {
+            if (batchFinished)
+            {
+                return;
+            }
+
+            latestParse = PosBatchPaymentParser.Parse(pasteBox.Text, GetDefaultMethod());
+            previewPanel.Children.Clear();
+
+            var count = latestParse.ValidRows.Count;
+            dialog.IsPrimaryButtonEnabled = count > 0;
+            dialog.PrimaryButtonText = count > 0 ? $"Post {count} Payment{(count == 1 ? "" : "s")}" : "Post Batch";
+
+            if (string.IsNullOrWhiteSpace(pasteBox.Text))
+            {
+                summaryBar.IsOpen = false;
+                previewScroll.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var headerNote = latestParse.SkippedHeaderRow ? " · header skipped" : string.Empty;
+            var issueNote = latestParse.Issues.Count > 0 ? $" · {latestParse.Issues.Count} invalid" : string.Empty;
+            summaryBar.Message = $"{count} valid row(s) · Total ₱{latestParse.TotalAmount:N2}{headerNote}{issueNote}";
+            summaryBar.Severity = count == 0
+                ? InfoBarSeverity.Warning
+                : latestParse.Issues.Count > 0
+                    ? InfoBarSeverity.Informational
+                    : InfoBarSeverity.Success;
+            summaryBar.IsOpen = true;
+
+            foreach (var row in latestParse.ValidRows.Take(8))
+            {
+                var resolvedName = LookupLocalMirrorStudentName(row.StudentQuery);
+                var nameTag = string.IsNullOrWhiteSpace(resolvedName) ? "server lookup" : resolvedName;
+                var refTag = string.IsNullOrWhiteSpace(row.ReferenceNumber) ? string.Empty : $" · Ref {row.ReferenceNumber}";
+                previewPanel.Children.Add(new TextBlock
+                {
+                    Text = $"✓ {row.StudentQuery} ({nameTag})  →  ₱{row.Amount:N2} · {row.PaymentMethod}{refTag}",
+                    FontFamily = mono,
+                    FontSize = 11,
+                    Foreground = BrushOf("KoSuccessBrush"),
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+            }
+
+            if (latestParse.ValidRows.Count > 8)
+            {
+                previewPanel.Children.Add(new TextBlock
+                {
+                    Text = $"… and {latestParse.ValidRows.Count - 8} more valid payment row(s).",
+                    FontSize = 11,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                });
+            }
+
+            foreach (var issue in latestParse.Issues.Take(6))
+            {
+                previewPanel.Children.Add(new TextBlock
+                {
+                    Text = $"Line {issue.LineNumber}: {issue.Reason}",
+                    FontSize = 11,
+                    Foreground = BrushOf("KoDangerBrush"),
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            previewScroll.Visibility = previewPanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        pasteBox.TextChanged += (_, _) => RefreshPreview();
+        defaultMethodCombo.SelectionChanged += (_, _) => RefreshPreview();
+        RefreshPreview();
+
+        dialog.PrimaryButtonClick += async (_, args) =>
+        {
+            if (latestParse.ValidRows.Count == 0 || batchFinished)
+            {
+                return;
+            }
+
+            var deferral = args.GetDeferral();
+            var rowsToPost = latestParse.ValidRows;
+            var postingContext = _session.Context;
+            var activityService = App.Services.GetRequiredService<WorkstationActivityService>();
+
+            dialog.IsPrimaryButtonEnabled = false;
+            pasteBox.IsEnabled = false;
+            defaultMethodCombo.IsEnabled = false;
+            batchProgressBar.Maximum = rowsToPost.Count;
+            batchProgressBar.Value = 0;
+            batchProgressBar.Visibility = Visibility.Visible;
+            previewPanel.Children.Clear();
+            previewScroll.Visibility = Visibility.Visible;
+
+            var failedLines = new List<string>();
+            try
+            {
+                for (var i = 0; i < rowsToPost.Count; i++)
+                {
+                    var row = rowsToPost[i];
+                    summaryBar.Severity = InfoBarSeverity.Informational;
+                    summaryBar.Message = $"Posting payment {i + 1} of {rowsToPost.Count}: {row.StudentQuery} (₱{row.Amount:N2})...";
+                    summaryBar.IsOpen = true;
+
+                    var req = new RecordPaymentRequest(
+                        StudentQuery: row.StudentQuery,
+                        Amount: row.Amount,
+                        PaymentMethod: row.PaymentMethod,
+                        ReferenceNumber: row.ReferenceNumber,
+                        Remarks: row.Remarks ?? $"Batch POS import via {BrandConfig.AppName}");
+
+                    var res = await _workspaceService.RecordPaymentAsync(req);
+                    batchProgressBar.Value = i + 1;
+
+                    if (res.IsSuccess && res.Data is { } recorded)
+                    {
+                        postedCount++;
+                        postedTotal = Math.Round(postedTotal + recorded.Amount, 2);
+
+                        _shiftService.RecordTransaction(
+                            recorded.ReceiptNumber,
+                            recorded.StudentName,
+                            recorded.StudentId,
+                            recorded.PaymentMethod,
+                            recorded.Amount,
+                            req.ReferenceNumber);
+
+                        activityService.Record(
+                            category: "payment",
+                            title: $"Batch ₱{recorded.Amount:N2} · {recorded.ReceiptNumber}",
+                            subtitle: $"{recorded.StudentName} ({recorded.StudentId}) · {recorded.PaymentMethod}",
+                            routeTag: "finance");
+
+                        if (ReferenceEquals(postingContext, _session.Context))
+                        {
+                            PatchPosStudentBalanceOptimistically(recorded.StudentId, recorded.BalanceAfter);
+                            if (_selectedPosStudent is not null
+                                && string.Equals(_selectedPosStudent.StudentId, recorded.StudentId, StringComparison.OrdinalIgnoreCase))
+                            {
+                                var updated = _selectedPosStudent with { Balance = recorded.BalanceAfter };
+                                _selectedPosStudent = updated;
+                                PosBalanceText.Text = updated.BalanceFormatted;
+                                PosPaidText.Text = updated.PaidFormatted;
+                                PosPaymentProgressBar.Value = updated.PaidPercent;
+                            }
+                        }
+
+                        previewPanel.Children.Add(new TextBlock
+                        {
+                            Text = $"✓ Line {row.LineNumber}: {recorded.ReceiptNumber} · {recorded.StudentId} · ₱{recorded.Amount:N2} (Bal ₱{recorded.BalanceAfter:N2})",
+                            FontFamily = mono,
+                            FontSize = 11,
+                            Foreground = BrushOf("KoSuccessBrush"),
+                            TextTrimming = TextTrimming.CharacterEllipsis,
+                        });
+                    }
+                    else
+                    {
+                        failedCount++;
+                        var reason = res.ErrorMessage ?? "Could not record payment.";
+                        failedLines.Add($"Line {row.LineNumber} ({row.StudentQuery}): {reason}");
+                        previewPanel.Children.Add(new TextBlock
+                        {
+                            Text = $"✕ Line {row.LineNumber}: {row.StudentQuery} · {reason}",
+                            FontSize = 11,
+                            Foreground = BrushOf("KoDangerBrush"),
+                            TextWrapping = TextWrapping.Wrap,
+                        });
+                    }
+                }
+
+                batchFinished = true;
+                if (failedCount == 0)
+                {
+                    _soundService.PlaySuccess();
+                }
+                else
+                {
+                    _soundService.PlayError();
+                    // Keep dialog open so the cashier can inspect which specific rows failed
+                    args.Cancel = true;
+                    summaryBar.Severity = postedCount > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Error;
+                    summaryBar.Message = $"Batch finished: {postedCount} posted (₱{postedTotal:N2}), {failedCount} failed. Review errors below.";
+                    dialog.CloseButtonText = "Done";
+                }
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        };
+
+        await dialog.ShowAsync();
+
+        if (postedCount > 0)
+        {
+            var sev = failedCount == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
+            var msg = failedCount == 0
+                ? $"Batch posted {postedCount} payment(s) totaling ₱{postedTotal:N2}."
+                : $"Batch posted {postedCount} payment(s) (₱{postedTotal:N2}); {failedCount} row(s) failed.";
+            ShowPosFeedback(msg, sev);
+
+            if (_activeMode == "pos")
+            {
+                _ = LoadPosStudentsAsync(PosStudentSearchBox.Text.Trim(), autoSelectFirst: false);
+            }
+            else
+            {
+                _ = LoadDataAsync(isSoftRefresh: true);
+            }
+        }
     }
 
     private async void ShiftXReadingButton_Click(object sender, RoutedEventArgs e)

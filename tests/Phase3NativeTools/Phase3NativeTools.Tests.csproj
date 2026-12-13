@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../build/BrandConfig.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.4" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../Core/Models/AdminWorkspaceModels.cs" Link="AdminWorkspaceModels.cs" />
+    <Compile Include="../../Core/Models/AssessmentPdfSettings.cs" Link="AssessmentPdfSettings.cs" />
+    <Compile Include="../../Core/Models/ClassManagementModels.cs" Link="ClassManagementModels.cs" />
+    <Compile Include="../../Core/Models/DesktopApiModels.cs" Link="DesktopApiModels.cs" />
+    <Compile Include="../../Core/Models/EnrollmentManagementModels.cs" Link="EnrollmentManagementModels.cs" />
+    <Compile Include="../../Core/Models/StudentManagementModels.cs" Link="StudentManagementModels.cs" />
+    <Compile Include="../../Services/Documents/FetchedDocumentResult.cs" Link="FetchedDocumentResult.cs" />
+    <Compile Include="../../Services/Documents/EnrollmentCounterPdf.cs" Link="EnrollmentCounterPdf.cs" />
+    <Compile Include="../../Services/Academics/GradePasteParser.cs" Link="GradePasteParser.cs" />
+    <Compile Include="../../Services/Finance/PosBatchPaymentParser.cs" Link="PosBatchPaymentParser.cs" />
+  </ItemGroup>
+  <Import Project="../../build/BrandConfig.targets" />
+</Project>

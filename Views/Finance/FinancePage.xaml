@@ -58,6 +58,19 @@
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Button
+                            x:Name="BatchPaymentsButton"
+                            Height="32"
+                            Padding="11,0"
+                            AutomationProperties.Name="Batch Import Payments"
+                            Click="BatchPaymentsButton_Click"
+                            ToolTipService.ToolTip="Paste Excel, bank deposit, or GCash payment rows to post in batch">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon FontSize="12" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE8FD;" />
+                                <TextBlock FontSize="12" Text="Batch Payments" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button
                             x:Name="ShiftXReadingButton"
                             Height="32"
                             Padding="11,0"

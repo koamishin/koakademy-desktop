@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Academics;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Notifications;
@@ -1253,6 +1254,11 @@ public sealed partial class ClassDetailPage : Page
 
     private async void SaveAllGradesBtn_Click(object sender, RoutedEventArgs e)
     {
+        await SaveCurrentGradeInputsAsync(sender as Button);
+    }
+
+    private async Task SaveCurrentGradeInputsAsync(Button? busyButton)
+    {
         if (_gradeInputs.Count == 0)
         {
             ShowFeedback("No editable grade rows are currently unlocked to save.", InfoBarSeverity.Informational);
@@ -1271,7 +1277,7 @@ public sealed partial class ClassDetailPage : Page
             rows.Add(new BulkGradeRowRequest(kvp.Key, pVal, mVal, fVal));
         }
 
-        await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Saving...", async () =>
+        await ActionModalHelper.RunButtonBusyAsync(busyButton, "Saving...", async () =>
         {
             using var progress = _feedback.BeginProgress("Saving Grades", $"Saving grades for {rows.Count} student(s)...");
             var r = await _classService.BulkUpdateGradesAsync(_classId, rows);
@@ -1289,6 +1295,227 @@ public sealed partial class ClassDetailPage : Page
                 SetLocalFeedback(err, InfoBarSeverity.Error);
             }
         });
+    }
+
+    private async void PasteExcelGradesBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_bundle is null || XamlRoot is null)
+        {
+            return;
+        }
+
+        var active = _bundle.Enrollments.Where(x => x.IsActive).ToList();
+        if (active.Count == 0)
+        {
+            ShowFeedback("No active students in this class to paste grades for.", InfoBarSeverity.Informational);
+            return;
+        }
+
+        var roster = new List<GradePasteRosterEntry>(active.Count);
+        foreach (var enr in active)
+        {
+            var isEditable = _gradeInputs.TryGetValue(enr.Id, out var boxes);
+            double? curP = isEditable ? ParseDouble(boxes.Prelim.Text) : enr.PrelimGrade;
+            double? curM = isEditable ? ParseDouble(boxes.Midterm.Text) : enr.MidtermGrade;
+            double? curF = isEditable ? ParseDouble(boxes.Finals.Text) : enr.FinalsGrade;
+            roster.Add(new GradePasteRosterEntry(
+                enr.Id,
+                enr.StudentNumber,
+                enr.StudentName,
+                isEditable,
+                curP,
+                curM,
+                curF));
+        }
+
+        // Auto-read clipboard text if available so faculty can Ctrl+C in Excel and click Paste Excel in 1 click
+        var initialText = string.Empty;
+        try
+        {
+            var clip = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+            if (clip.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+            {
+                var text = await clip.GetTextAsync();
+                if (!string.IsNullOrWhiteSpace(text) && (text.Contains('\t') || text.Contains('\n') || text.Contains(',')))
+                {
+                    initialText = text;
+                }
+            }
+        }
+        catch
+        {
+            // Clipboard unavailable; user can paste manually into the box
+        }
+
+        var hintText = new TextBlock
+        {
+            Text = "Paste rows copied directly from Excel or Google Sheets. Supports Student ID + Prelim/Midterm/Finals (keyed) or 3 grade columns in roster order (positional). Blank cells keep existing grades.",
+            FontSize = 11.5,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+
+        var pasteBox = new TextBox
+        {
+            Header = "Spreadsheet Data (Tab or CSV)",
+            AcceptsReturn = true,
+            Height = 165,
+            FontFamily = MonoFont,
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.NoWrap,
+            PlaceholderText = "2026-0001\t88.5\t90\t92\n2026-0002\t84\t86.5\t89",
+            Text = initialText,
+        };
+        ScrollViewer.SetVerticalScrollBarVisibility(pasteBox, ScrollBarVisibility.Auto);
+        ScrollViewer.SetHorizontalScrollBarVisibility(pasteBox, ScrollBarVisibility.Auto);
+
+        var summaryBar = new InfoBar
+        {
+            IsClosable = false,
+            IsOpen = false,
+        };
+
+        var previewPanel = new StackPanel { Spacing = 3 };
+        var previewScroll = new ScrollViewer
+        {
+            MaxHeight = 150,
+            Content = previewPanel,
+            Visibility = Visibility.Collapsed,
+        };
+
+        GradePasteResult latestResult = new("empty", false, Array.Empty<GradePasteMatch>(), Array.Empty<GradePasteIssue>());
+
+        var dialog = new ContentDialog
+        {
+            Title = "Paste Grades from Excel",
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonText = "Apply & Save All",
+            SecondaryButtonText = "Apply to Grid",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false,
+            IsSecondaryButtonEnabled = false,
+            Content = new StackPanel
+            {
+                Spacing = 10,
+                MinWidth = 520,
+                Children = { hintText, pasteBox, summaryBar, previewScroll },
+            },
+        };
+
+        void RefreshPreview()
+        {
+            latestResult = GradePasteParser.Parse(pasteBox.Text, roster);
+            previewPanel.Children.Clear();
+
+            var canApply = latestResult.MatchedCount > 0;
+            dialog.IsPrimaryButtonEnabled = canApply;
+            dialog.IsSecondaryButtonEnabled = canApply;
+
+            if (string.IsNullOrWhiteSpace(pasteBox.Text))
+            {
+                summaryBar.IsOpen = false;
+                previewScroll.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var modeLabel = latestResult.DetectedMode == "keyed" ? "Keyed by Student ID/Name" : "Positional (Roster Order)";
+            var parts = new List<string> { $"{latestResult.MatchedCount} matched ({modeLabel})" };
+            if (latestResult.SkippedHeaderRow) parts.Add("header skipped");
+            if (latestResult.LockedSkipCount > 0) parts.Add($"{latestResult.LockedSkipCount} locked skipped");
+            if (latestResult.ErrorCount > 0) parts.Add($"{latestResult.ErrorCount} issue(s)");
+
+            summaryBar.Message = string.Join(" · ", parts);
+            summaryBar.Severity = latestResult.MatchedCount == 0
+                ? InfoBarSeverity.Warning
+                : latestResult.ErrorCount > 0 || latestResult.LockedSkipCount > 0
+                    ? InfoBarSeverity.Informational
+                    : InfoBarSeverity.Success;
+            summaryBar.IsOpen = true;
+
+            foreach (var match in latestResult.Matches.Take(8))
+            {
+                var pText = match.Prelim.HasValue ? match.Prelim.Value.ToString("0.##", CultureInfo.InvariantCulture) : "—";
+                var mText = match.Midterm.HasValue ? match.Midterm.Value.ToString("0.##", CultureInfo.InvariantCulture) : "—";
+                var fText = match.Finals.HasValue ? match.Finals.Value.ToString("0.##", CultureInfo.InvariantCulture) : "—";
+                previewPanel.Children.Add(new TextBlock
+                {
+                    Text = $"✓ {match.StudentNumber} · {match.StudentName}  →  P: {pText} | M: {mText} | F: {fText}",
+                    FontFamily = MonoFont,
+                    FontSize = 11,
+                    Foreground = BrushOf("KoSuccessBrush"),
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+            }
+
+            if (latestResult.Matches.Count > 8)
+            {
+                previewPanel.Children.Add(new TextBlock
+                {
+                    Text = $"… and {latestResult.Matches.Count - 8} more matched student(s).",
+                    FontSize = 11,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                });
+            }
+
+            foreach (var issue in latestResult.Issues.Take(6))
+            {
+                previewPanel.Children.Add(new TextBlock
+                {
+                    Text = $"Line {issue.LineNumber}: {issue.Reason}",
+                    FontSize = 11,
+                    Foreground = BrushOf(issue.IsLockedSkip ? "KoWarningBrush" : "KoDangerBrush"),
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            previewScroll.Visibility = previewPanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        pasteBox.TextChanged += (_, _) => RefreshPreview();
+        RefreshPreview();
+
+        var choice = await dialog.ShowAsync();
+        if (choice is not (ContentDialogResult.Primary or ContentDialogResult.Secondary) || latestResult.MatchedCount == 0)
+        {
+            return;
+        }
+
+        var applied = 0;
+        foreach (var match in latestResult.Matches)
+        {
+            if (!_gradeInputs.TryGetValue(match.EnrollmentId, out var boxes))
+            {
+                continue;
+            }
+
+            if (match.HasPrelimUpdate)
+            {
+                boxes.Prelim.Text = match.Prelim?.ToString("0.##", CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+            if (match.HasMidtermUpdate)
+            {
+                boxes.Midterm.Text = match.Midterm?.ToString("0.##", CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+            if (match.HasFinalsUpdate)
+            {
+                boxes.Finals.Text = match.Finals?.ToString("0.##", CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+            applied++;
+        }
+
+        if (choice == ContentDialogResult.Primary)
+        {
+            await SaveCurrentGradeInputsAsync(SaveAllGradesBtn);
+        }
+        else
+        {
+            var note = latestResult.Issues.Count > 0
+                ? $"Applied Excel grades to {applied} student(s) ({latestResult.Issues.Count} skipped). Review and click Save Changes."
+                : $"Applied Excel grades to {applied} student(s). Review and click Save Changes.";
+            ShowFeedback(note, InfoBarSeverity.Success);
+        }
     }
 
     private async void FinalizeSelectedBtn_Click(object sender, RoutedEventArgs e)
