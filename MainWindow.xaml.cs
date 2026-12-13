@@ -13,6 +13,7 @@ using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Search;
 using KoAkademyDesktop.Services.Security;
 using KoAkademyDesktop.Services.Shell;
+using KoAkademyDesktop.Services.Sync;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
 using KoAkademyDesktop.Views.Academics;
@@ -60,6 +61,8 @@ public sealed partial class MainWindow : Window
     private readonly DirectPrintService _directPrintService;
     private readonly WorkstationActivityService _activityService;
     private readonly OfflineStudentSyncService _offlineSync;
+    private readonly DeltaSyncService _deltaSync;
+    private readonly DesktopEtagCache _etagCache;
     private readonly DesktopNotificationService _notificationService;
     private readonly SystemTrayService _trayService;
     private readonly IdleLockMonitorService _idleLockService;
@@ -131,6 +134,8 @@ public sealed partial class MainWindow : Window
         _directPrintService = App.Services.GetRequiredService<DirectPrintService>();
         _activityService = App.Services.GetRequiredService<WorkstationActivityService>();
         _offlineSync = App.Services.GetRequiredService<OfflineStudentSyncService>();
+        _deltaSync = App.Services.GetRequiredService<DeltaSyncService>();
+        _etagCache = App.Services.GetRequiredService<DesktopEtagCache>();
         _notificationService = App.Services.GetRequiredService<DesktopNotificationService>();
         _trayService = App.Services.GetRequiredService<SystemTrayService>();
         _idleLockService = App.Services.GetRequiredService<IdleLockMonitorService>();
@@ -818,9 +823,10 @@ public sealed partial class MainWindow : Window
             {
                 RefreshGlobalContextChrome();
                 RebuildRoleAdaptiveNavigation(preserveSelection: true);
-                if (_session.IsAuthenticated && !_session.IsDemoPreview)
+                _etagCache.Clear();
+                if (_session.IsAuthenticated && !_session.IsDemoPreview && _session.ConnectionState == ConnectionState.Connected)
                 {
-                    _ = _quickSearchService.WarmIndexAsync(force: false);
+                    _ = _deltaSync.SyncNowAsync();
                 }
             }
         });
@@ -883,14 +889,19 @@ public sealed partial class MainWindow : Window
                 _ = Task.Run(async () =>
                 {
                     await _quickSearchService.PreloadDiskIndexAsync();
-                    await Task.Delay(1200);
-                    await _quickSearchService.WarmIndexAsync(force: false);
+                    var deltaChanged = await _deltaSync.SyncNowAsync();
+                    if (deltaChanged == 0 && _deltaSync.GetCurrentStats().TotalRecords == 0)
+                    {
+                        await Task.Delay(800);
+                        await _quickSearchService.WarmIndexAsync(force: false);
+                    }
                 });
             }
         }
         else
         {
             StopPresenceHeartbeat();
+            _etagCache.Clear();
             _quickSearchService.ClearForSignOut();
             UnlockWorkstationInternal();
             _idleLockService.Stop();
@@ -2447,11 +2458,13 @@ public sealed partial class MainWindow : Window
 
     private async Task RunOfflineSyncLoopAsync(CancellationToken ct)
     {
+        var tick = 0;
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(20));
         try
         {
             do
             {
+                tick++;
                 if (_isWorkstationLocked || _session.ConnectionState != ConnectionState.Connected) continue;
                 try
                 {
@@ -2460,6 +2473,12 @@ public sealed partial class MainWindow : Window
                 catch (Exception ex) when (OfflineStudentSyncService.IsStorageError(ex))
                 {
                     RefreshConnectionChrome();
+                }
+
+                // Every 60s, pull incremental VPS deltas (0-byte 304 Not Modified when unchanged)
+                if (tick % 3 == 0 && !_session.IsDemoPreview)
+                {
+                    _ = _deltaSync.SyncNowAsync(ct: ct);
                 }
             } while (await timer.WaitForNextTickAsync(ct));
         }

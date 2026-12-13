@@ -13,6 +13,7 @@ using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Search;
 using KoAkademyDesktop.Services.Security;
 using KoAkademyDesktop.Services.Shell;
+using KoAkademyDesktop.Services.Sync;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,8 +43,11 @@ public partial class App : Application
         services.AddSingleton<CredentialVaultService>();
         services.AddSingleton<ServerProfileService>();
         services.AddSingleton<SecureConnectionService>();
+        services.AddSingleton<DesktopEtagCache>();
         services.AddTransient<SecureApiDelegatingHandler>();
+        services.AddTransient<ConditionalGetEtagHandler>();
         services.AddSingleton<LocalResilienceStore>();
+        services.AddSingleton<LocalMirrorStore>();
         services.AddSingleton<OfflineStudentSyncService>();
         services.AddSingleton<WorkstationActivityService>();
         services.AddSingleton<DesktopSocialOAuthService>();
@@ -52,14 +56,17 @@ public partial class App : Application
         services.AddHttpClient<KoAkademyApiClient>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .AddHttpMessageHandler<ConditionalGetEtagHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<AdminWorkspaceService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .AddHttpMessageHandler<ConditionalGetEtagHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<StudentManagementService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .AddHttpMessageHandler<ConditionalGetEtagHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient(nameof(OfflineStudentSyncService))
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
@@ -68,10 +75,12 @@ public partial class App : Application
         services.AddHttpClient<EnrollmentManagementService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .AddHttpMessageHandler<ConditionalGetEtagHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<ClassManagementService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .AddHttpMessageHandler<ConditionalGetEtagHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<DesktopDocumentService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
@@ -80,6 +89,7 @@ public partial class App : Application
         services.AddHttpClient<ProfileAccountService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .AddHttpMessageHandler<ConditionalGetEtagHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddSingleton<DocumentOcrService>();
         services.AddHttpClient("GitHubUpdates");
@@ -94,7 +104,14 @@ public partial class App : Application
         services.AddHttpClient("GlobalSearch", client => client.Timeout = TimeSpan.FromSeconds(12))
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .AddHttpMessageHandler<ConditionalGetEtagHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddHttpClient("DeltaSync", client => client.Timeout = TimeSpan.FromSeconds(20))
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .AddHttpMessageHandler<ConditionalGetEtagHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddSingleton<DeltaSyncService>();
         services.AddSingleton<GlobalQuickSearchService>();
         services.AddSingleton<AppBrandingService>();
         services.AddSingleton<DirectPrintService>();
