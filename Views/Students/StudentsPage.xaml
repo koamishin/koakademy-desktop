@@ -8,6 +8,58 @@
     NavigationCacheMode="Required"
     mc:Ignorable="d">
 
+    <Page.Resources>
+        <Style x:Key="KoChecklistRowButtonStyle" TargetType="Button">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="13,9,13,9" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{ThemeResource KoHairlineBorderBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border
+                            x:Name="RootBorder"
+                            Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Opacity" Value="0.5" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <ContentPresenter
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Page.Resources>
+
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="N" Modifiers="Control" Invoked="AccelNewStudent_Invoked" />
         <KeyboardAccelerator Key="Q" Modifiers="Control,Shift" Invoked="AccelQuickAdd_Invoked" />
@@ -33,8 +85,8 @@
             </Grid.RowDefinitions>
 
             <!-- 1. Native Desktop Command Header with 3-Way View Switcher & Primary Action Strip -->
-            <Border Grid.Row="0" Padding="20,10" Style="{StaticResource KoCommandHeaderBarStyle}">
-                <Grid ColumnSpacing="12">
+            <Border Grid.Row="0" Padding="16,10" Style="{StaticResource KoCommandHeaderBarStyle}">
+                <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -64,10 +116,10 @@
                     </StackPanel>
 
                     <!-- Right: Native 3-Way View Switcher + Desktop Command Strip -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                         <!-- Native Segmented View Switcher: Split (Master-Detail) | Table | Cards -->
                         <Border
-                            Margin="0,0,4,0"
+                            Margin="0,0,2,0"
                             Padding="2"
                             VerticalAlignment="Center"
                             Background="{ThemeResource KoSurfaceSubtleBrush}"
@@ -78,7 +130,7 @@
                                 <Button
                                     x:Name="SplitViewModeButton"
                                     Height="27"
-                                    Padding="8,0"
+                                    Padding="7,0"
                                     BorderThickness="0"
                                     AutomationProperties.Name="Master-Detail Split View"
                                     Click="SplitViewModeButton_Click"
@@ -92,7 +144,7 @@
                                 <Button
                                     x:Name="TableViewModeButton"
                                     Height="27"
-                                    Padding="8,0"
+                                    Padding="7,0"
                                     Background="Transparent"
                                     BorderThickness="0"
                                     AutomationProperties.Name="Table View with Bulk Actions"
@@ -106,7 +158,7 @@
                                 <Button
                                     x:Name="CardsViewModeButton"
                                     Height="27"
-                                    Padding="8,0"
+                                    Padding="7,0"
                                     Background="Transparent"
                                     BorderThickness="0"
                                     AutomationProperties.Name="Card Grid View"
@@ -123,7 +175,7 @@
                         <Button
                             x:Name="NewStudentButton"
                             Height="31"
-                            Padding="10,0"
+                            Padding="9,0"
                             AutomationProperties.Name="New Student"
                             Click="FullIntakeButton_Click"
                             Style="{StaticResource KoPrimaryButtonStyle}"
@@ -136,11 +188,11 @@
                         <Button
                             x:Name="QuickAddButton"
                             Height="31"
-                            Padding="9,0"
+                            Padding="8,0"
                             AutomationProperties.Name="Quick Walk-In Student"
                             Click="QuickAddButton_Click"
                             ToolTipService.ToolTip="Fast walk-in student creation with duplicate check (Ctrl+Shift+Q)">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
                                 <FontIcon FontSize="11" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE8FA;" />
                                 <TextBlock FontSize="11.5" Text="Walk-In" />
                             </StackPanel>
@@ -148,11 +200,11 @@
                         <Button
                             x:Name="DocumentsHubButton"
                             Height="31"
-                            Padding="9,0"
+                            Padding="8,0"
                             AutomationProperties.Name="Verify Documents Hub"
                             Click="DocumentsHubButton_Click"
                             ToolTipService.ToolTip="Document Compliance Matrix &amp; Split Reviewer">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
                                 <FontIcon FontSize="11" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
                                 <TextBlock FontSize="11.5" Text="Verify Docs" />
                                 <Border
@@ -174,7 +226,7 @@
                         <Button
                             x:Name="StudentToolsButton"
                             Height="31"
-                            Padding="9,0"
+                            Padding="8,0"
                             AutomationProperties.Name="More Student Tools"
                             ToolTipService.ToolTip="Batch Import Spreadsheet &amp; Duplicate Scanner">
                             <Button.Flyout>
@@ -214,7 +266,7 @@
             <!-- ============================================================ -->
             <Grid x:Name="MasterDetailGrid" Grid.Row="2" ColumnSpacing="0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="296" />
+                    <ColumnDefinition Width="304" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
@@ -532,8 +584,10 @@
                                             VerticalAlignment="Center"
                                             Style="{StaticResource KoCaptionMutedStyle}"
                                             FontSize="11.5"
+                                            MaxLines="1"
                                             Text="—"
-                                            TextTrimming="CharacterEllipsis" />
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap" />
                                     </Grid>
                                 </StackPanel>
 
@@ -665,9 +719,10 @@
                             VerticalScrollBarVisibility="Auto">
                             <Grid Padding="22,16,22,28">
 
-                                <!-- TAB 1: SUMMARY (Windows 11 Guided Property Rows) -->
-                                <StackPanel x:Name="MasterTabSummaryPanel" Spacing="14">
-                                    <!-- 3 Clickable Live Status Tiles -->
+                                <!-- TAB 1: SUMMARY (Asymmetric 2-Column Operational Bento) -->
+                                <StackPanel x:Name="MasterTabSummaryPanel" Spacing="12">
+
+                                    <!-- 1. Semantic Status KPI Strip (Progress Bars + Direct Action Cues) -->
                                     <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -675,6 +730,7 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
 
+                                        <!-- KPI 1: Documents Compliance -->
                                         <Button
                                             Grid.Column="0"
                                             Padding="0"
@@ -682,33 +738,92 @@
                                             HorizontalContentAlignment="Stretch"
                                             Background="Transparent"
                                             BorderThickness="0"
-                                            Click="MasterKpiDocs_Click">
-                                            <Border Padding="14,11" Style="{StaticResource KoSettingsCardStyle}">
-                                                <StackPanel Spacing="3">
-                                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="DOCUMENTS" />
-                                                    <TextBlock x:Name="MasterKpiDocsValue" FontSize="16" FontWeight="SemiBold" Text="0 / 0" />
-                                                    <TextBlock x:Name="MasterKpiDocsSub" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Required checklist" />
+                                            CornerRadius="8"
+                                            Click="MasterKpiDocs_Click"
+                                            ToolTipService.ToolTip="Open Documents tab to review or upload required requirements">
+                                            <Border x:Name="MasterKpiDocsCard" Padding="13,11" Style="{StaticResource KoSettingsCardStyle}">
+                                                <StackPanel Spacing="6">
+                                                    <Grid ColumnSpacing="6">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                            <FontIcon x:Name="MasterKpiDocsIcon" FontSize="11" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
+                                                            <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="DOCUMENTS" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                        <TextBlock
+                                                            x:Name="MasterKpiDocsCue"
+                                                            Grid.Column="1"
+                                                            VerticalAlignment="Center"
+                                                            FontSize="10.5"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{ThemeResource KoBrandAccentTextBrush}"
+                                                            Text="Review ›" />
+                                                    </Grid>
+                                                    <StackPanel Spacing="1">
+                                                        <TextBlock x:Name="MasterKpiDocsValue" Style="{StaticResource KoMonoTextStyle}" FontSize="18" FontWeight="SemiBold" Text="0 / 0" />
+                                                        <TextBlock x:Name="MasterKpiDocsSub" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" MaxLines="1" Text="Required checklist" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                    </StackPanel>
+                                                    <ProgressBar x:Name="MasterKpiDocsBar" Height="4" CornerRadius="2" Maximum="100" Value="0" Foreground="{ThemeResource KoWarningBrush}" />
                                                 </StackPanel>
                                             </Border>
                                         </Button>
 
-                                        <Button
-                                            Grid.Column="1"
-                                            Padding="0"
-                                            HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Stretch"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            Click="MasterKpiTuition_Click">
-                                            <Border Padding="14,11" Style="{StaticResource KoSettingsCardStyle}">
-                                                <StackPanel Spacing="3">
-                                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="TERM BALANCE" />
-                                                    <TextBlock x:Name="MasterKpiBalanceValue" Style="{StaticResource KoMonoTextStyle}" FontSize="16" FontWeight="SemiBold" Text="₱0.00" />
-                                                    <TextBlock x:Name="MasterKpiBalanceSub" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Fully settled" />
-                                                </StackPanel>
-                                            </Border>
-                                        </Button>
+                                        <!-- KPI 2: Term Balance + Direct POS Collect -->
+                                        <Border x:Name="MasterKpiBalanceCard" Grid.Column="1" Padding="13,11" Style="{StaticResource KoSettingsCardStyle}">
+                                            <StackPanel Spacing="6">
+                                                <Grid ColumnSpacing="6">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Button
+                                                        Grid.Column="0"
+                                                        Padding="0"
+                                                        HorizontalAlignment="Left"
+                                                        Background="Transparent"
+                                                        BorderThickness="0"
+                                                        Click="MasterKpiTuition_Click"
+                                                        ToolTipService.ToolTip="View term assessment and payment history">
+                                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                            <FontIcon x:Name="MasterKpiBalanceIcon" FontSize="11" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE8C7;" />
+                                                            <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="BALANCE" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <Button
+                                                        x:Name="MasterKpiCollectChipBtn"
+                                                        Grid.Column="1"
+                                                        VerticalAlignment="Center"
+                                                        Height="20"
+                                                        Padding="7,0"
+                                                        CornerRadius="4"
+                                                        Background="{ThemeResource KoSuccessSoftBrush}"
+                                                        BorderThickness="0"
+                                                        Click="MasterCollectPayment_Click"
+                                                        ToolTipService.ToolTip="Open Cashier POS pre-filled for this student">
+                                                        <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Text="Collect ›" />
+                                                    </Button>
+                                                </Grid>
+                                                <Button
+                                                    Padding="0"
+                                                    HorizontalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Click="MasterKpiTuition_Click">
+                                                    <StackPanel Spacing="6">
+                                                        <StackPanel Spacing="1">
+                                                            <TextBlock x:Name="MasterKpiBalanceValue" Style="{StaticResource KoMonoTextStyle}" FontSize="18" FontWeight="SemiBold" Text="₱0.00" />
+                                                            <TextBlock x:Name="MasterKpiBalanceSub" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" MaxLines="1" Text="Fully settled" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                        </StackPanel>
+                                                        <ProgressBar x:Name="MasterKpiBalanceBar" Height="4" CornerRadius="2" Maximum="100" Value="100" Foreground="{ThemeResource KoSuccessBrush}" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </StackPanel>
+                                        </Border>
 
+                                        <!-- KPI 3: Profile Readiness + Missing Fields Preview -->
                                         <Button
                                             Grid.Column="2"
                                             Padding="0"
@@ -716,156 +831,528 @@
                                             HorizontalContentAlignment="Stretch"
                                             Background="Transparent"
                                             BorderThickness="0"
-                                            Click="MasterKpiProfile_Click">
-                                            <Border Padding="14,11" Style="{StaticResource KoSettingsCardStyle}">
-                                                <StackPanel Spacing="3">
-                                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="PROFILE READY" />
-                                                    <TextBlock x:Name="MasterKpiProfileValue" Style="{StaticResource KoMonoTextStyle}" FontSize="16" FontWeight="SemiBold" Text="0%" />
-                                                    <TextBlock x:Name="MasterKpiProfileSub" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Completeness score" />
+                                            CornerRadius="8"
+                                            Click="MasterKpiProfile_Click"
+                                            ToolTipService.ToolTip="Inspect profile record and missing demographic fields">
+                                            <Border x:Name="MasterKpiProfileCard" Padding="13,11" Style="{StaticResource KoSettingsCardStyle}">
+                                                <StackPanel Spacing="6">
+                                                    <Grid ColumnSpacing="6">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                            <FontIcon x:Name="MasterKpiProfileIcon" FontSize="11" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE77B;" />
+                                                            <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="PROFILE" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                        <TextBlock
+                                                            Grid.Column="1"
+                                                            VerticalAlignment="Center"
+                                                            FontSize="10.5"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                            Text="Fields ›" />
+                                                    </Grid>
+                                                    <StackPanel Spacing="1">
+                                                        <TextBlock x:Name="MasterKpiProfileValue" Style="{StaticResource KoMonoTextStyle}" FontSize="18" FontWeight="SemiBold" Text="0%" />
+                                                        <TextBlock x:Name="MasterKpiProfileSub" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" MaxLines="1" Text="Completeness score" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                    </StackPanel>
+                                                    <ProgressBar x:Name="MasterKpiProfileBar" Height="4" CornerRadius="2" Maximum="100" Value="0" Foreground="{ThemeResource KoBrandAccentBrush}" />
                                                 </StackPanel>
                                             </Border>
                                         </Button>
                                     </Grid>
 
-                                    <!-- Guided Property Row 1: Enrollment Status & Academic Level -->
-                                    <Border Padding="16,13" Style="{StaticResource KoSettingsCardStyle}">
-                                        <Grid ColumnSpacing="14">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-
-                                            <Border Grid.Column="0" Style="{StaticResource KoSettingsIconBoxStyle}">
-                                                <FontIcon FontSize="15" Foreground="{ThemeResource KoBrandAccentTextBrush}" Glyph="&#xE7BE;" />
-                                            </Border>
-
-                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                                <TextBlock FontSize="13" FontWeight="SemiBold" Text="Enrollment Status &amp; Academic Level" />
-                                                <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="11.5" Text="Update standing or year level right here without opening the full edit form." TextWrapping="Wrap" />
-                                            </StackPanel>
-
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                <ComboBox x:Name="MasterQuickStatusCombo" MinWidth="128" AutomationProperties.Name="Quick Edit Student Status" SelectionChanged="MasterQuickEdit_Changed" />
-                                                <ComboBox x:Name="MasterQuickYearCombo" MinWidth="112" AutomationProperties.Name="Quick Edit Academic Level" SelectionChanged="MasterQuickEdit_Changed" />
-                                                <Button
-                                                    x:Name="MasterQuickSaveButton"
-                                                    Height="32"
-                                                    Padding="12,0"
-                                                    Click="MasterQuickSaveButton_Click"
-                                                    Content="Save"
-                                                    FontSize="12"
-                                                    IsEnabled="False"
-                                                    Style="{StaticResource KoPrimaryButtonStyle}" />
-                                            </StackPanel>
-                                        </Grid>
+                                    <!-- 2. Contextual Needs-Attention Banner (Only visible when blockers exist) -->
+                                    <Border
+                                        x:Name="MasterNeedsAttentionBorder"
+                                        Padding="13,10"
+                                        Background="{ThemeResource KoWarningSoftBrush}"
+                                        BorderBrush="{ThemeResource KoWarningBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Visibility="Collapsed">
+                                        <StackPanel x:Name="MasterNeedsAttentionList" Spacing="6" />
                                     </Border>
 
-                                    <!-- Guided Property Row 2: Term Clearance (Native ToggleSwitch) -->
-                                    <Border Padding="16,13" Style="{StaticResource KoSettingsCardStyle}">
-                                        <Grid ColumnSpacing="14">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
+                                    <!-- 3. Asymmetric 2-Column Operational Bento (Left 62% Snapshot | Right 312px Controls Rail) -->
+                                    <Grid
+                                        x:Name="MasterSummaryBentoGrid"
+                                        ColumnSpacing="12"
+                                        RowSpacing="12"
+                                        SizeChanged="MasterSummaryBentoGrid_SizeChanged">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition x:Name="MasterBentoLeftCol" Width="*" />
+                                            <ColumnDefinition x:Name="MasterBentoRightCol" Width="312" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
 
-                                            <Border Grid.Column="0" Style="{StaticResource KoSettingsIconBoxStyle}">
-                                                <FontIcon FontSize="15" Foreground="{ThemeResource KoSuccessBrush}" Glyph="&#xE73E;" />
+                                        <!-- LEFT MAIN COLUMN: Current Term Study Load + Placement/Contact/Portal -->
+                                        <StackPanel x:Name="MasterSummaryMainColumn" Grid.Row="0" Grid.Column="0" Spacing="12">
+
+                                            <!-- Card A: Current Term & Study Load Snapshot -->
+                                            <Border Padding="16,14" Style="{StaticResource KoSettingsCardStyle}">
+                                                <StackPanel Spacing="10">
+                                                    <Grid ColumnSpacing="8">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+
+                                                        <StackPanel Grid.Column="0" Spacing="2">
+                                                            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                                                <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="CURRENT TERM &amp; STUDY LOAD" VerticalAlignment="Center" />
+                                                                <Border x:Name="MasterTermStageBadge" Style="{StaticResource KoPillBadgeStyle}" VerticalAlignment="Center">
+                                                                    <TextBlock x:Name="MasterTermStageText" FontSize="10" FontWeight="SemiBold" Text="Not Enrolled" />
+                                                                </Border>
+                                                            </StackPanel>
+                                                            <TextBlock x:Name="MasterTermSubtitleText" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11.5" Text="Checking current term classes..." />
+                                                        </StackPanel>
+
+                                                        <Button
+                                                            x:Name="MasterOpenEnrollmentLinkBtn"
+                                                            Grid.Column="1"
+                                                            Height="26"
+                                                            Padding="9,0"
+                                                            VerticalAlignment="Center"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            Click="MasterOpenCurrentEnrollment_Click"
+                                                            FontSize="11.5"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{ThemeResource KoBrandAccentTextBrush}"
+                                                            Content="Open Enrollment ›"
+                                                            Visibility="Collapsed" />
+                                                    </Grid>
+
+                                                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                                                    <StackPanel x:Name="MasterStudyLoadListPanel" Spacing="5" />
+                                                </StackPanel>
                                             </Border>
 
-                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                                <TextBlock FontSize="13" FontWeight="SemiBold" Text="Term Clearance" />
-                                                <TextBlock x:Name="MasterClearanceHintText" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11.5" Text="Cleared for enrollment and grade release" TextWrapping="Wrap" />
-                                            </StackPanel>
+                                            <!-- Card B: Academic Placement, Contact & Portal Snapshot -->
+                                            <Border Padding="16,14" Style="{StaticResource KoSettingsCardStyle}">
+                                                <StackPanel Spacing="12">
+                                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="ACADEMIC PLACEMENT &amp; CONTACT" />
+                                                    <Grid ColumnSpacing="18" RowSpacing="11">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                        </Grid.RowDefinitions>
 
-                                            <ToggleSwitch
-                                                x:Name="MasterClearanceToggle"
-                                                Grid.Column="2"
-                                                MinWidth="0"
-                                                VerticalAlignment="Center"
-                                                AutomationProperties.Name="Toggle Student Term Clearance"
-                                                OffContent="Pending"
-                                                OnContent="Cleared"
-                                                Toggled="MasterClearanceToggle_Toggled" />
-                                        </Grid>
-                                    </Border>
+                                                        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2">
+                                                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Program &amp; Track" />
+                                                            <TextBlock x:Name="MasterPlacementCodeText" FontSize="13" FontWeight="SemiBold" Text="—" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock x:Name="MasterPlacementTitleText" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11.5" Text="—" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
 
-                                    <!-- Guided Property Card 3: Placement & Contact Snapshot -->
-                                    <Border Padding="16,14" Style="{StaticResource KoSettingsCardStyle}">
-                                        <StackPanel Spacing="12">
-                                            <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="ACADEMIC PLACEMENT &amp; CONTACT" />
-                                            <Grid ColumnSpacing="20" RowSpacing="10">
+                                                        <StackPanel Grid.Row="0" Grid.Column="1" Spacing="3">
+                                                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Email &amp; Mobile" />
+                                                            <Grid ColumnSpacing="4">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBlock x:Name="MasterEmailText" Grid.Column="0" VerticalAlignment="Center" FontSize="12.5" FontWeight="Medium" Text="—" TextTrimming="CharacterEllipsis" />
+                                                                <Button
+                                                                    x:Name="MasterCopyEmailBtn"
+                                                                    Grid.Column="1"
+                                                                    Width="22"
+                                                                    Height="22"
+                                                                    Padding="0"
+                                                                    Background="Transparent"
+                                                                    BorderThickness="0"
+                                                                    Click="MasterCopyEmailButton_Click"
+                                                                    ToolTipService.ToolTip="Copy Email">
+                                                                    <FontIcon FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE8C8;" />
+                                                                </Button>
+                                                            </Grid>
+                                                            <Grid ColumnSpacing="4">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBlock x:Name="MasterPhoneText" Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="—" TextTrimming="CharacterEllipsis" />
+                                                                <Button
+                                                                    x:Name="MasterCopyPhoneBtn"
+                                                                    Grid.Column="1"
+                                                                    Width="22"
+                                                                    Height="22"
+                                                                    Padding="0"
+                                                                    Background="Transparent"
+                                                                    BorderThickness="0"
+                                                                    Click="MasterCopyPhoneButton_Click"
+                                                                    ToolTipService.ToolTip="Copy Mobile Number">
+                                                                    <FontIcon FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE8C8;" />
+                                                                </Button>
+                                                            </Grid>
+                                                        </StackPanel>
+
+                                                        <StackPanel Grid.Row="1" Grid.Column="0" Spacing="2">
+                                                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Category &amp; DepEd LRN" />
+                                                            <TextBlock x:Name="MasterCategoryLrnText" FontSize="12.5" Text="—" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+
+                                                        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
+                                                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Scholarship / Grant" />
+                                                            <TextBlock x:Name="MasterScholarshipText" FontSize="12.5" Text="None" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                    </Grid>
+
+                                                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                                                    <!-- Compact Footer Row: Portal Account, Last Payment & Emergency Contact -->
+                                                    <Grid ColumnSpacing="18" RowSpacing="8">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+
+                                                        <StackPanel Grid.Column="0" Spacing="2">
+                                                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="10.5" Text="Student Portal &amp; Emergency" />
+                                                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                                <Border x:Name="MasterPortalMiniBadge" Style="{StaticResource KoPillBadgeStyle}" VerticalAlignment="Center">
+                                                                    <TextBlock x:Name="MasterPortalMiniText" FontSize="10" FontWeight="SemiBold" Text="Not Provisioned" />
+                                                                </Border>
+                                                                <TextBlock x:Name="MasterEmergencyMiniText" VerticalAlignment="Center" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="—" TextTrimming="CharacterEllipsis" />
+                                                            </StackPanel>
+                                                        </StackPanel>
+
+                                                        <StackPanel Grid.Column="1" Spacing="2">
+                                                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="10.5" Text="Latest Recorded Payment" />
+                                                            <TextBlock x:Name="MasterLastPaymentText" Style="{StaticResource KoMonoTextStyle}" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="No payments yet" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <!-- RIGHT RAIL (~312px): Registrar Standing & Clearance + Non-Duplicate Quick Actions -->
+                                        <StackPanel x:Name="MasterSummarySideRail" Grid.Row="0" Grid.Column="1" Spacing="12">
+
+                                            <!-- Rail Card 1: Standing, Academic Level & Term Clearance -->
+                                            <Border Padding="15,14" Style="{StaticResource KoSettingsCardStyle}">
+                                                <StackPanel Spacing="11">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                        <Border Width="28" Height="28" CornerRadius="6" Background="{ThemeResource KoSurfaceSubtleBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1">
+                                                            <FontIcon FontSize="12.5" Foreground="{ThemeResource KoBrandAccentTextBrush}" Glyph="&#xE7BE;" />
+                                                        </Border>
+                                                        <StackPanel Spacing="0" VerticalAlignment="Center">
+                                                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="Standing &amp; Clearance" />
+                                                            <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="10.5" Text="Inline registrar controls" />
+                                                        </StackPanel>
+                                                    </StackPanel>
+
+                                                    <ComboBox
+                                                        x:Name="MasterQuickStatusCombo"
+                                                        Header="Enrollment Status"
+                                                        HorizontalAlignment="Stretch"
+                                                        AutomationProperties.Name="Quick Edit Student Status"
+                                                        SelectionChanged="MasterQuickEdit_Changed" />
+
+                                                    <ComboBox
+                                                        x:Name="MasterQuickYearCombo"
+                                                        Header="Academic Level"
+                                                        HorizontalAlignment="Stretch"
+                                                        AutomationProperties.Name="Quick Edit Academic Level"
+                                                        SelectionChanged="MasterQuickEdit_Changed" />
+
+                                                    <Button
+                                                        x:Name="MasterQuickSaveButton"
+                                                        HorizontalAlignment="Stretch"
+                                                        Height="32"
+                                                        Click="MasterQuickSaveButton_Click"
+                                                        Content="Save Standing Changes"
+                                                        FontSize="12"
+                                                        IsEnabled="False"
+                                                        Style="{StaticResource KoPrimaryButtonStyle}" />
+
+                                                    <Border Height="1" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                                                    <!-- Compact Inline Term Clearance -->
+                                                    <Grid ColumnSpacing="8">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                            <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Term Clearance" />
+                                                            <TextBlock x:Name="MasterClearanceHintText" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Cleared for enrollment &amp; grades" TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                        <ToggleSwitch
+                                                            x:Name="MasterClearanceToggle"
+                                                            Grid.Column="1"
+                                                            MinWidth="0"
+                                                            VerticalAlignment="Center"
+                                                            AutomationProperties.Name="Toggle Student Term Clearance"
+                                                            OffContent="Pending"
+                                                            OnContent="Cleared"
+                                                            Toggled="MasterClearanceToggle_Toggled" />
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Border>
+
+                                            <!-- Rail Card 2: Contextual Workflow Actions (No Header Duplicates) -->
+                                            <Border Padding="15,13" Style="{StaticResource KoSettingsCardStyle}">
+                                                <StackPanel Spacing="7">
+                                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="WORKFLOW ACTIONS" />
+
+                                                    <Button
+                                                        x:Name="MasterQuickEnrollBtn"
+                                                        HorizontalAlignment="Stretch"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Height="34"
+                                                        Padding="11,0"
+                                                        Click="MasterQuickEnrollOrOpen_Click"
+                                                        Style="{StaticResource KoPrimaryButtonStyle}">
+                                                        <Grid>
+                                                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                                <FontIcon FontSize="12" Glyph="&#xE7BE;" />
+                                                                <TextBlock x:Name="MasterQuickEnrollLabel" FontSize="12" FontWeight="SemiBold" Text="Enroll in Subjects" />
+                                                            </StackPanel>
+                                                            <FontIcon HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="10" Glyph="&#xE76C;" />
+                                                        </Grid>
+                                                    </Button>
+
+                                                    <Button
+                                                        x:Name="MasterQuickCollectBtn"
+                                                        HorizontalAlignment="Stretch"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Height="34"
+                                                        Padding="11,0"
+                                                        Click="MasterCollectPayment_Click">
+                                                        <Grid>
+                                                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                                <FontIcon FontSize="12" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE8C7;" />
+                                                                <TextBlock FontSize="12" Text="Collect Payment (POS)" />
+                                                            </StackPanel>
+                                                            <TextBlock x:Name="MasterQuickCollectHint" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" FontSize="10.5" Foreground="{ThemeResource KoWarningBrush}" Text="" />
+                                                        </Grid>
+                                                    </Button>
+
+                                                    <Button
+                                                        x:Name="MasterQuickDocStudioBtn"
+                                                        HorizontalAlignment="Stretch"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Height="34"
+                                                        Padding="11,0"
+                                                        Click="DrawerOpenDocumentsStudio_Click">
+                                                        <Grid>
+                                                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                                <FontIcon FontSize="12" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
+                                                                <TextBlock FontSize="12" Text="Document Studio" />
+                                                            </StackPanel>
+                                                            <TextBlock x:Name="MasterQuickDocHint" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource KoMonoTextStyle}" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="" />
+                                                        </Grid>
+                                                    </Button>
+
+                                                    <Button
+                                                        x:Name="MasterQuickPlaceHoldBtn"
+                                                        HorizontalAlignment="Stretch"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Height="34"
+                                                        Padding="11,0"
+                                                        Click="MasterQuickHoldAction_Click">
+                                                        <Grid>
+                                                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                                <FontIcon FontSize="12" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE72E;" />
+                                                                <TextBlock x:Name="MasterQuickHoldLabel" FontSize="12" Text="Place Administrative Hold" />
+                                                            </StackPanel>
+                                                            <FontIcon HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE76C;" />
+                                                        </Grid>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- TAB 2: CURRICULUM CHECKLIST (Click any row to insert/update grades & history) -->
+                                <StackPanel x:Name="MasterTabChecklistPanel" Spacing="12" Visibility="Collapsed">
+                                    <!-- Top Checklist Header, Overall GWA & Controls -->
+                                    <Border Padding="15,13" Style="{StaticResource KoSettingsCardStyle}">
+                                        <StackPanel Spacing="10">
+                                            <ProgressBar
+                                                x:Name="MasterChecklistLoadingBar"
+                                                Height="3"
+                                                CornerRadius="2"
+                                                IsIndeterminate="True"
+                                                Foreground="{ThemeResource KoBrandAccentBrush}"
+                                                Visibility="Collapsed" />
+
+                                            <Grid ColumnSpacing="10">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Curriculum Checklist &amp; Grades" />
+                                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="11.5" Text="Click any subject row to insert, update, credit, or add a retake record." />
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                    <!-- Admin View vs Student Preview Segmented Switch -->
+                                                    <Border
+                                                        Padding="2"
+                                                        Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                                        BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6">
+                                                        <StackPanel Orientation="Horizontal" Spacing="2">
+                                                            <Button
+                                                                x:Name="MasterChecklistModeAdminBtn"
+                                                                Height="25"
+                                                                Padding="8,0"
+                                                                CornerRadius="4"
+                                                                BorderThickness="1"
+                                                                Click="MasterChecklistModeAdmin_Click">
+                                                                <TextBlock x:Name="MasterChecklistModeAdminText" FontSize="11" Text="Admin View" />
+                                                            </Button>
+                                                            <Button
+                                                                x:Name="MasterChecklistModeStudentBtn"
+                                                                Height="25"
+                                                                Padding="8,0"
+                                                                CornerRadius="4"
+                                                                BorderThickness="1"
+                                                                Click="MasterChecklistModeStudent_Click">
+                                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                                    <FontIcon x:Name="MasterChecklistModeStudentIcon" FontSize="10.5" Glyph="&#xE7B3;" />
+                                                                    <TextBlock x:Name="MasterChecklistModeStudentText" FontSize="11" Text="Student View" />
+                                                                </StackPanel>
+                                                            </Button>
+                                                        </StackPanel>
+                                                    </Border>
+
+                                                    <Button
+                                                        x:Name="MasterAddNonCreditedBtn"
+                                                        Height="29"
+                                                        Padding="9,0"
+                                                        Click="MasterAddNonCredited_Click"
+                                                        ToolTipService.ToolTip="Record an external non-credited subject">
+                                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                                            <FontIcon FontSize="10.5" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE710;" />
+                                                            <TextBlock FontSize="11.5" Text="Non-Credited" />
+                                                        </StackPanel>
+                                                    </Button>
+
+                                                    <Button
+                                                        Height="29"
+                                                        Padding="9,0"
+                                                        Click="MasterPrintTor_Click"
+                                                        ToolTipService.ToolTip="Preview &amp; print Transcript of Records">
+                                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                                            <FontIcon FontSize="10.5" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE749;" />
+                                                            <TextBlock FontSize="11.5" Text="TOR" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <!-- Student View Preview Callout -->
+                                            <Border
+                                                x:Name="MasterChecklistPreviewBanner"
+                                                Padding="11,7"
+                                                Background="{ThemeResource KoInfoSoftBrush}"
+                                                BorderBrush="{ThemeResource KoInfoBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Visibility="Collapsed">
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <FontIcon FontSize="12" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE7B3;" />
+                                                    <TextBlock x:Name="MasterChecklistPreviewBannerText" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource KoInfoBrush}" Text="Previewing student-visible checklist grades." TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Border>
+
+                                            <!-- Overall GWA Summary Bar -->
+                                            <Border
+                                                x:Name="MasterChecklistOverallGwaHost"
+                                                Padding="12,8"
+                                                Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6" />
+
+                                            <!-- Search + Visibility Filter Chips -->
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="210" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                </Grid.RowDefinitions>
 
-                                                <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2">
-                                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Program &amp; Track" />
-                                                    <TextBlock x:Name="MasterPlacementCodeText" FontSize="13" FontWeight="SemiBold" Text="—" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock x:Name="MasterPlacementTitleText" Style="{StaticResource KoCaptionMutedStyle}" FontSize="11.5" Text="—" TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
+                                                <TextBox
+                                                    x:Name="MasterChecklistSearchBox"
+                                                    Grid.Column="0"
+                                                    Height="30"
+                                                    FontSize="11.5"
+                                                    PlaceholderText="Filter subject code or title..."
+                                                    TextChanged="MasterChecklistSearchBox_TextChanged" />
 
-                                                <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2">
-                                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Email &amp; Mobile" />
-                                                    <TextBlock x:Name="MasterEmailText" FontSize="12.5" FontWeight="Medium" Text="—" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock x:Name="MasterPhoneText" Style="{StaticResource KoMonoTextStyle}" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="—" TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
-
-                                                <StackPanel Grid.Row="1" Grid.Column="0" Spacing="2">
-                                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Category &amp; DepEd LRN" />
-                                                    <TextBlock x:Name="MasterCategoryLrnText" FontSize="12.5" Text="—" TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
-
-                                                <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
-                                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="Scholarship / Grant" />
-                                                    <TextBlock x:Name="MasterScholarshipText" FontSize="12.5" Text="None" TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
+                                                <ScrollViewer
+                                                    Grid.Column="1"
+                                                    HorizontalScrollBarVisibility="Hidden"
+                                                    VerticalScrollBarVisibility="Disabled"
+                                                    VerticalScrollMode="Disabled"
+                                                    VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                                        <Button x:Name="MasterChkFilterAllBtn" Height="27" Padding="10,0" CornerRadius="14" Tag="all" Click="MasterChecklistFilter_Click" Content="All subjects" />
+                                                        <Button x:Name="MasterChkFilterNeedsPublishBtn" Height="27" Padding="10,0" CornerRadius="14" Tag="needs_publish" Click="MasterChecklistFilter_Click" Content="Needs publish (0)" />
+                                                        <Button x:Name="MasterChkFilterClearanceBtn" Height="27" Padding="10,0" CornerRadius="14" Tag="awaiting_clearance" Click="MasterChecklistFilter_Click" Content="Awaiting clearance (0)" />
+                                                        <Button x:Name="MasterChkFilterMissingBtn" Height="27" Padding="10,0" CornerRadius="14" Tag="missing_grade" Click="MasterChecklistFilter_Click" Content="Missing grade (0)" />
+                                                        <Button x:Name="MasterChkFilterVisibleBtn" Height="27" Padding="10,0" CornerRadius="14" Tag="visible" Click="MasterChecklistFilter_Click" Content="Visible (0)" />
+                                                    </StackPanel>
+                                                </ScrollViewer>
                                             </Grid>
                                         </StackPanel>
                                     </Border>
 
-                                    <!-- Quick Actions Row -->
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Button Grid.Column="0" HorizontalAlignment="Stretch" Height="34" Click="DrawerOpenFullProfile_Click">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <FontIcon FontSize="11.5" Glyph="&#xE8A7;" />
-                                                <TextBlock FontSize="12" Text="Full Profile" />
-                                            </StackPanel>
-                                        </Button>
-                                        <Button x:Name="MasterQuickEditStudioBtn" Grid.Column="1" HorizontalAlignment="Stretch" Height="34" Click="DrawerOpenFullEdit_Click">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <FontIcon FontSize="11.5" Glyph="&#xE70F;" />
-                                                <TextBlock FontSize="12" Text="Edit Studio" />
-                                            </StackPanel>
-                                        </Button>
-                                        <Button x:Name="MasterQuickDocStudioBtn" Grid.Column="2" HorizontalAlignment="Stretch" Height="34" Click="DrawerOpenDocumentsStudio_Click">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <FontIcon FontSize="11.5" Glyph="&#xE8A5;" />
-                                                <TextBlock FontSize="12" Text="Doc Studio" />
-                                            </StackPanel>
-                                        </Button>
-                                        <Button x:Name="MasterQuickEnrollBtn" Grid.Column="3" HorizontalAlignment="Stretch" Height="34" Click="DrawerEnrollStudent_Click" Style="{StaticResource KoPrimaryButtonStyle}">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <FontIcon FontSize="11.5" Glyph="&#xE7BE;" />
-                                                <TextBlock FontSize="12" Text="Enroll" />
-                                            </StackPanel>
-                                        </Button>
-                                    </Grid>
+                                    <!-- Year-Level Segmented Tabs -->
+                                    <Border
+                                        x:Name="MasterChecklistYearTabsContainer"
+                                        Padding="4"
+                                        HorizontalAlignment="Left"
+                                        Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                        BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Visibility="Collapsed">
+                                        <StackPanel x:Name="MasterChecklistYearTabsPanel" Orientation="Horizontal" Spacing="4" />
+                                    </Border>
+
+                                    <!-- Active Year GWA + Semester Subject Tables -->
+                                    <StackPanel x:Name="MasterChecklistGroupsPanel" Spacing="12" />
+
+                                    <!-- Non-Credited External Subjects -->
+                                    <Border x:Name="MasterChecklistNonCreditedCard" Padding="15,13" Style="{StaticResource KoSettingsCardStyle}" Visibility="Collapsed">
+                                        <StackPanel Spacing="9">
+                                            <Grid>
+                                                <StackPanel Spacing="1" VerticalAlignment="Center">
+                                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="NON-CREDITED EXTERNAL SUBJECTS" />
+                                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" FontSize="11" Text="External subjects recorded for reference (excluded from curriculum GWA)." />
+                                                </StackPanel>
+                                                <Button
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Center"
+                                                    Height="27"
+                                                    Padding="9,0"
+                                                    Click="MasterAddNonCredited_Click"
+                                                    Content="+ Add"
+                                                    FontSize="11.5" />
+                                            </Grid>
+                                            <StackPanel x:Name="MasterChecklistNonCreditedPanel" Spacing="6" />
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
 
-                                <!-- TAB 2: DOCUMENTS -->
+                                <!-- TAB 3: DOCUMENTS -->
                                 <StackPanel x:Name="MasterTabDocumentsPanel" Spacing="12" Visibility="Collapsed">
                                     <Border Padding="16,13" Style="{StaticResource KoSettingsCardStyle}">
                                         <StackPanel Spacing="8">

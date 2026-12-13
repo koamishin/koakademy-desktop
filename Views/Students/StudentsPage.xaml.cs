@@ -79,6 +79,16 @@ public sealed partial class StudentsPage : Page
     private CancellationTokenSource? _searchDebounceCts;
     private CancellationTokenSource? _directoryFetchCts;
     private CancellationTokenSource? _detailFetchCts;
+    private CancellationTokenSource? _checklistHydrateCts;
+    private bool _masterChecklistStudentPreview;
+    private string _masterChecklistFilter = "all";
+    private string _masterChecklistSearch = string.Empty;
+    private int? _masterChecklistSelectedYear;
+    private bool _isHydratingMasterChecklist;
+    private static readonly SolidColorBrush ChecklistPassedBgBrush = new(Windows.UI.Color.FromArgb(255, 22, 163, 74));
+    private static readonly SolidColorBrush ChecklistDangerSolidBgBrush = new(Windows.UI.Color.FromArgb(255, 220, 38, 38));
+    private static readonly SolidColorBrush ChecklistWhiteBrush = new(Microsoft.UI.Colors.White);
+    private static readonly SolidColorBrush ChecklistTransparentBrush = new(Microsoft.UI.Colors.Transparent);
     private readonly Dictionary<string, (Border Wrapper, Border AccentBar)> _rosterRowVisuals = new(StringComparer.OrdinalIgnoreCase);
 
     public StudentsPage()
@@ -223,6 +233,21 @@ public sealed partial class StudentsPage : Page
             return;
         }
 
+        RepaintDynamicThemeSurfaces();
+    }
+
+    private void ThemeService_AppearanceChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RepaintDynamicThemeSurfaces);
+    }
+
+    private void RepaintDynamicThemeSurfaces()
+    {
+        if (!IsLoaded)
+        {
+            return;
+        }
+
         BuildTriageRail();
         BuildMasterTriageChips();
         RenderSavedViews();
@@ -285,6 +310,9 @@ public sealed partial class StudentsPage : Page
     {
         _session.ContextChanged -= Session_ContextChanged;
         _session.ContextChanged += Session_ContextChanged;
+        var themeService = App.Services.GetRequiredService<ThemeService>();
+        themeService.AppearanceChanged -= ThemeService_AppearanceChanged;
+        themeService.AppearanceChanged += ThemeService_AppearanceChanged;
         SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
 
         if (StudentPageFeedback.PendingResult is not null)
@@ -343,7 +371,9 @@ public sealed partial class StudentsPage : Page
         _searchDebounceCts?.Cancel();
         _directoryFetchCts?.Cancel();
         _detailFetchCts?.Cancel();
+        _checklistHydrateCts?.Cancel();
         _session.ContextChanged -= Session_ContextChanged;
+        App.Services.GetRequiredService<ThemeService>().AppearanceChanged -= ThemeService_AppearanceChanged;
     }
 
     private void Session_ContextChanged(object? sender, EventArgs e)
@@ -444,6 +474,9 @@ public sealed partial class StudentsPage : Page
         }
         _suppressDrawerQuickEdit = false;
 
+        // Re-sync quick-edit dropdowns if a student was already rendered before options finished loading.
+        SyncCurrentStudentQuickEditSelections();
+
         _suppressFilters = false;
     }
 
@@ -470,6 +503,87 @@ public sealed partial class StudentsPage : Page
             }
         }
         if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+    }
+
+    private static void SelectComboByTagOrLabel(ComboBox combo, string? tag, string? fallbackLabel)
+    {
+        if (combo.Items.Count == 0)
+        {
+            var display = !string.IsNullOrWhiteSpace(fallbackLabel) ? fallbackLabel : (tag ?? string.Empty);
+            if (!string.IsNullOrWhiteSpace(display))
+            {
+                combo.Items.Add(new ComboBoxItem { Content = display, Tag = tag ?? display });
+                combo.SelectedIndex = 0;
+            }
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(tag))
+        {
+            for (var i = 0; i < combo.Items.Count; i++)
+            {
+                if (combo.Items[i] is ComboBoxItem cbi
+                    && string.Equals(cbi.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+                {
+                    combo.SelectedIndex = i;
+                    return;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(fallbackLabel))
+        {
+            for (var i = 0; i < combo.Items.Count; i++)
+            {
+                if (combo.Items[i] is ComboBoxItem cbi
+                    && string.Equals(cbi.Content?.ToString(), fallbackLabel, StringComparison.OrdinalIgnoreCase))
+                {
+                    combo.SelectedIndex = i;
+                    return;
+                }
+            }
+        }
+
+        combo.SelectedIndex = 0;
+    }
+
+    private void SyncCurrentStudentQuickEditSelections()
+    {
+        if (_selectedDetail is { } d)
+        {
+            var isTrashed = d.IsTrashed || _activeTriage == "trashed";
+            SyncMasterQuickEditSelection(d.StatusKey, d.Status, d.AcademicYear, d.YearLevel, isTrashed);
+            if (InspectorSplitView.IsPaneOpen)
+            {
+                _suppressDrawerQuickEdit = true;
+                SelectComboByTagOrLabel(DrawerQuickStatusCombo, d.StatusKey, d.Status);
+                SelectComboByTagOrLabel(DrawerQuickYearCombo, d.AcademicYear.ToString(CultureInfo.InvariantCulture), d.YearLevel);
+                _suppressDrawerQuickEdit = false;
+            }
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_selectedStudentId))
+        {
+            var summary = _students.FirstOrDefault(x => string.Equals(x.Id, _selectedStudentId, StringComparison.OrdinalIgnoreCase));
+            if (summary is not null)
+            {
+                var isTrashed = summary.IsTrashed || _activeTriage == "trashed";
+                SyncMasterQuickEditSelection(summary.StatusKey, summary.Status, summary.AcademicYear, summary.YearLevel, isTrashed);
+            }
+        }
+    }
+
+    private void SyncMasterQuickEditSelection(string? statusKey, string? statusLabel, int academicYear, string? yearLabel, bool isTrashed)
+    {
+        _suppressDrawerQuickEdit = true;
+        SelectComboByTagOrLabel(MasterQuickStatusCombo, statusKey, statusLabel);
+        var yearTag = academicYear > 0 ? academicYear.ToString(CultureInfo.InvariantCulture) : null;
+        SelectComboByTagOrLabel(MasterQuickYearCombo, yearTag, yearLabel);
+        MasterQuickSaveButton.IsEnabled = false;
+        MasterQuickStatusCombo.IsEnabled = !isTrashed;
+        MasterQuickYearCombo.IsEnabled = !isTrashed;
+        _suppressDrawerQuickEdit = false;
     }
 
     // ========================================================================
@@ -1240,7 +1354,7 @@ public sealed partial class StudentsPage : Page
         topRow.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(this, student.FullName, query, fontSize: 12.5, baseWeight: FontWeights.SemiBold));
         textStack.Children.Add(topRow);
 
-        var subLine = $"{student.StudentId} · {student.Program} · {student.YearLevel}";
+        var subLine = $"{student.StudentId} · {student.YearLevel} · {student.Program}";
         textStack.Children.Add(new TextBlock
         {
             Text = subLine,
@@ -1252,31 +1366,48 @@ public sealed partial class StudentsPage : Page
         Grid.SetColumn(textStack, 2);
         grid.Children.Add(textStack);
 
-        // Right Compact Status Pill (Hold > Pending Doc Review > Docs Ratio)
-        Border rightBadge;
+        // Right Exception-First Status Signal (Hold > Pending Doc Review > Missing Docs > Pending Clearance > Unpaid Balance > Quiet Checkmark)
+        FrameworkElement rightSignal;
         if (student.ActiveHoldsCount > 0)
         {
-            rightBadge = CreateStatusTag($"{student.ActiveHoldsCount} Hold", "KoDangerSoftBrush", "KoDangerBrush", HorizontalAlignment.Right);
+            rightSignal = CreateStatusTag($"{student.ActiveHoldsCount} Hold", "KoDangerSoftBrush", "KoDangerBrush", HorizontalAlignment.Right);
         }
         else if (student.DocsPendingReviewCount > 0)
         {
-            rightBadge = CreateStatusTag("Review", "KoWarningSoftBrush", "KoWarningBrush", HorizontalAlignment.Right);
+            rightSignal = CreateStatusTag("Review", "KoWarningSoftBrush", "KoWarningBrush", HorizontalAlignment.Right);
         }
-        else if (student.DocsRequiredTotal > 0)
+        else if (student.DocsRequiredTotal > 0 && student.DocsCompliantCount < student.DocsRequiredTotal)
         {
-            var complete = student.DocsCompliantCount >= student.DocsRequiredTotal;
-            rightBadge = CreateStatusTag(
-                student.DocsBadgeText,
-                complete ? "KoSuccessSoftBrush" : "KoSurfaceSubtleBrush",
-                complete ? "KoSuccessBrush" : "TextFillColorSecondaryBrush",
-                HorizontalAlignment.Right);
+            rightSignal = CreateStatusTag(student.DocsBadgeText, "KoWarningSoftBrush", "KoWarningBrush", HorizontalAlignment.Right);
+        }
+        else if (!student.IsCleared)
+        {
+            rightSignal = CreateStatusTag("Pend", "KoWarningSoftBrush", "KoWarningBrush", HorizontalAlignment.Right);
+        }
+        else if (student.Balance > 0)
+        {
+            var compactBal = student.Balance >= 1000
+                ? $"₱{student.Balance / 1000.0:0.#}k"
+                : $"₱{student.Balance:0}";
+            rightSignal = CreateStatusTag(compactBal, "KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush", HorizontalAlignment.Right);
+            ToolTipService.SetToolTip(rightSignal, $"Remaining balance: {student.BalanceFormatted}");
         }
         else
         {
-            rightBadge = CreateStatusTag(student.IsCleared ? "Clear" : "Pend", student.IsCleared ? "KoSuccessSoftBrush" : "KoWarningSoftBrush", student.IsCleared ? "KoSuccessBrush" : "KoWarningBrush", HorizontalAlignment.Right);
+            var okIcon = new FontIcon
+            {
+                Glyph = "\uE73E",
+                FontSize = 11,
+                Foreground = BrushOf("KoSuccessBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Opacity = 0.78,
+            };
+            ToolTipService.SetToolTip(okIcon, "Cleared and settled");
+            rightSignal = okIcon;
         }
-        Grid.SetColumn(rightBadge, 3);
-        grid.Children.Add(rightBadge);
+        Grid.SetColumn(rightSignal, 3);
+        grid.Children.Add(rightSignal);
 
         wrapper.Child = grid;
         _rosterRowVisuals[student.Id] = (wrapper, accentBar);
@@ -1929,7 +2060,8 @@ public sealed partial class StudentsPage : Page
         var ct = _detailFetchCts.Token;
 
         // Instant 0ms render when this student's detail is already in our 60s memory cache!
-        if (!bypassCache && _studentService.TryGetCachedStudentDetail(summary.Id, out var cachedDetail, allowLightweight: true) && cachedDetail is not null)
+        var needChecklist = _viewMode == "split" && string.Equals(_activeMasterTab, "checklist", StringComparison.OrdinalIgnoreCase);
+        if (!bypassCache && _studentService.TryGetCachedStudentDetail(summary.Id, out var cachedDetail, allowLightweight: !needChecklist) && cachedDetail is not null)
         {
             _selectedDetail = cachedDetail;
             if (_viewMode == "split")
@@ -1955,16 +2087,23 @@ public sealed partial class StudentsPage : Page
             }
         }
 
+        if (needChecklist)
+        {
+            MasterChecklistLoadingBar.Visibility = Visibility.Visible;
+        }
+
         var res = await _studentService.GetStudentDetailAsync(
             summary.Id,
             ct: ct,
             bypassCache: bypassCache,
-            hydrateChecklist: false,
+            hydrateChecklist: needChecklist,
             hydrateSchedule: false);
         if (ct.IsCancellationRequested || _selectedStudentId != summary.Id)
         {
             return;
         }
+
+        MasterChecklistLoadingBar.Visibility = Visibility.Collapsed;
 
         if (res.IsSuccess && res.Data is not null)
         {
@@ -2021,6 +2160,8 @@ public sealed partial class StudentsPage : Page
         if (changed)
         {
             _selectedDetail = null;
+            _masterChecklistSelectedYear = null;
+            _checklistHydrateCts?.Cancel();
             MasterActionInfoBar.IsOpen = false;
             MasterQuickSaveButton.IsEnabled = false;
         }
@@ -2080,9 +2221,15 @@ public sealed partial class StudentsPage : Page
         var holdsCount = _selectedDetail?.ActiveHolds?.Count ?? 0;
         var holdsLabel = holdsCount > 0 ? $"Holds ({holdsCount})" : "Holds";
 
+        var checklistCount = _selectedDetail?.Checklist is { Count: > 0 } chk
+            ? chk.SelectMany(y => y.Semesters).Sum(s => s.Subjects.Count)
+            : 0;
+        var checklistLabel = checklistCount > 0 ? $"Checklist ({checklistCount})" : "Checklist";
+
         var tabs = new (string Key, string Label, string Glyph, SemanticIconTone Tone)[]
         {
             ("summary", "Summary", "\uE80F", SemanticIconTone.Blue),
+            ("checklist", checklistLabel, "\uE73A", SemanticIconTone.Cyan),
             ("documents", docsLabel, "\uE8A5", SemanticIconTone.Purple),
             ("holds", holdsLabel, "\uE72E", SemanticIconTone.Amber),
             ("portal", "Portal", "\uE774", SemanticIconTone.Teal),
@@ -2141,11 +2288,18 @@ public sealed partial class StudentsPage : Page
     private void ApplyActiveMasterTab()
     {
         MasterTabSummaryPanel.Visibility = _activeMasterTab == "summary" ? Visibility.Visible : Visibility.Collapsed;
+        MasterTabChecklistPanel.Visibility = _activeMasterTab == "checklist" ? Visibility.Visible : Visibility.Collapsed;
         MasterTabDocumentsPanel.Visibility = _activeMasterTab == "documents" ? Visibility.Visible : Visibility.Collapsed;
         MasterTabHoldsPanel.Visibility = _activeMasterTab == "holds" ? Visibility.Visible : Visibility.Collapsed;
         MasterTabPortalPanel.Visibility = _activeMasterTab == "portal" ? Visibility.Visible : Visibility.Collapsed;
         MasterTabTuitionPanel.Visibility = _activeMasterTab == "tuition" ? Visibility.Visible : Visibility.Collapsed;
         MasterTabProfilePanel.Visibility = _activeMasterTab == "profile" ? Visibility.Visible : Visibility.Collapsed;
+        MasterDossierScrollViewer.ChangeView(null, 0, null, disableAnimation: true);
+
+        if (_activeMasterTab == "checklist")
+        {
+            _ = EnsureMasterChecklistHydratedAsync();
+        }
     }
 
     private void MasterKpiDocs_Click(object sender, RoutedEventArgs e)
@@ -2169,6 +2323,31 @@ public sealed partial class StudentsPage : Page
         ApplyActiveMasterTab();
     }
 
+    private bool _masterBentoCompactMode;
+
+    private void MasterSummaryBentoGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var shouldCompact = e.NewSize.Width > 0 && e.NewSize.Width < 740;
+        if (shouldCompact == _masterBentoCompactMode)
+        {
+            return;
+        }
+
+        _masterBentoCompactMode = shouldCompact;
+        if (shouldCompact)
+        {
+            MasterBentoRightCol.Width = new GridLength(0);
+            Grid.SetRow(MasterSummarySideRail, 1);
+            Grid.SetColumn(MasterSummarySideRail, 0);
+        }
+        else
+        {
+            MasterBentoRightCol.Width = new GridLength(312);
+            Grid.SetRow(MasterSummarySideRail, 0);
+            Grid.SetColumn(MasterSummarySideRail, 1);
+        }
+    }
+
     private void RenderMasterSummaryOnly(StudentDirectoryItemDto s)
     {
         MasterDetailAvatar.DisplayName = s.FullName;
@@ -2188,30 +2367,68 @@ public sealed partial class StudentsPage : Page
         MasterMenuArchiveItem.Visibility = isTrashed ? Visibility.Collapsed : Visibility.Visible;
         MasterMenuRestoreItem.Visibility = isTrashed ? Visibility.Visible : Visibility.Collapsed;
         MasterEditButton.IsEnabled = !isTrashed;
-        MasterQuickEditStudioBtn.IsEnabled = !isTrashed;
+        MasterQuickCollectBtn.IsEnabled = !isTrashed;
         MasterQuickDocStudioBtn.IsEnabled = !isTrashed;
         MasterQuickEnrollBtn.IsEnabled = !isTrashed;
+        MasterQuickPlaceHoldBtn.IsEnabled = !isTrashed;
 
-        MasterKpiDocsValue.Text = s.DocsRequiredTotal > 0 ? s.DocsBadgeText : "—";
-        MasterKpiDocsSub.Text = s.DocsPendingReviewCount > 0
-            ? $"{s.DocsPendingReviewCount} awaiting review"
-            : "Required checklist";
-        MasterKpiBalanceValue.Text = s.Balance > 0 ? s.BalanceFormatted : "₱0.00";
-        MasterKpiBalanceSub.Text = s.Balance > 0 ? $"{s.PaidPercent}% paid" : "Fully settled";
-        MasterKpiProfileValue.Text = $"{s.ProfileCompletionPercent}%";
-        MasterKpiProfileSub.Text = s.ProfileCompletionPercent >= 85 ? "Ready for records" : "Needs profile details";
+        // KPI 1: Documents
+        ApplyDocsKpi(s.DocsCompliantCount, s.DocsRequiredTotal, s.DocsPendingReviewCount);
 
-        MasterPlacementCodeText.Text = Fallback(s.Program);
-        MasterPlacementTitleText.Text = Fallback(s.ProgramTitle);
-        MasterEmailText.Text = Fallback(s.Email);
-        MasterPhoneText.Text = Fallback(s.Phone);
-        MasterCategoryLrnText.Text = JoinNonEmpty(" · ", s.StudentType, string.IsNullOrWhiteSpace(s.Lrn) ? null : $"LRN {s.Lrn}");
-        MasterScholarshipText.Text = string.IsNullOrWhiteSpace(s.ScholarshipType) ? "None" : s.ScholarshipType;
+        // KPI 2: Balance
+        ApplyBalanceKpi(s.Balance, s.PaidPercent, isTrashed);
+
+        // KPI 3: Profile Readiness
+        ApplyProfileKpi(s.ProfileCompletionPercent, null, hasScore: true);
+
+        // Sync Standing & Clearance immediately (prevents blank ComboBoxes while detail loads)
+        SyncMasterQuickEditSelection(s.StatusKey, s.Status, s.AcademicYear, s.YearLevel, isTrashed);
 
         _suppressMasterClearanceToggle = true;
         MasterClearanceToggle.IsOn = s.IsCleared;
         MasterClearanceToggle.IsEnabled = !isTrashed;
         _suppressMasterClearanceToggle = false;
+        MasterClearanceHintText.Text = s.IsCleared
+            ? (s.ActiveHoldsCount > 0 ? $"{s.ActiveHoldsCount} hold(s) restrict actions" : "Cleared for enrollment & grades")
+            : "Pending — blocked from grade release";
+
+        // Contextual Needs Attention (summary-level blockers)
+        RenderMasterNeedsAttention(
+            holdsCount: s.ActiveHoldsCount,
+            docsRequired: s.DocsRequiredTotal,
+            docsCompliant: s.DocsCompliantCount,
+            docsPendingReview: s.DocsPendingReviewCount,
+            isCleared: s.IsCleared,
+            balance: s.Balance,
+            hasPortal: true,
+            isTrashed: isTrashed);
+
+        // Study Load placeholder while detail hydrates
+        MasterOpenEnrollmentLinkBtn.Visibility = Visibility.Collapsed;
+        MasterQuickEnrollLabel.Text = "Enroll in Subjects";
+        MasterTermStageText.Text = statusLabel;
+        MasterTermStageBadge.Background = BrushOf(sbg);
+        MasterTermStageText.Foreground = BrushOf(sfg);
+        MasterTermSubtitleText.Text = $"{_session.ActiveTermDisplay} · Loading enrolled classes...";
+        MasterStudyLoadListPanel.Children.Clear();
+        MasterStudyLoadListPanel.Children.Add(CreateMutedLabel("Loading current term study load..."));
+
+        // Placement & Contact
+        MasterPlacementCodeText.Text = Fallback(s.Program);
+        MasterPlacementTitleText.Text = Fallback(s.ProgramTitle);
+        MasterEmailText.Text = Fallback(s.Email);
+        MasterCopyEmailBtn.Visibility = string.IsNullOrWhiteSpace(s.Email) ? Visibility.Collapsed : Visibility.Visible;
+        MasterPhoneText.Text = Fallback(s.Phone);
+        MasterCopyPhoneBtn.Visibility = string.IsNullOrWhiteSpace(s.Phone) ? Visibility.Collapsed : Visibility.Visible;
+        MasterCategoryLrnText.Text = JoinNonEmpty(" · ", s.StudentType, string.IsNullOrWhiteSpace(s.Lrn) ? null : $"LRN {s.Lrn}");
+        ApplyScholarshipDisplay(s.ScholarshipType, null);
+
+        MasterPortalMiniBadge.Background = BrushOf("KoSurfaceSubtleBrush");
+        MasterPortalMiniText.Foreground = BrushOf("TextFillColorSecondaryBrush");
+        MasterPortalMiniText.Text = "Checking portal...";
+        MasterEmergencyMiniText.Text = "—";
+        MasterLastPaymentText.Text = "—";
+        MasterQuickHoldLabel.Text = s.ActiveHoldsCount > 0 ? $"Manage Holds ({s.ActiveHoldsCount})" : "Place Administrative Hold";
     }
 
     private void RenderMasterDossier(StudentDetailDto d)
@@ -2234,42 +2451,31 @@ public sealed partial class StudentsPage : Page
         MasterMenuArchiveItem.Visibility = isTrashed ? Visibility.Collapsed : Visibility.Visible;
         MasterMenuRestoreItem.Visibility = isTrashed ? Visibility.Visible : Visibility.Collapsed;
         MasterEditButton.IsEnabled = !isTrashed;
-        MasterQuickEditStudioBtn.IsEnabled = !isTrashed;
+        MasterQuickCollectBtn.IsEnabled = !isTrashed;
         MasterQuickDocStudioBtn.IsEnabled = !isTrashed;
         MasterQuickEnrollBtn.IsEnabled = !isTrashed;
+        MasterQuickPlaceHoldBtn.IsEnabled = !isTrashed;
 
         BuildMasterTabStrip();
 
-        // KPI Tiles
+        // KPI 1: Documents
         var dossier = d.Dossier;
-        if (dossier is not null && dossier.Summary.RequiredTotal > 0)
-        {
-            MasterKpiDocsValue.Text = $"{dossier.Summary.CompliantCount} / {dossier.Summary.RequiredTotal}";
-            MasterKpiDocsSub.Text = dossier.Summary.PendingReviewCount > 0
-                ? $"{dossier.Summary.PendingReviewCount} pending review"
-                : $"{dossier.Summary.CompliancePercent}% compliant";
-        }
-        else
-        {
-            MasterKpiDocsValue.Text = "—";
-            MasterKpiDocsSub.Text = "No required slots";
-        }
+        var reqTotal = dossier?.Summary.RequiredTotal ?? 0;
+        var compliant = dossier?.Summary.CompliantCount ?? 0;
+        var pendingReview = dossier?.Summary.PendingReviewCount ?? 0;
+        ApplyDocsKpi(compliant, reqTotal, pendingReview);
 
-        MasterKpiBalanceValue.Text = d.Balance > 0 ? $"₱{d.Balance:N2}" : "₱0.00";
-        MasterKpiBalanceSub.Text = d.Balance > 0 ? $"{d.CollectionPercent}% collected" : "Fully settled";
+        // KPI 2: Term Balance
+        ApplyBalanceKpi(d.Balance, d.OverallTuition > 0 ? d.CollectionPercent : 100, isTrashed);
 
-        var pct = d.ProfileCompletion?.Percentage ?? 0;
-        MasterKpiProfileValue.Text = d.ProfileCompletion is not null ? $"{pct}%" : "—";
-        MasterKpiProfileSub.Text = pct >= 85 ? "Complete profile" : "Click to inspect fields";
+        // KPI 3: Profile Readiness (with real missing-field preview)
+        ApplyProfileKpi(
+            d.ProfileCompletion?.Percentage ?? 0,
+            d.ProfileCompletion?.MissingFields,
+            hasScore: d.ProfileCompletion is not null);
 
-        // Guided Quick Edit Row
-        _suppressDrawerQuickEdit = true;
-        SelectComboByTag(MasterQuickStatusCombo, d.StatusKey);
-        SelectComboByTag(MasterQuickYearCombo, d.AcademicYear.ToString(CultureInfo.InvariantCulture));
-        MasterQuickSaveButton.IsEnabled = false;
-        MasterQuickStatusCombo.IsEnabled = !isTrashed;
-        MasterQuickYearCombo.IsEnabled = !isTrashed;
-        _suppressDrawerQuickEdit = false;
+        // Guided Quick Edit Rail (race-safe)
+        SyncMasterQuickEditSelection(d.StatusKey, d.Status, d.AcademicYear, d.YearLevel, isTrashed);
 
         // Guided Term Clearance Row
         _suppressMasterClearanceToggle = true;
@@ -2277,20 +2483,76 @@ public sealed partial class StudentsPage : Page
         MasterClearanceToggle.IsEnabled = !isTrashed;
         _suppressMasterClearanceToggle = false;
         MasterClearanceHintText.Text = d.IsCleared
-            ? (holdsCount > 0 ? $"Cleared, but {holdsCount} active hold(s) still restrict actions." : "Cleared for enrollment and official grade release.")
-            : "Pending — student is blocked from grade release until cleared.";
+            ? (holdsCount > 0 ? $"{holdsCount} active hold(s) restrict actions." : "Cleared for enrollment & grade release.")
+            : "Pending — blocked from grade release.";
 
-        // Placement & Contact Snapshot
+        // Contextual Needs-Attention Strip
+        RenderMasterNeedsAttention(
+            holdsCount: holdsCount,
+            docsRequired: reqTotal,
+            docsCompliant: compliant,
+            docsPendingReview: pendingReview,
+            isCleared: d.IsCleared,
+            balance: d.Balance,
+            hasPortal: d.LinkedUser is not null,
+            isTrashed: isTrashed);
+
+        // Current Term & Study Load Bento Card
+        RenderMasterStudyLoad(d, isTrashed);
+
+        // Placement, Contact, Portal & Last Payment Snapshot
         MasterPlacementCodeText.Text = Fallback(d.Program);
         MasterPlacementTitleText.Text = Fallback(d.ProgramTitle);
         MasterEmailText.Text = Fallback(d.Email);
+        MasterCopyEmailBtn.Visibility = string.IsNullOrWhiteSpace(d.Email) ? Visibility.Collapsed : Visibility.Visible;
         MasterPhoneText.Text = Fallback(d.Phone);
+        MasterCopyPhoneBtn.Visibility = string.IsNullOrWhiteSpace(d.Phone) ? Visibility.Collapsed : Visibility.Visible;
         MasterCategoryLrnText.Text = JoinNonEmpty(" · ", d.StudentTypeLabel, string.IsNullOrWhiteSpace(d.Lrn) ? null : $"LRN {d.Lrn}");
-        MasterScholarshipText.Text = string.IsNullOrWhiteSpace(d.ScholarshipType)
-            ? "None"
-            : (string.IsNullOrWhiteSpace(d.ScholarshipDetails) ? d.ScholarshipType : $"{d.ScholarshipType} ({d.ScholarshipDetails})");
+        ApplyScholarshipDisplay(d.ScholarshipType, d.ScholarshipDetails);
 
-        // Tab 2: Documents
+        // Portal Mini Badge + Emergency + Last Payment
+        if (d.LinkedUser is not null)
+        {
+            MasterPortalMiniBadge.Background = BrushOf(d.LinkedUser.IsSuspended ? "KoDangerSoftBrush" : "KoSuccessSoftBrush");
+            MasterPortalMiniText.Foreground = BrushOf(d.LinkedUser.IsSuspended ? "KoDangerBrush" : "KoSuccessBrush");
+            MasterPortalMiniText.Text = d.LinkedUser.IsSuspended ? "Portal Suspended" : "Portal Linked";
+        }
+        else
+        {
+            MasterPortalMiniBadge.Background = BrushOf("KoSurfaceSubtleBrush");
+            MasterPortalMiniText.Foreground = BrushOf("TextFillColorSecondaryBrush");
+            MasterPortalMiniText.Text = "No Portal";
+        }
+
+        var emergencySummary = JoinNonEmpty(" · ", d.EmergencyContactName, d.EmergencyContactPhone);
+        MasterEmergencyMiniText.Text = emergencySummary == "—" ? "No emergency contact" : $"ICE: {emergencySummary}";
+
+        var latestPayment = d.RecentPayments is { Count: > 0 } ? d.RecentPayments[0] : null;
+        MasterLastPaymentText.Text = latestPayment is not null
+            ? $"₱{latestPayment.Amount:N2} · {latestPayment.PaymentMethod} ({latestPayment.ReceiptNumber})"
+            : "No recorded payments yet";
+
+        // Workflow Rail dynamic labels & hints
+        MasterQuickHoldLabel.Text = holdsCount > 0 ? $"Manage Holds ({holdsCount})" : "Place Administrative Hold";
+
+        // Tab 2: Checklist (render immediately if hydrated, or hydrate on demand when active)
+        if (_activeMasterTab == "checklist")
+        {
+            if (d.Checklist is { Count: > 0 })
+            {
+                RenderMasterChecklistTab(d);
+            }
+            else if (!_isHydratingMasterChecklist)
+            {
+                _ = EnsureMasterChecklistHydratedAsync();
+            }
+        }
+        else if (d.Checklist is { Count: > 0 })
+        {
+            RenderMasterChecklistTab(d);
+        }
+
+        // Tab 3: Documents
         RenderDocumentsInto(d, MasterDocsReadinessText, MasterDocsProgressBar, MasterDocumentsListPanel);
 
         // Tab 3: Holds
@@ -2328,6 +2590,479 @@ public sealed partial class StudentsPage : Page
 
         // Tab 6: Profile
         RenderMasterProfileSnapshot(d);
+    }
+
+    private void ApplyDocsKpi(int compliant, int requiredTotal, int pendingReview)
+    {
+        if (requiredTotal > 0)
+        {
+            var pct = (int)Math.Round(compliant * 100.0 / requiredTotal);
+            MasterKpiDocsValue.Text = $"{compliant} / {requiredTotal}";
+            MasterKpiDocsBar.Value = Math.Clamp(pct, 0, 100);
+            MasterKpiDocsSub.Text = pendingReview > 0
+                ? $"{pendingReview} pending review"
+                : compliant >= requiredTotal
+                    ? "All verified"
+                    : $"{requiredTotal - compliant} missing";
+
+            var toneKey = compliant >= requiredTotal
+                ? "KoSuccessBrush"
+                : compliant == 0 && pendingReview == 0
+                    ? "KoDangerBrush"
+                    : "KoWarningBrush";
+            MasterKpiDocsBar.Foreground = BrushOf(toneKey);
+            MasterKpiDocsValue.Foreground = BrushOf(compliant >= requiredTotal ? "KoSuccessBrush" : "TextFillColorPrimaryBrush");
+            MasterKpiDocsCue.Text = compliant >= requiredTotal ? "Verified" : (pendingReview > 0 ? "Review ›" : "Upload ›");
+            MasterKpiDocsCue.Foreground = BrushOf(compliant >= requiredTotal ? "KoSuccessBrush" : "KoBrandAccentTextBrush");
+            MasterQuickDocHint.Text = compliant >= requiredTotal ? "Complete" : $"{compliant}/{requiredTotal}";
+        }
+        else
+        {
+            MasterKpiDocsValue.Text = "—";
+            MasterKpiDocsValue.Foreground = BrushOf("TextFillColorPrimaryBrush");
+            MasterKpiDocsBar.Value = 100;
+            MasterKpiDocsBar.Foreground = BrushOf("KoHairlineBorderBrush");
+            MasterKpiDocsSub.Text = "No required slots";
+            MasterKpiDocsCue.Text = "View ›";
+            MasterKpiDocsCue.Foreground = BrushOf("TextFillColorSecondaryBrush");
+            MasterQuickDocHint.Text = string.Empty;
+        }
+    }
+
+    private void ApplyBalanceKpi(double balance, double paidPercent, bool isTrashed)
+    {
+        var hasBalance = balance > 0.005;
+        MasterKpiBalanceValue.Text = hasBalance ? $"₱{balance:N2}" : "₱0.00";
+        MasterKpiBalanceValue.Foreground = BrushOf(hasBalance ? "TextFillColorPrimaryBrush" : "KoSuccessBrush");
+        MasterKpiBalanceSub.Text = hasBalance ? $"{Math.Clamp((int)Math.Round(paidPercent), 0, 100)}% collected" : "Fully settled";
+        MasterKpiBalanceBar.Value = hasBalance ? Math.Clamp(paidPercent, 0, 100) : 100;
+        MasterKpiBalanceBar.Foreground = BrushOf(hasBalance ? "KoWarningBrush" : "KoSuccessBrush");
+        MasterKpiCollectChipBtn.Visibility = hasBalance && !isTrashed ? Visibility.Visible : Visibility.Collapsed;
+        MasterQuickCollectHint.Text = hasBalance ? $"₱{balance:N0}" : "Settled";
+        MasterQuickCollectHint.Foreground = BrushOf(hasBalance ? "KoWarningBrush" : "KoSuccessBrush");
+    }
+
+    private void ApplyProfileKpi(int pct, List<string>? missingFields, bool hasScore)
+    {
+        if (!hasScore)
+        {
+            MasterKpiProfileValue.Text = "—";
+            MasterKpiProfileBar.Value = 0;
+            MasterKpiProfileSub.Text = "Completeness score";
+            return;
+        }
+
+        MasterKpiProfileValue.Text = $"{pct}%";
+        MasterKpiProfileBar.Value = Math.Clamp(pct, 0, 100);
+        var toneKey = pct >= 85 ? "KoSuccessBrush" : (pct >= 55 ? "KoWarningBrush" : "KoDangerBrush");
+        MasterKpiProfileBar.Foreground = BrushOf(toneKey);
+
+        if (pct >= 85 || missingFields is null || missingFields.Count == 0)
+        {
+            MasterKpiProfileSub.Text = pct >= 85 ? "Complete profile" : "Inspect profile fields";
+        }
+        else
+        {
+            var topMissing = missingFields.Take(2).Select(FormatFieldLabel).ToList();
+            var suffix = missingFields.Count > 2 ? $" +{missingFields.Count - 2}" : string.Empty;
+            MasterKpiProfileSub.Text = $"Missing: {string.Join(", ", topMissing)}{suffix}";
+        }
+    }
+
+    private void ApplyScholarshipDisplay(string? scholarshipType, string? scholarshipDetails)
+    {
+        var raw = (scholarshipType ?? string.Empty).Trim();
+        var isNone = string.IsNullOrWhiteSpace(raw)
+            || raw.Equals("none", StringComparison.OrdinalIgnoreCase)
+            || raw.Equals("n/a", StringComparison.OrdinalIgnoreCase)
+            || raw.Equals("na", StringComparison.OrdinalIgnoreCase)
+            || raw == "-";
+
+        if (isNone)
+        {
+            MasterScholarshipText.Text = "None";
+            MasterScholarshipText.Foreground = BrushOf("TextFillColorSecondaryBrush");
+            return;
+        }
+
+        var formatted = FormatFieldLabel(raw);
+        MasterScholarshipText.Text = string.IsNullOrWhiteSpace(scholarshipDetails)
+            ? formatted
+            : $"{formatted} ({scholarshipDetails.Trim()})";
+        MasterScholarshipText.Foreground = BrushOf("TextFillColorPrimaryBrush");
+    }
+
+    private static string FormatFieldLabel(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var words = raw.Replace('_', ' ').Replace('-', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < words.Length; i++)
+        {
+            var w = words[i];
+            if (w.Equals("lrn", StringComparison.OrdinalIgnoreCase)) words[i] = "LRN";
+            else if (w.Equals("pwd", StringComparison.OrdinalIgnoreCase)) words[i] = "PWD";
+            else if (w.Equals("shs", StringComparison.OrdinalIgnoreCase)) words[i] = "SHS";
+            else words[i] = char.ToUpperInvariant(w[0]) + (w.Length > 1 ? w[1..].ToLowerInvariant() : string.Empty);
+        }
+        return string.Join(' ', words);
+    }
+
+    private void RenderMasterNeedsAttention(
+        int holdsCount,
+        int docsRequired,
+        int docsCompliant,
+        int docsPendingReview,
+        bool isCleared,
+        double balance,
+        bool hasPortal,
+        bool isTrashed)
+    {
+        MasterNeedsAttentionList.Children.Clear();
+        if (isTrashed)
+        {
+            MasterNeedsAttentionBorder.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var alerts = new List<(string Glyph, string ToneKey, string Text, string ActionLabel, Action Handler)>();
+
+        if (holdsCount > 0)
+        {
+            alerts.Add((
+                "\uE72E",
+                "KoDangerBrush",
+                $"{holdsCount} active administrative hold{(holdsCount == 1 ? "" : "s")} blocking registrar actions.",
+                "View Holds",
+                () =>
+                {
+                    _activeMasterTab = "holds";
+                    BuildMasterTabStrip();
+                    ApplyActiveMasterTab();
+                }));
+        }
+
+        if (docsRequired > 0 && docsCompliant < docsRequired)
+        {
+            var missing = docsRequired - docsCompliant;
+            var msg = docsPendingReview > 0
+                ? $"{docsPendingReview} submitted document{(docsPendingReview == 1 ? "" : "s")} awaiting verification ({docsCompliant}/{docsRequired} compliant)."
+                : $"{missing} required document{(missing == 1 ? "" : "s")} still missing ({docsCompliant}/{docsRequired} compliant).";
+            alerts.Add((
+                "\uE8A5",
+                "KoWarningBrush",
+                msg,
+                docsPendingReview > 0 ? "Review Docs" : "Upload Docs",
+                () =>
+                {
+                    _activeMasterTab = "documents";
+                    BuildMasterTabStrip();
+                    ApplyActiveMasterTab();
+                }));
+        }
+
+        if (!isCleared)
+        {
+            alerts.Add((
+                "\uE7BA",
+                "KoWarningBrush",
+                "Term clearance is pending — official grade release is currently blocked.",
+                "Clear Now",
+                () => MasterClearanceToggle.IsOn = true));
+        }
+
+        if (balance > 0.005 && alerts.Count < 3)
+        {
+            alerts.Add((
+                "\uE8C7",
+                "KoWarningBrush",
+                $"Outstanding term balance of ₱{balance:N2} remaining.",
+                "Collect in POS",
+                () => MasterCollectPayment_Click(MasterQuickCollectBtn, new RoutedEventArgs())));
+        }
+
+        if (!hasPortal && alerts.Count < 2)
+        {
+            alerts.Add((
+                "\uE774",
+                "KoBrandAccentTextBrush",
+                "Student portal login has not been provisioned yet.",
+                "Provision",
+                () =>
+                {
+                    _activeMasterTab = "portal";
+                    BuildMasterTabStrip();
+                    ApplyActiveMasterTab();
+                }));
+        }
+
+        if (alerts.Count == 0)
+        {
+            MasterNeedsAttentionBorder.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var hasDanger = holdsCount > 0;
+        MasterNeedsAttentionBorder.Background = BrushOf(hasDanger ? "KoDangerSoftBrush" : "KoWarningSoftBrush");
+        MasterNeedsAttentionBorder.BorderBrush = BrushOf(hasDanger ? "KoDangerBrush" : "KoWarningBrush");
+        MasterNeedsAttentionBorder.Visibility = Visibility.Visible;
+
+        foreach (var (glyph, toneKey, text, actionLabel, handler) in alerts.Take(3))
+        {
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var icon = new FontIcon
+            {
+                Glyph = glyph,
+                FontSize = 12,
+                Foreground = BrushOf(toneKey),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var lbl = new TextBlock
+            {
+                Text = text,
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            var btn = new Button
+            {
+                Height = 24,
+                Padding = new Thickness(9, 0, 9, 0),
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Content = actionLabel,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var capturedHandler = handler;
+            btn.Click += (_, _) => capturedHandler();
+
+            Grid.SetColumn(icon, 0);
+            Grid.SetColumn(lbl, 1);
+            Grid.SetColumn(btn, 2);
+            row.Children.Add(icon);
+            row.Children.Add(lbl);
+            row.Children.Add(btn);
+            MasterNeedsAttentionList.Children.Add(row);
+        }
+    }
+
+    private void RenderMasterStudyLoad(StudentDetailDto d, bool isTrashed)
+    {
+        MasterStudyLoadListPanel.Children.Clear();
+        var classes = d.EnrolledClasses ?? [];
+        var hasEnrollment = !string.IsNullOrWhiteSpace(d.CurrentEnrollmentId);
+
+        MasterOpenEnrollmentLinkBtn.Visibility = hasEnrollment ? Visibility.Visible : Visibility.Collapsed;
+        MasterQuickEnrollLabel.Text = hasEnrollment ? "Open Term Enrollment" : "Enroll in Subjects";
+
+        var termLabel = !string.IsNullOrWhiteSpace(d.CurrentSchoolYear)
+            ? $"SY {d.CurrentSchoolYear} · Sem {d.CurrentSemester}"
+            : _session.ActiveTermDisplay;
+
+        var stageText = !string.IsNullOrWhiteSpace(d.CurrentEnrollmentStatus)
+            ? d.CurrentEnrollmentStatus
+            : (classes.Count > 0 ? "Enrolled" : "Not Enrolled");
+        var (stBg, stFg) = ResolveStatusTone(stageText);
+        MasterTermStageBadge.Background = BrushOf(stBg);
+        MasterTermStageText.Foreground = BrushOf(stFg);
+        MasterTermStageText.Text = stageText;
+
+        if (classes.Count > 0)
+        {
+            var totalUnits = classes.Sum(c => c.Units);
+            MasterTermSubtitleText.Text = $"{termLabel} · {classes.Count} subject{(classes.Count == 1 ? "" : "s")} · {totalUnits:0.#} unit{(totalUnits == 1 ? "" : "s")}";
+
+            var mono = new FontFamily("Cascadia Mono, Consolas");
+            foreach (var cls in classes.Take(4))
+            {
+                var row = new Grid
+                {
+                    Padding = new Thickness(9, 6, 9, 6),
+                    Background = BrushOf("KoSurfaceSubtleBrush"),
+                    CornerRadius = new CornerRadius(6),
+                    ColumnSpacing = 9,
+                };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var codeBadge = new Border
+                {
+                    Padding = new Thickness(6, 2, 6, 2),
+                    CornerRadius = new CornerRadius(4),
+                    Background = BrushOf("KoBrandAccentSoftBrush"),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock
+                    {
+                        Text = string.IsNullOrWhiteSpace(cls.SubjectCode) ? "SUBJ" : cls.SubjectCode,
+                        FontFamily = mono,
+                        FontSize = 10.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = BrushOf("KoBrandAccentTextBrush"),
+                    },
+                };
+
+                var titleStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+                titleStack.Children.Add(new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(cls.SubjectTitle) ? cls.SubjectCode : cls.SubjectTitle,
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+                var meta = JoinNonEmpty(" · ",
+                    string.IsNullOrWhiteSpace(cls.Section) ? null : $"Sec {cls.Section}",
+                    string.IsNullOrWhiteSpace(cls.EffectiveSchedule) ? cls.FacultyName : cls.EffectiveSchedule);
+                if (meta != "—")
+                {
+                    titleStack.Children.Add(new TextBlock
+                    {
+                        Text = meta,
+                        FontSize = 10.5,
+                        Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                    });
+                }
+
+                var unitsTb = new TextBlock
+                {
+                    Text = $"{cls.Units:0.#}u",
+                    FontFamily = mono,
+                    FontSize = 11,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+
+                Grid.SetColumn(codeBadge, 0);
+                Grid.SetColumn(titleStack, 1);
+                Grid.SetColumn(unitsTb, 2);
+                row.Children.Add(codeBadge);
+                row.Children.Add(titleStack);
+                row.Children.Add(unitsTb);
+                MasterStudyLoadListPanel.Children.Add(row);
+            }
+
+            if (classes.Count > 4)
+            {
+                MasterStudyLoadListPanel.Children.Add(new TextBlock
+                {
+                    Text = $"+ {classes.Count - 4} more subject(s) — open Full Profile or Term Enrollment to view complete schedule.",
+                    FontSize = 11,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                    Margin = new Thickness(2, 2, 0, 0),
+                });
+            }
+        }
+        else
+        {
+            MasterTermSubtitleText.Text = $"{termLabel} · No active subjects assigned yet";
+            var emptyRow = new Grid { ColumnSpacing = 10, Padding = new Thickness(2, 4, 2, 2) };
+            emptyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            emptyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var msg = new TextBlock
+            {
+                Text = hasEnrollment
+                    ? "Enrollment record exists, but no class sections have been assigned yet."
+                    : "This student is not enrolled in any subjects for the current term.",
+                FontSize = 12,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(msg, 0);
+            emptyRow.Children.Add(msg);
+
+            if (!isTrashed)
+            {
+                var cta = new Button
+                {
+                    Height = 28,
+                    Padding = new Thickness(10, 0, 10, 0),
+                    FontSize = 11.5,
+                    Content = hasEnrollment ? "Assign Subjects" : "Enroll Now",
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                cta.Click += MasterQuickEnrollOrOpen_Click;
+                Grid.SetColumn(cta, 1);
+                emptyRow.Children.Add(cta);
+            }
+
+            MasterStudyLoadListPanel.Children.Add(emptyRow);
+        }
+    }
+
+    private void MasterCopyEmailButton_Click(object sender, RoutedEventArgs e)
+    {
+        var email = MasterEmailText.Text;
+        if (!string.IsNullOrWhiteSpace(email) && email != "—")
+        {
+            CopyToClipboard(email, $"Copied email {email}");
+        }
+    }
+
+    private void MasterCopyPhoneButton_Click(object sender, RoutedEventArgs e)
+    {
+        var phone = MasterPhoneText.Text;
+        if (!string.IsNullOrWhiteSpace(phone) && phone != "—")
+        {
+            CopyToClipboard(phone, $"Copied mobile {phone}");
+        }
+    }
+
+    private void MasterCollectPayment_Click(object sender, RoutedEventArgs e)
+    {
+        var studentId = _selectedDetail?.StudentId
+            ?? _students.FirstOrDefault(s => string.Equals(s.Id, _selectedStudentId, StringComparison.OrdinalIgnoreCase))?.StudentId;
+        var balance = _selectedDetail?.Balance
+            ?? _students.FirstOrDefault(s => string.Equals(s.Id, _selectedStudentId, StringComparison.OrdinalIgnoreCase))?.Balance
+            ?? 0;
+
+        App.MainWindowInstance?.NavigateToCashierPos(
+            studentQuery: studentId,
+            prefillAmount: balance > 0 ? balance : null);
+    }
+
+    private void MasterOpenCurrentEnrollment_Click(object sender, RoutedEventArgs e)
+    {
+        var enrId = _selectedDetail?.CurrentEnrollmentId;
+        if (string.IsNullOrWhiteSpace(enrId))
+        {
+            DrawerEnrollStudent_Click(sender, e);
+            return;
+        }
+
+        Frame?.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(enrId, new List<string> { enrId }));
+    }
+
+    private void MasterQuickEnrollOrOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_selectedDetail?.CurrentEnrollmentId))
+        {
+            MasterOpenCurrentEnrollment_Click(sender, e);
+        }
+        else
+        {
+            DrawerEnrollStudent_Click(sender, e);
+        }
+    }
+
+    private void MasterQuickHoldAction_Click(object sender, RoutedEventArgs e)
+    {
+        var holdsCount = _selectedDetail?.ActiveHolds?.Count ?? 0;
+        if (holdsCount > 0)
+        {
+            _activeMasterTab = "holds";
+            BuildMasterTabStrip();
+            ApplyActiveMasterTab();
+        }
+        else
+        {
+            MenuPlaceHold_Click(sender, e);
+        }
     }
 
     private void ApplyMasterClearanceVisual(bool isCleared, int holdsCount)
