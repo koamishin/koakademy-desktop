@@ -218,6 +218,11 @@ public sealed partial class StudentsPage : Page
 
     private void StudentsPage_ActualThemeChanged(FrameworkElement sender, object args)
     {
+        if (App.Services.GetRequiredService<ThemeService>().IsRefreshingTheme)
+        {
+            return;
+        }
+
         BuildTriageRail();
         BuildMasterTriageChips();
         RenderSavedViews();
@@ -225,8 +230,14 @@ public sealed partial class StudentsPage : Page
         BuildMasterTabStrip();
         if (_selectedDetail is not null)
         {
-            RenderDetailInspector(_selectedDetail);
-            RenderMasterDossier(_selectedDetail);
+            if (_viewMode == "split")
+            {
+                RenderMasterDossier(_selectedDetail);
+            }
+            else if (InspectorSplitView.IsPaneOpen)
+            {
+                RenderDetailInspector(_selectedDetail);
+            }
         }
     }
 
@@ -316,11 +327,14 @@ public sealed partial class StudentsPage : Page
                 var match = _students.FirstOrDefault(s => s.Id == _selectedStudentId) ?? _students[0];
                 _ = SelectMasterStudentAsync(match);
             }
+            await LoadOptionsAsync();
         }
-
-        await Task.WhenAll(
-            LoadOptionsAsync(),
-            LoadStudentsAsync(isSoftRefresh: hadWarmCache));
+        else
+        {
+            await Task.WhenAll(
+                LoadOptionsAsync(),
+                LoadStudentsAsync(isSoftRefresh: false));
+        }
     }
 
     private void StudentsPage_Unloaded(object sender, RoutedEventArgs e)
@@ -333,6 +347,11 @@ public sealed partial class StudentsPage : Page
 
     private void Session_ContextChanged(object? sender, EventArgs e)
     {
+        if (_session.ConnectionState == ConnectionState.Offline)
+        {
+            return;
+        }
+
         DispatcherQueue.TryEnqueue(async () =>
         {
             SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
@@ -1909,11 +1928,17 @@ public sealed partial class StudentsPage : Page
         var ct = _detailFetchCts.Token;
 
         // Instant 0ms render when this student's detail is already in our 60s memory cache!
-        if (!bypassCache && _studentService.TryGetCachedStudentDetail(summary.Id, out var cachedDetail) && cachedDetail is not null)
+        if (!bypassCache && _studentService.TryGetCachedStudentDetail(summary.Id, out var cachedDetail, allowLightweight: true) && cachedDetail is not null)
         {
             _selectedDetail = cachedDetail;
-            RenderDetailInspector(cachedDetail);
-            RenderMasterDossier(cachedDetail);
+            if (_viewMode == "split")
+            {
+                RenderMasterDossier(cachedDetail);
+            }
+            else if (InspectorSplitView.IsPaneOpen)
+            {
+                RenderDetailInspector(cachedDetail);
+            }
             return;
         }
 
@@ -1929,7 +1954,12 @@ public sealed partial class StudentsPage : Page
             }
         }
 
-        var res = await _studentService.GetStudentDetailAsync(summary.Id, ct: ct, bypassCache: bypassCache);
+        var res = await _studentService.GetStudentDetailAsync(
+            summary.Id,
+            ct: ct,
+            bypassCache: bypassCache,
+            hydrateChecklist: false,
+            hydrateSchedule: false);
         if (ct.IsCancellationRequested || _selectedStudentId != summary.Id)
         {
             return;
@@ -1938,13 +1968,25 @@ public sealed partial class StudentsPage : Page
         if (res.IsSuccess && res.Data is not null)
         {
             _selectedDetail = res.Data;
-            RenderDetailInspector(res.Data);
-            RenderMasterDossier(res.Data);
+            if (_viewMode == "split")
+            {
+                RenderMasterDossier(res.Data);
+            }
+            else if (InspectorSplitView.IsPaneOpen)
+            {
+                RenderDetailInspector(res.Data);
+            }
         }
         else
         {
-            RenderSummaryOnlyInspector(summary);
-            RenderMasterSummaryOnly(summary);
+            if (_viewMode == "split")
+            {
+                RenderMasterSummaryOnly(summary);
+            }
+            else if (InspectorSplitView.IsPaneOpen)
+            {
+                RenderSummaryOnlyInspector(summary);
+            }
         }
     }
 
@@ -2554,10 +2596,21 @@ public sealed partial class StudentsPage : Page
             case "schedule":
                 try
                 {
-                    var termLabel = string.IsNullOrWhiteSpace(d.CurrentSchoolYear)
+                    var scheduleDetail = d;
+                    if (scheduleDetail.EnrolledClasses is null or { Count: 0 })
+                    {
+                        var hydrated = await _studentService.GetStudentDetailAsync(d.Id, hydrateChecklist: false, hydrateSchedule: true);
+                        if (hydrated.IsSuccess && hydrated.Data is not null)
+                        {
+                            scheduleDetail = hydrated.Data;
+                            _selectedDetail = hydrated.Data;
+                        }
+                    }
+
+                    var termLabel = string.IsNullOrWhiteSpace(scheduleDetail.CurrentSchoolYear)
                         ? "Current Term"
-                        : $"{d.CurrentSchoolYear} · Semester {(d.CurrentSemester > 0 ? d.CurrentSemester : 1)}";
-                    var localSchedule = await _documentService.RenderStudentScheduleAsync(d, d.EnrolledClasses ?? [], termLabel);
+                        : $"{scheduleDetail.CurrentSchoolYear} · Semester {(scheduleDetail.CurrentSemester > 0 ? scheduleDetail.CurrentSemester : 1)}";
+                    var localSchedule = await _documentService.RenderStudentScheduleAsync(scheduleDetail, scheduleDetail.EnrolledClasses ?? [], termLabel);
                     var schedDlg = new DocumentPreviewDialog(localSchedule) { XamlRoot = XamlRoot };
                     await schedDlg.ShowAsync();
                 }

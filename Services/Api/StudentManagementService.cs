@@ -75,9 +75,12 @@ public sealed class StudentManagementService
     private static readonly TimeSpan DirectoryTtl = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan DetailTtl = TimeSpan.FromSeconds(60);
 
-    // Rich stateful preview store so every Student Management workflow works seamlessly in Preview Mode too
-    private readonly List<StudentDetailDto> _previewDetails;
-    private readonly HashSet<string> _previewArchivedIds = new(StringComparer.OrdinalIgnoreCase);
+    // Lazily allocated stateful preview store so live production mode pays zero constructor allocation cost.
+    private List<StudentDetailDto>? _previewDetailsStorage;
+    private HashSet<string>? _previewArchivedIdsStorage;
+
+    private List<StudentDetailDto> _previewDetails => _previewDetailsStorage ??= BuildInitialPreviewData();
+    private HashSet<string> _previewArchivedIds => _previewArchivedIdsStorage ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "7" };
 
     public StudentManagementService(
         HttpClient httpClient,
@@ -93,9 +96,6 @@ public sealed class StudentManagementService
         _localStorageDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "KoAkademyDesktop");
-
-        _previewDetails = BuildInitialPreviewData();
-        _previewArchivedIds.Add("7"); // One trashed record in preview so Trashed triage queue is populated
     }
 
     private bool IsOfflinePreview =>
@@ -112,6 +112,7 @@ public sealed class StudentManagementService
     internal static void InvalidateSyncedStudent(OfflineAccountScope scope, string studentId)
     {
         DetailCache.TryRemove($"{scope.Key}|detail|{studentId}", out _);
+        DetailCache.TryRemove($"{scope.Key}|detail-lite|{studentId}", out _);
         var prefix = $"{scope.Key}|";
         foreach (var key in DirectoryCache.Keys)
         {
@@ -169,7 +170,7 @@ public sealed class StudentManagementService
         return false;
     }
 
-    public bool TryGetCachedStudentDetail(string studentId, out StudentDetailDto? detail)
+    public bool TryGetCachedStudentDetail(string studentId, out StudentDetailDto? detail, bool allowLightweight = false)
     {
         detail = null;
         if (IsOfflinePreview || string.IsNullOrWhiteSpace(studentId)) return false;
@@ -178,6 +179,15 @@ public sealed class StudentManagementService
         {
             detail = entry.Data;
             return true;
+        }
+        if (allowLightweight)
+        {
+            var liteKey = $"{ScopeKey}|detail-lite|{studentId}";
+            if (DetailCache.TryGetValue(liteKey, out var liteEntry) && liteEntry.ExpiresAt > DateTimeOffset.UtcNow)
+            {
+                detail = liteEntry.Data;
+                return true;
+            }
         }
         return false;
     }
@@ -223,7 +233,12 @@ public sealed class StudentManagementService
             var enriched = EnrichOptionsDefaults(res.Data.Data);
             OptionsCache[ScopeKey] = (enriched, DateTimeOffset.UtcNow.Add(OptionsTtl));
             if (scope is not null)
-                await _cacheStore.SaveCacheAsync(scope.ProfileId, snapshotKey, enriched, StudentManagementJsonContext.Default.StudentOptionsDto, requireEncryption: true);
+            {
+                var saveScope = scope;
+                var saveKey = snapshotKey;
+                var savePayload = enriched;
+                _ = Task.Run(() => _cacheStore.SaveCacheAsync(saveScope.ProfileId, saveKey, savePayload, StudentManagementJsonContext.Default.StudentOptionsDto, requireEncryption: true));
+            }
             return ApiResult<StudentOptionsDto>.Success(enriched);
         }
 
@@ -435,7 +450,10 @@ public sealed class StudentManagementService
                 && new[] { status, courseId, studentType, yearLevel, clearance, currentEnrollment, scholarshipType, isIndigenous }
                     .All(value => string.IsNullOrEmpty(value) || value == "all"))
             {
-                await _cacheStore.SaveCacheAsync(scope!.ProfileId, directorySnapshotKey, rawStudents, AdminWorkspaceJsonContext.Default.ListStudentItemDto, requireEncryption: true);
+                var saveScope = scope!;
+                var saveKey = directorySnapshotKey;
+                var savePayload = rawStudents;
+                _ = Task.Run(() => _cacheStore.SaveCacheAsync(saveScope.ProfileId, saveKey, savePayload, AdminWorkspaceJsonContext.Default.ListStudentItemDto, requireEncryption: true));
             }
         }
         else if (canUseDirectorySnapshot && IsOfflineReadFailure(legacy))
@@ -583,7 +601,12 @@ public sealed class StudentManagementService
     // Full Student Profile Detail & Core CRUD
     // ========================================================================
 
-    public async Task<ApiResult<StudentDetailDto>> GetStudentDetailAsync(string studentId, CancellationToken ct = default, bool bypassCache = false, bool hydrateChecklist = true)
+    public async Task<ApiResult<StudentDetailDto>> GetStudentDetailAsync(
+        string studentId,
+        CancellationToken ct = default,
+        bool bypassCache = false,
+        bool hydrateChecklist = true,
+        bool hydrateSchedule = true)
     {
         if (IsOfflinePreview)
         {
@@ -601,10 +624,19 @@ public sealed class StudentManagementService
         }
 
         var scope = OfflineAccountScope.Capture(_session);
-        var cacheKey = $"{ScopeKey}|detail|{studentId}";
-        if (!bypassCache && DetailCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+        var fullCacheKey = $"{ScopeKey}|detail|{studentId}";
+        var liteCacheKey = $"{ScopeKey}|detail-lite|{studentId}";
+        if (!bypassCache)
         {
-            return ApiResult<StudentDetailDto>.Success(cached.Data);
+            if (DetailCache.TryGetValue(fullCacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+            {
+                return ApiResult<StudentDetailDto>.Success(cached.Data);
+            }
+
+            if (!hydrateChecklist && !hydrateSchedule && DetailCache.TryGetValue(liteCacheKey, out var cachedLite) && cachedLite.ExpiresAt > DateTimeOffset.UtcNow)
+            {
+                return ApiResult<StudentDetailDto>.Success(cachedLite.Data);
+            }
         }
 
         // KoAkademy serves student detail on GET /api/v1/admin/records/students/{student}
@@ -612,7 +644,7 @@ public sealed class StudentManagementService
         var res = await SendGetAsync(
             $"/api/v1/admin/records/students/{Uri.EscapeDataString(studentId)}",
             StudentManagementJsonContext.Default.StudentDetailEnvelope,
-            ct);
+            ct).ConfigureAwait(false);
 
         if (ct.IsCancellationRequested || scope != OfflineAccountScope.Capture(_session))
         {
@@ -624,23 +656,36 @@ public sealed class StudentManagementService
             var enriched = NormalizeStudentDetail(res.Data.Data);
             if (hydrateChecklist && (enriched.Checklist is null or { Count: 0 }))
             {
-                enriched = await HydrateLiveChecklistAsync(enriched, ct);
+                enriched = await HydrateLiveChecklistAsync(enriched, ct).ConfigureAwait(false);
             }
-            else if (NeedsLiveScheduleHydration(enriched))
+            else if (hydrateSchedule && NeedsLiveScheduleHydration(enriched))
             {
-                enriched = await HydrateScheduleClassesOnlyAsync(enriched, ct);
+                enriched = await HydrateScheduleClassesOnlyAsync(enriched, ct).ConfigureAwait(false);
             }
             if (ct.IsCancellationRequested || scope != OfflineAccountScope.Capture(_session))
                 return ApiResult<StudentDetailDto>.Failure("The account or campus changed while loading the student.");
 
             if (scope is not null)
-                await _cacheStore.SaveCacheAsync(scope.ProfileId, StudentSnapshotKey(scope, studentId), enriched,
-                    StudentManagementJsonContext.Default.StudentDetailDto, requireEncryption: true);
-            if (DetailCache.Count > 48)
+            {
+                var saveScope = scope;
+                var saveStudentId = studentId;
+                var savePayload = enriched;
+                _ = Task.Run(() => _cacheStore.SaveCacheAsync(saveScope.ProfileId, StudentSnapshotKey(saveScope, saveStudentId), savePayload,
+                    StudentManagementJsonContext.Default.StudentDetailDto, requireEncryption: true));
+            }
+            if (DetailCache.Count > 64)
             {
                 DetailCache.Clear();
             }
-            if (hydrateChecklist) DetailCache[cacheKey] = (enriched, DateTimeOffset.UtcNow.Add(DetailTtl));
+            if (hydrateChecklist)
+            {
+                DetailCache[fullCacheKey] = (enriched, DateTimeOffset.UtcNow.Add(DetailTtl));
+                DetailCache[liteCacheKey] = (enriched, DateTimeOffset.UtcNow.Add(DetailTtl));
+            }
+            else if (!hydrateSchedule)
+            {
+                DetailCache[liteCacheKey] = (enriched, DateTimeOffset.UtcNow.Add(DetailTtl));
+            }
             return ApiResult<StudentDetailDto>.Success(enriched);
         }
 

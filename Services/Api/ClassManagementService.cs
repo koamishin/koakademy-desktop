@@ -224,7 +224,7 @@ public sealed class ClassManagementService
         var schedules = scheduleData?.TermScope == "current" ? scheduleData.Schedules ?? [] : [];
         var faculty = facRes.IsSuccess ? (facRes.Data?.Data ?? []) : [];
 
-        var snapshot = BuildWorkspaceSnapshot(classes, rooms, schedules, faculty);
+        var snapshot = await Task.Run(() => BuildWorkspaceSnapshot(classes, rooms, schedules, faculty), ct).ConfigureAwait(false);
 
         if (WorkspaceCache.Count > 16)
         {
@@ -319,12 +319,13 @@ public sealed class ClassManagementService
             .GroupBy(s => s.ClassId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 
-        // Compute pairwise Room & Faculty conflicts across all active campus slots
+        // Compute pairwise Room & Faculty conflicts across active campus slots using
+        // day-bucketed start-time sweep (O(N log N) instead of O(N^2) across all days).
         var roomConflictSlots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var facultyConflictSlots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var classConflictReasons = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
-        var activeSlots = campusSchedules
+        var slotsByDay = campusSchedules
             .Where(s => s.IsActiveSlot)
             .Select(s => (
                 Slot: s,
@@ -332,38 +333,41 @@ public sealed class ClassManagementService
                 StartMin: ScheduleConflictEngine.ParseTimeToMinutes(s.StartTime24 ?? s.StartTime),
                 EndMin: ScheduleConflictEngine.ParseTimeToMinutes(s.EndTime24 ?? s.EndTime)))
             .Where(x => !string.IsNullOrEmpty(x.Day) && x.StartMin >= 0 && x.EndMin > x.StartMin)
-            .ToList();
+            .GroupBy(x => x.Day, StringComparer.OrdinalIgnoreCase);
 
-        for (var i = 0; i < activeSlots.Count; i++)
+        foreach (var dayGroup in slotsByDay)
         {
-            var a = activeSlots[i];
-            for (var j = i + 1; j < activeSlots.Count; j++)
+            var daySlots = dayGroup.OrderBy(x => x.StartMin).ThenBy(x => x.EndMin).ToList();
+            for (var i = 0; i < daySlots.Count; i++)
             {
-                var b = activeSlots[j];
-                if (string.Equals(a.Slot.ClassId, b.Slot.ClassId, StringComparison.OrdinalIgnoreCase)) continue;
-                if (!string.Equals(a.Day, b.Day, StringComparison.OrdinalIgnoreCase)) continue;
-                if (Math.Max(a.StartMin, b.StartMin) >= Math.Min(a.EndMin, b.EndMin)) continue;
-
-                // Room double-booking check (only non-online slots with same room)
-                if (!a.Slot.IsOnline && !b.Slot.IsOnline && SameRoom(a.Slot, b.Slot))
+                var a = daySlots[i];
+                for (var j = i + 1; j < daySlots.Count; j++)
                 {
-                    roomConflictSlots.Add(a.Slot.Id);
-                    roomConflictSlots.Add(b.Slot.Id);
-                    AddReason(classConflictReasons, a.Slot.ClassId,
-                        $"Room clash ({a.Slot.RoomName}) with {b.Slot.SubjectCode} Sec {b.Slot.Section} ({a.Day[..3]} {a.Slot.TimeRange})");
-                    AddReason(classConflictReasons, b.Slot.ClassId,
-                        $"Room clash ({b.Slot.RoomName}) with {a.Slot.SubjectCode} Sec {a.Slot.Section} ({a.Day[..3]} {b.Slot.TimeRange})");
-                }
+                    var b = daySlots[j];
+                    if (b.StartMin >= a.EndMin) break;
+                    if (string.Equals(a.Slot.ClassId, b.Slot.ClassId, StringComparison.OrdinalIgnoreCase)) continue;
 
-                // Faculty double-booking check
-                if (SameFaculty(a.Slot, b.Slot))
-                {
-                    facultyConflictSlots.Add(a.Slot.Id);
-                    facultyConflictSlots.Add(b.Slot.Id);
-                    AddReason(classConflictReasons, a.Slot.ClassId,
-                        $"Faculty clash ({a.Slot.FacultyName}) with {b.Slot.SubjectCode} Sec {b.Slot.Section} ({a.Day[..3]})");
-                    AddReason(classConflictReasons, b.Slot.ClassId,
-                        $"Faculty clash ({b.Slot.FacultyName}) with {a.Slot.SubjectCode} Sec {a.Slot.Section} ({a.Day[..3]})");
+                    // Room double-booking check (only non-online slots with same room)
+                    if (!a.Slot.IsOnline && !b.Slot.IsOnline && SameRoom(a.Slot, b.Slot))
+                    {
+                        roomConflictSlots.Add(a.Slot.Id);
+                        roomConflictSlots.Add(b.Slot.Id);
+                        AddReason(classConflictReasons, a.Slot.ClassId,
+                            $"Room clash ({a.Slot.RoomName}) with {b.Slot.SubjectCode} Sec {b.Slot.Section} ({a.Day[..3]} {a.Slot.TimeRange})");
+                        AddReason(classConflictReasons, b.Slot.ClassId,
+                            $"Room clash ({b.Slot.RoomName}) with {a.Slot.SubjectCode} Sec {a.Slot.Section} ({a.Day[..3]} {b.Slot.TimeRange})");
+                    }
+
+                    // Faculty double-booking check
+                    if (SameFaculty(a.Slot, b.Slot))
+                    {
+                        facultyConflictSlots.Add(a.Slot.Id);
+                        facultyConflictSlots.Add(b.Slot.Id);
+                        AddReason(classConflictReasons, a.Slot.ClassId,
+                            $"Faculty clash ({a.Slot.FacultyName}) with {b.Slot.SubjectCode} Sec {b.Slot.Section} ({a.Day[..3]})");
+                        AddReason(classConflictReasons, b.Slot.ClassId,
+                            $"Faculty clash ({b.Slot.FacultyName}) with {a.Slot.SubjectCode} Sec {a.Slot.Section} ({a.Day[..3]})");
+                    }
                 }
             }
         }
@@ -711,7 +715,8 @@ public sealed class ClassManagementService
     public async Task<ApiResult<ClassDossierBundle>> GetClassDossierAsync(
         int classId,
         bool forceRefresh = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool forceRefreshWorkspace = false)
     {
         if (IsOfflinePreview)
         {
@@ -762,9 +767,9 @@ public sealed class ClassManagementService
         var postsTask = SendGetAsync($"/api/class-posts/class/{classId}?per_page=50", ClassManagementJsonContext.Default.ClassPostCollectionEnvelope, ct);
         var statsTask = SendGetAsync($"/api/class-enrollments/class/{classId}/statistics", ClassManagementJsonContext.Default.ClassGradeStatisticsEnvelope, ct);
         var releaseTask = SendGetAsync(ClassGradePublication.StatusPath(classId), ClassManagementJsonContext.Default.ClassGradeReleaseStatusEnvelope, ct);
-        var workspaceTask = GetWorkspaceSnapshotAsync(forceRefresh: forceRefresh, ct: ct);
+        var workspaceTask = GetWorkspaceSnapshotAsync(forceRefresh: forceRefreshWorkspace, ct: ct);
 
-        await Task.WhenAll(detailTask, enrollmentsTask, postsTask, statsTask, releaseTask, workspaceTask);
+        await Task.WhenAll(detailTask, enrollmentsTask, postsTask, statsTask, releaseTask, workspaceTask).ConfigureAwait(false);
 
         var detailRes = await detailTask;
         var enrollmentsRes = await enrollmentsTask;

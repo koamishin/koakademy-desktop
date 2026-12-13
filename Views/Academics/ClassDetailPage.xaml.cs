@@ -32,6 +32,8 @@ public sealed partial class ClassDetailPage : Page
 
     private int _classId;
     private string _initialTab = "roster";
+    private string _activeTab = "roster";
+    private readonly HashSet<string> _renderedTabs = new(StringComparer.OrdinalIgnoreCase);
     private ClassDossierBundle? _bundle;
     private readonly ClassDossierLoad _dossierLoad = new();
 
@@ -51,7 +53,13 @@ public sealed partial class ClassDetailPage : Page
         _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         Loaded += ClassDetailPage_Loaded;
-        ActualThemeChanged += (_, _) => RenderAll();
+        ActualThemeChanged += (_, _) =>
+        {
+            if (!App.Services.GetRequiredService<ThemeService>().IsRefreshingTheme)
+            {
+                RenderAll();
+            }
+        };
     }
 
     private bool IsShowingClass(int classId) =>
@@ -110,7 +118,7 @@ public sealed partial class ClassDetailPage : Page
         base.OnNavigatedFrom(e);
     }
 
-    private async Task LoadDossierAsync(bool forceRefresh, int? targetClassId = null)
+    private async Task LoadDossierAsync(bool forceRefresh, int? targetClassId = null, bool forceRefreshWorkspace = false)
     {
         var requestedClassId = targetClassId ?? _classId;
         if (requestedClassId <= 0 || _dossierLoad.IsPending) return;
@@ -119,7 +127,10 @@ public sealed partial class ClassDetailPage : Page
         SetDossierLoading(true);
         try
         {
-            var res = await _classService.GetClassDossierAsync(requestedClassId, forceRefresh);
+            var res = await _classService.GetClassDossierAsync(
+                requestedClassId,
+                forceRefresh,
+                forceRefreshWorkspace: forceRefreshWorkspace);
             if (!_dossierLoad.IsCurrent(request)) return;
 
             if (!res.IsSuccess || res.Data is null)
@@ -274,11 +285,32 @@ public sealed partial class ClassDetailPage : Page
         RailBuildingText.Text = string.IsNullOrWhiteSpace(d.Building) ? (d.DeliveryMode ?? "Main Campus") : d.Building;
 
         RenderRailSchedules();
-        RenderRosterTab();
-        RenderScheduleTab();
-        RenderGradesTab();
-        RenderPostsTab();
-        RenderAnalyticsTab();
+        _renderedTabs.Clear();
+        EnsureActiveTabRendered(_activeTab);
+    }
+
+    private void EnsureActiveTabRendered(string tag)
+    {
+        if (_bundle is null || !_renderedTabs.Add(tag)) return;
+
+        switch (tag)
+        {
+            case "schedule":
+                RenderScheduleTab();
+                break;
+            case "grades":
+                RenderGradesTab();
+                break;
+            case "posts":
+                RenderPostsTab();
+                break;
+            case "analytics":
+                RenderAnalyticsTab();
+                break;
+            default:
+                RenderRosterTab();
+                break;
+        }
     }
 
     // ───────────────────────────────────────────────────────────────────────
@@ -593,7 +625,7 @@ public sealed partial class ClassDetailPage : Page
                                 const string ok = "Schedule slot removed.";
                                 progress.CompleteSuccess("Slot Removed", ok);
                                 SetLocalFeedback(ok, InfoBarSeverity.Success);
-                                await LoadDossierAsync(forceRefresh: true);
+                                await LoadDossierAsync(forceRefresh: true, forceRefreshWorkspace: true);
                             }
                             else
                             {
@@ -1002,11 +1034,13 @@ public sealed partial class ClassDetailPage : Page
 
     private void UpdateVisibleTabPanel(string tag)
     {
-        RosterTabPanel.Visibility = tag == "roster" ? Visibility.Visible : Visibility.Collapsed;
-        ScheduleTabPanel.Visibility = tag == "schedule" ? Visibility.Visible : Visibility.Collapsed;
-        GradesTabPanel.Visibility = tag == "grades" ? Visibility.Visible : Visibility.Collapsed;
-        PostsTabPanel.Visibility = tag == "posts" ? Visibility.Visible : Visibility.Collapsed;
-        AnalyticsTabPanel.Visibility = tag == "analytics" ? Visibility.Visible : Visibility.Collapsed;
+        _activeTab = string.IsNullOrWhiteSpace(tag) ? "roster" : tag;
+        RosterTabPanel.Visibility = _activeTab == "roster" ? Visibility.Visible : Visibility.Collapsed;
+        ScheduleTabPanel.Visibility = _activeTab == "schedule" ? Visibility.Visible : Visibility.Collapsed;
+        GradesTabPanel.Visibility = _activeTab == "grades" ? Visibility.Visible : Visibility.Collapsed;
+        PostsTabPanel.Visibility = _activeTab == "posts" ? Visibility.Visible : Visibility.Collapsed;
+        AnalyticsTabPanel.Visibility = _activeTab == "analytics" ? Visibility.Visible : Visibility.Collapsed;
+        EnsureActiveTabRendered(_activeTab);
     }
 
     private void RosterSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -1026,10 +1060,10 @@ public sealed partial class ClassDetailPage : Page
     private void AccelRefresh_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         args.Handled = true;
-        _ = LoadDossierAsync(forceRefresh: true);
+        _ = LoadDossierAsync(forceRefresh: true, forceRefreshWorkspace: true);
     }
 
-    private async void RefreshBtn_Click(object sender, RoutedEventArgs e) => await LoadDossierAsync(forceRefresh: true);
+    private async void RefreshBtn_Click(object sender, RoutedEventArgs e) => await LoadDossierAsync(forceRefresh: true, forceRefreshWorkspace: true);
 
     private async void OpenWebPortalBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -1586,7 +1620,7 @@ public sealed partial class ClassDetailPage : Page
         if (await dlg.ShowAsync() == ContentDialogResult.Primary && saved)
         {
             ShowFeedback(editing ? "Schedule slot updated." : "Added weekly schedule slot.", InfoBarSeverity.Success);
-            await LoadDossierAsync(forceRefresh: true);
+            await LoadDossierAsync(forceRefresh: true, forceRefreshWorkspace: true);
         }
     }
 

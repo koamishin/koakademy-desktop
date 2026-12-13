@@ -43,23 +43,31 @@ public sealed partial class AdminOverviewPage : Page
     private async void AdminOverviewPage_Loaded(object sender, RoutedEventArgs e)
     {
         _session.ContextChanged += Session_ContextChanged;
-        _session.SessionChanged += Session_ContextChanged;
         await LoadDashboardAsync();
     }
 
     private void AdminOverviewPage_Unloaded(object sender, RoutedEventArgs e)
     {
         _session.ContextChanged -= Session_ContextChanged;
-        _session.SessionChanged -= Session_ContextChanged;
     }
 
     private void AdminOverviewPage_ActualThemeChanged(FrameworkElement sender, object args)
     {
+        if (App.Services.GetRequiredService<ThemeService>().IsRefreshingTheme)
+        {
+            return;
+        }
+
         RenderWorkspacePanels();
     }
 
     private void Session_ContextChanged(object? sender, EventArgs e)
     {
+        if (_session.ConnectionState == ConnectionState.Offline)
+        {
+            return;
+        }
+
         DispatcherQueue.TryEnqueue(async () => await LoadDashboardAsync());
     }
 

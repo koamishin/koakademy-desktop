@@ -152,11 +152,14 @@ public sealed partial class EnrollmentsPage : Page
         if (hadWarmCache && warmWorkspace is not null)
         {
             ApplyWorkspaceResult(warmWorkspace);
+            await LoadOptionsAsync();
         }
-
-        await Task.WhenAll(
-            LoadOptionsAsync(),
-            LoadDataAsync(isSoftRefresh: hadWarmCache));
+        else
+        {
+            await Task.WhenAll(
+                LoadOptionsAsync(),
+                LoadDataAsync(isSoftRefresh: false));
+        }
     }
 
     private void EnrollmentsPage_Unloaded(object sender, RoutedEventArgs e)
@@ -168,6 +171,11 @@ public sealed partial class EnrollmentsPage : Page
 
     private void Session_ContextChanged(object? sender, EventArgs e)
     {
+        if (_session.ConnectionState == ConnectionState.Offline)
+        {
+            return;
+        }
+
         DispatcherQueue.TryEnqueue(async () =>
         {
             SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";

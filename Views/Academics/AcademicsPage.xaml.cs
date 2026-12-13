@@ -198,13 +198,15 @@ public sealed partial class AcademicsPage : Page
             _pendingInitialQuery = null;
         }
 
-        // Instant paint from memory cache if warm
+        // Instant paint from memory cache if warm; avoid immediate duplicate reload
         if (_classService.TryGetCachedWorkspace(out var cached) && cached is not null)
         {
             ApplySnapshot(cached);
         }
-
-        await LoadWorkspaceAsync(forceRefresh: false, isSoftRefresh: _snapshot is not null);
+        else
+        {
+            await LoadWorkspaceAsync(forceRefresh: false, isSoftRefresh: false);
+        }
 
         if (!string.IsNullOrWhiteSpace(_pendingOpenClassId))
         {
@@ -231,6 +233,11 @@ public sealed partial class AcademicsPage : Page
 
     private void AcademicsPage_ActualThemeChanged(FrameworkElement sender, object args)
     {
+        if (App.Services.GetRequiredService<ThemeService>().IsRefreshingTheme)
+        {
+            return;
+        }
+
         RenderCurrentView();
         if (_activeStudioClassId.HasValue)
         {
@@ -240,6 +247,11 @@ public sealed partial class AcademicsPage : Page
 
     private void Session_ContextChanged(object? sender, EventArgs e)
     {
+        if (_session.ConnectionState == ConnectionState.Offline)
+        {
+            return;
+        }
+
         DispatcherQueue.TryEnqueue(async () =>
         {
             UpdateHeaderContext();
