@@ -4,6 +4,16 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0] - 2026-12-13
+
+### Added
+- **Seamless Automatic Background Update Checks**: Separated silent startup update checks from manual checks so the app checks for updates in the background without blocking startup or showing intrusive dialogs when up to date or offline, deferring prompts cleanly until active modals, lock screens, or tray states clear.
+- **Redesigned Fluent 2 Update Prompt (`UpdateAvailableDialog`)**: Upgraded the update dialog with a polished hero header (`NEW UPDATE` badge, release date, installer/size pill, and version jump badge), concise release highlights condensed via `UpdateSummaryFormatter`, subtle **Release notes** and **Skip this version** links, clear **Update** and **Later** actions, and smooth in-dialog download/install progress.
+- **Update Workflow Contract Test Suite**: Added 138 automated checks covering automatic/manual update evaluation, release-note summarization, cancellation/timeouts, and download URL security, wired into CI.
+
+### Fixed
+- **Update Download Cancellation & Cleanup**: Hardened download cancellation handling (`IsCancelled`) and ensured partial `*.downloading` installer files are cleaned up cleanly on cancel or failure.
+
 ## [0.25.0] - 2026-12-13
 
 ### Added
