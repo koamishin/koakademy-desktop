@@ -4,6 +4,16 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.0] - 2026-12-13
+
+### Changed
+- **Authentic Fluent UI 2 Main Shell & Restrained Monochrome Iconography**: Replaced the 9-color icon overrides across the TitleBar, sidebar `NavigationView`, `TabView`, Quick Search, Settings rail, Profile, and core admin workspaces with clean Windows 11 monochrome glyphs driven by WinUI 3's native visual states, while reserving calm Fluent 2 semantic colors strictly for real status indicators and alerts.
+- **Layered Fluent 2 Surfaces, Elevation & Smooth Navigation**: Upgraded design tokens to translucent layered surfaces that let `Mica`/`Acrylic` depth breathe through, based `KoPrimaryButtonStyle` on WinUI 3's `AccentButtonStyle`, added quiet ghost toolbar buttons (`KoSubtleButtonStyle` / `KoIconButtonStyle`), added `ThemeShadow` elevation to Quick Search, Shift-Lock, and Sign-In cards, unified Dashboard program bars to a tiered accent ramp, and enabled smooth `EntranceNavigationTransitionInfo` transitions without per-navigation visual-tree walks.
+
+### Fixed
+- **Enrollments Filter Search Clipping**: Switched the Enrollments stage `SelectorBar` to sleek text-only tabs so the inline student search box renders cleanly without horizontal squishing.
+- **Academics Room Badge Clipping & Sign-In Backdrop Bleed**: Wrapped the room/capacity badge line in `FlowWrapPanel` so `Room Full` pills wrap instead of clipping, and removed unblurred negative-margin background ellipses from Sign-In and Shift-Lock overlays.
+
 ## [0.26.0] - 2026-12-13
 
 ### Added
