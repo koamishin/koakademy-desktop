@@ -305,13 +305,16 @@ public sealed partial class AdminOverviewPage : Page
 
         var maxCount = Math.Max(1, groups[0].Count());
         var monoFont = new FontFamily("Cascadia Mono, Consolas");
+        var accentBrush = BrushOf("KoBrandAccentBrush");
+        var rank = 0;
 
         foreach (var grp in groups)
         {
             var count = grp.Count();
             var sharePct = (int)Math.Round((double)count / activeItems.Count * 100);
             var barRatio = Math.Clamp((double)count / maxCount, 0.08, 1.0);
-            var (_, fgBrush) = EnterpriseVisualHelper.GetProgramPalette(this, grp.Key);
+            var barOpacity = Math.Max(0.36, 1.0 - (rank * 0.16));
+            rank++;
 
             var row = new Grid { ColumnSpacing = 10 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
@@ -321,21 +324,22 @@ public sealed partial class AdminOverviewPage : Page
             var badge = EnterpriseVisualHelper.CreateProgramBadge(this, grp.Key);
             badge.VerticalAlignment = VerticalAlignment.Center;
 
-            var barGrid = new Grid { Height = 8, VerticalAlignment = VerticalAlignment.Center };
+            var barGrid = new Grid { Height = 7, VerticalAlignment = VerticalAlignment.Center };
             barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(barRatio, GridUnitType.Star) });
             barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, 1.0 - barRatio), GridUnitType.Star) });
 
             var track = new Border
             {
-                CornerRadius = new CornerRadius(4),
+                CornerRadius = new CornerRadius(3.5),
                 Background = BrushOf("KoSurfaceSubtleBrush"),
             };
             Grid.SetColumnSpan(track, 2);
 
             var fill = new Border
             {
-                CornerRadius = new CornerRadius(4),
-                Background = fgBrush,
+                CornerRadius = new CornerRadius(3.5),
+                Background = accentBrush,
+                Opacity = barOpacity,
             };
             Grid.SetColumn(fill, 0);
 

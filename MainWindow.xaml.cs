@@ -1447,7 +1447,7 @@ public sealed partial class MainWindow : Window
             Content = text,
             FontSize = 11.5,
             FontWeight = FontWeights.SemiBold,
-            Opacity = 0.78,
+            Opacity = 0.65,
         };
     }
 
@@ -1462,7 +1462,11 @@ public sealed partial class MainWindow : Window
         {
             Content = label,
             Tag = tag,
-            Icon = SemanticIconHelper.CreateIcon(glyph, SemanticIconHelper.GetNavTone(tag), 15),
+            Icon = new FontIcon
+            {
+                Glyph = glyph,
+                FontSize = 15,
+            },
         };
 
         if (!string.IsNullOrWhiteSpace(tooltip))
@@ -1585,7 +1589,7 @@ public sealed partial class MainWindow : Window
             WorkspaceTabView.SelectedItem = tabItem;
         }
 
-        frame.Navigate(pageType, parameter);
+        frame.Navigate(pageType, parameter, EnterpriseVisualHelper.CreateNavigationTransition());
         UpdateTabClosableStates();
         SyncChromeForActiveTab();
         PersistOpenTabRoutes();
@@ -2813,7 +2817,7 @@ public sealed partial class MainWindow : Window
         active.PageType = pageType;
         active.Parameter = parameter;
         UpdateTabVisuals(active);
-        active.Frame.Navigate(pageType, parameter);
+        active.Frame.Navigate(pageType, parameter, EnterpriseVisualHelper.CreateNavigationTransition());
         SyncChromeForActiveTab();
     }
 
@@ -2925,7 +2929,6 @@ public sealed partial class MainWindow : Window
     {
         var isDark = RootLayout.ActualTheme == ElementTheme.Dark;
         ThemeToggleGlyph.Glyph = isDark ? "\uE706" : "\uE708";
-        SemanticIconHelper.ApplyTone(ThemeToggleGlyph, isDark ? SemanticIconTone.Amber : SemanticIconTone.Indigo);
     }
 
     private void TitleBar_PaneToggleRequested(TitleBar sender, object args)
@@ -3867,19 +3870,6 @@ public sealed partial class MainWindow : Window
         for (var i = 0; i < _quickSearchItems.Count; i++)
         {
             var item = _quickSearchItems[i];
-            var (softBg, fgKey) = item.Kind switch
-            {
-                "Student" => ("KoInfoSoftBrush", "KoInfoBrush"),
-                "Enrollment" => ("KoWarningSoftBrush", "KoWarningBrush"),
-                "Class" => ("KoSuccessSoftBrush", "KoSuccessBrush"),
-                "Faculty" => ("KoSuccessSoftBrush", "KoSuccessBrush"),
-                "User" => ("KoBrandAccentSoftBrush", "KoBrandAccentBrush"),
-                "Course" or "Subject" => ("KoInfoSoftBrush", "KoInfoBrush"),
-                "Action" => ("KoBrandAccentSoftBrush", "KoBrandAccentBrush"),
-                "Context" => ("KoInfoSoftBrush", "KoInfoBrush"),
-                _ => ("KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"),
-            };
-
             var row = new Grid
             {
                 ColumnSpacing = 10,
@@ -3897,7 +3887,12 @@ public sealed partial class MainWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var tile = EnterpriseVisualHelper.CreateCategoryTile(RootLayout, item.Glyph, softBg, fgKey, size: 30);
+            var tile = EnterpriseVisualHelper.CreateCategoryTile(
+                RootLayout,
+                item.Glyph,
+                "KoSurfaceSubtleBrush",
+                "TextFillColorPrimaryBrush",
+                size: 30);
 
             var textStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
             textStack.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(RootLayout, item.Title, query, fontSize: 13, baseWeight: FontWeights.SemiBold));
@@ -3935,13 +3930,15 @@ public sealed partial class MainWindow : Window
                 Padding = new Thickness(7, 2, 7, 2),
                 CornerRadius = new CornerRadius(4),
                 VerticalAlignment = VerticalAlignment.Center,
-                Background = BrushOf(softBg),
+                Background = BrushOf("KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                BorderThickness = new Thickness(1),
                 Child = new TextBlock
                 {
                     Text = item.Kind,
                     FontSize = 10.5,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = BrushOf(fgKey),
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
                 },
             });
 

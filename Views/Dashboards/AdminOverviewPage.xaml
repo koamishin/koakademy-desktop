@@ -56,7 +56,7 @@
                         AutomationProperties.Name="Open Bulk Enrollment"
                         Click="OpenBatch_Click">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon FontSize="12" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE8FD;" />
+                            <FontIcon FontSize="12" Glyph="&#xE8FD;" />
                             <TextBlock FontSize="12.5" Text="Bulk Enrollment" />
                         </StackPanel>
                     </Button>
@@ -73,13 +73,11 @@
                     </Button>
                     <Button
                         x:Name="RefreshButton"
-                        Width="32"
-                        Height="32"
-                        Padding="0"
                         AutomationProperties.Name="Refresh Overview"
                         Click="RefreshButton_Click"
+                        Style="{StaticResource KoIconButtonStyle}"
                         ToolTipService.ToolTip="Refresh (F5)">
-                        <FontIcon FontSize="13" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" />
+                        <FontIcon FontSize="13.5" Glyph="&#xE72C;" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -311,7 +309,7 @@
                                         Click="NewEnrollment_Click"
                                         CornerRadius="6">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon FontSize="13" Foreground="{ThemeResource KoBrandAccentBrush}" Glyph="&#xE710;" />
+                                            <FontIcon FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE710;" />
                                             <TextBlock FontSize="12" FontWeight="SemiBold" Text="New Enrollment" />
                                         </StackPanel>
                                     </Button>
@@ -326,7 +324,7 @@
                                         Click="OpenBatch_Click"
                                         CornerRadius="6">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon FontSize="13" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE8FD;" />
+                                            <FontIcon FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE8FD;" />
                                             <TextBlock FontSize="12" FontWeight="SemiBold" Text="Bulk Enrollment" />
                                         </StackPanel>
                                     </Button>
@@ -341,7 +339,7 @@
                                         Click="OpenWaitlists_Click"
                                         CornerRadius="6">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon FontSize="13" Foreground="{ThemeResource KoWarningBrush}" Glyph="&#xE916;" />
+                                            <FontIcon FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE916;" />
                                             <TextBlock FontSize="12" FontWeight="SemiBold" Text="Waitlists" />
                                         </StackPanel>
                                     </Button>
@@ -356,7 +354,7 @@
                                         Click="OpenPeriod_Click"
                                         CornerRadius="6">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon FontSize="13" Foreground="{ThemeResource KoSuccessBrush}" Glyph="&#xE787;" />
+                                            <FontIcon FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE787;" />
                                             <TextBlock FontSize="12" FontWeight="SemiBold" Text="Enrollment Period" />
                                         </StackPanel>
                                     </Button>

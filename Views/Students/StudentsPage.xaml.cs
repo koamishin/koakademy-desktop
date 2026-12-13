@@ -2250,13 +2250,20 @@ public sealed partial class StudentsPage : Page
                 Margin = new Thickness(10, 9, 10, 8),
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            labelRow.Children.Add(SemanticIconHelper.CreateIcon(glyph, tone, 11.5));
+            var tabForeground = BrushOf(active ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush");
+            labelRow.Children.Add(new FontIcon
+            {
+                Glyph = glyph,
+                FontSize = 11.5,
+                Foreground = active ? BrushOf("KoBrandAccentTextBrush") : BrushOf("TextFillColorSecondaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
             labelRow.Children.Add(new TextBlock
             {
                 Text = label,
                 FontSize = 12.5,
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = BrushOf(active ? "KoBrandAccentTextBrush" : "TextFillColorSecondaryBrush"),
+                Foreground = tabForeground,
             });
             content.Children.Add(labelRow);
             content.Children.Add(new Border

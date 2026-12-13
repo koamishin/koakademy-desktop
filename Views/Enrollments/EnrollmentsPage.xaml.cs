@@ -601,7 +601,14 @@ public sealed partial class EnrollmentsPage : Page
                     Height = 26,
                     Padding = new Thickness(0),
                     CornerRadius = new CornerRadius(4),
-                    Content = SemanticIconHelper.CreateIcon("\uE70F", SemanticIconTone.Amber, 11),
+                    Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                    BorderThickness = new Thickness(0),
+                    Content = new FontIcon
+                    {
+                        Glyph = "\uE70F",
+                        FontSize = 11.5,
+                        Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                    },
                 };
                 ToolTipService.SetToolTip(editBtn, "Edit Enrollment");
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(editBtn, $"Edit {item.StudentName}");

@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
 using Windows.UI.Text;
@@ -12,6 +13,13 @@ namespace KoAkademyDesktop.Services.Theming;
 public static class EnterpriseVisualHelper
 {
     public static bool ReduceAnimations { get; set; }
+
+    public static NavigationTransitionInfo CreateNavigationTransition()
+    {
+        return ReduceAnimations
+            ? new SuppressNavigationTransitionInfo()
+            : new EntranceNavigationTransitionInfo();
+    }
 
     public static void AttachSmoothOpacityTransition(UIElement element, int durationMs = 170)
     {
@@ -99,8 +107,8 @@ public static class EnterpriseVisualHelper
     }
 
     /// <summary>
-    /// Deterministic, theme-aware subtle palette for degree program codes (BSCS, BSIT, BSA, BSBA, BSEE, etc.)
-    /// so rows are visually distinguishable at a glance in both Light and Dark themes.
+    /// Calm, desaturated Fluent 2 tonal palette for program visualizations so charts stay
+    /// visually distinguishable without introducing distracting neon colors.
     /// </summary>
     public static (SolidColorBrush Background, SolidColorBrush Foreground) GetProgramPalette(FrameworkElement scope, string? programCode)
     {
@@ -119,60 +127,49 @@ public static class EnterpriseVisualHelper
 
         return bucket switch
         {
-            // Blue / Indigo
+            // Muted Slate Blue
             0 => isDark
-                ? (new SolidColorBrush(Color.FromArgb(0x28, 0x3B, 0x82, 0xF6)), new SolidColorBrush(Color.FromArgb(0xFF, 0x93, 0xC5, 0xFD)))
-                : (new SolidColorBrush(Color.FromArgb(0x18, 0x25, 0x63, 0xEB)), new SolidColorBrush(Color.FromArgb(0xFF, 0x1D, 0x4E, 0xD8))),
-            // Teal / Cyan
+                ? (new SolidColorBrush(Color.FromArgb(0x20, 0x60, 0xA5, 0xFA)), new SolidColorBrush(Color.FromArgb(0xFF, 0x8F, 0xB8, 0xE8)))
+                : (new SolidColorBrush(Color.FromArgb(0x14, 0x2B, 0x5B, 0x84)), new SolidColorBrush(Color.FromArgb(0xFF, 0x2B, 0x5B, 0x84))),
+            // Muted Sage Teal
             1 => isDark
-                ? (new SolidColorBrush(Color.FromArgb(0x28, 0x14, 0xB8, 0xA6)), new SolidColorBrush(Color.FromArgb(0xFF, 0x5E, 0xEA, 0xD4)))
-                : (new SolidColorBrush(Color.FromArgb(0x18, 0x0D, 0x94, 0x88)), new SolidColorBrush(Color.FromArgb(0xFF, 0x0F, 0x76, 0x6E))),
-            // Amber
+                ? (new SolidColorBrush(Color.FromArgb(0x20, 0x5E, 0xB8, 0xB0)), new SolidColorBrush(Color.FromArgb(0xFF, 0x7E, 0xC4, 0xBC)))
+                : (new SolidColorBrush(Color.FromArgb(0x14, 0x2C, 0x6E, 0x6B)), new SolidColorBrush(Color.FromArgb(0xFF, 0x2C, 0x6E, 0x6B))),
+            // Muted Warm Sand
             2 => isDark
-                ? (new SolidColorBrush(Color.FromArgb(0x28, 0xF5, 0x9E, 0x0B)), new SolidColorBrush(Color.FromArgb(0xFF, 0xFC, 0xD3, 0x4D)))
-                : (new SolidColorBrush(Color.FromArgb(0x1E, 0xD9, 0x77, 0x06)), new SolidColorBrush(Color.FromArgb(0xFF, 0xB4, 0x53, 0x09))),
-            // Violet / Purple
+                ? (new SolidColorBrush(Color.FromArgb(0x20, 0xD9, 0xA8, 0x6C)), new SolidColorBrush(Color.FromArgb(0xFF, 0xDC, 0xB3, 0x7A)))
+                : (new SolidColorBrush(Color.FromArgb(0x16, 0x8A, 0x5D, 0x26)), new SolidColorBrush(Color.FromArgb(0xFF, 0x8A, 0x5D, 0x26))),
+            // Muted Slate Violet
             3 => isDark
-                ? (new SolidColorBrush(Color.FromArgb(0x28, 0xA8, 0x55, 0xF7)), new SolidColorBrush(Color.FromArgb(0xFF, 0xD8, 0xB4, 0xFE)))
-                : (new SolidColorBrush(Color.FromArgb(0x18, 0x93, 0x33, 0xEA)), new SolidColorBrush(Color.FromArgb(0xFF, 0x7E, 0x22, 0xCE))),
-            // Emerald
+                ? (new SolidColorBrush(Color.FromArgb(0x20, 0xA5, 0x94, 0xD1)), new SolidColorBrush(Color.FromArgb(0xFF, 0xB7, 0xA8, 0xDE)))
+                : (new SolidColorBrush(Color.FromArgb(0x14, 0x5E, 0x4E, 0x8C)), new SolidColorBrush(Color.FromArgb(0xFF, 0x5E, 0x4E, 0x8C))),
+            // Muted Forest Sage
             _ => isDark
-                ? (new SolidColorBrush(Color.FromArgb(0x28, 0x10, 0xB9, 0x81)), new SolidColorBrush(Color.FromArgb(0xFF, 0x6E, 0xE7, 0xB7)))
-                : (new SolidColorBrush(Color.FromArgb(0x18, 0x05, 0x96, 0x69)), new SolidColorBrush(Color.FromArgb(0xFF, 0x04, 0x78, 0x57))),
+                ? (new SolidColorBrush(Color.FromArgb(0x20, 0x73, 0xB8, 0x8D)), new SolidColorBrush(Color.FromArgb(0xFF, 0x8A, 0xC7, 0x9F)))
+                : (new SolidColorBrush(Color.FromArgb(0x14, 0x2F, 0x6F, 0x4E)), new SolidColorBrush(Color.FromArgb(0xFF, 0x2F, 0x6F, 0x4E))),
         };
     }
 
     public static Border CreateProgramBadge(FrameworkElement scope, string? programCode, string? highlightQuery = null)
     {
         var code = string.IsNullOrWhiteSpace(programCode) ? "—" : programCode.Trim();
-        var (bg, fg) = GetProgramPalette(scope, code);
-
-        var text = BuildHighlightedText(scope, code, highlightQuery, fontSize: 11, baseWeight: FontWeights.SemiBold);
-        if (text.Inlines.Count == 0)
-        {
-            text.Foreground = fg;
-        }
-        else
-        {
-            text.Foreground = fg;
-        }
+        var text = BuildHighlightedText(
+            scope,
+            code,
+            highlightQuery,
+            fontSize: 11,
+            baseWeight: FontWeights.SemiBold,
+            defaultFgKey: "TextFillColorPrimaryBrush");
 
         return new Border
         {
             Padding = new Thickness(7, 2, 7, 2),
             CornerRadius = new CornerRadius(4),
             HorizontalAlignment = HorizontalAlignment.Left,
-            Background = bg,
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 5,
-                Children =
-                {
-                    new Ellipse { Width = 5.5, Height = 5.5, Fill = fg, VerticalAlignment = VerticalAlignment.Center },
-                    text,
-                },
-            },
+            Background = ThemeBrushHelper.GetBrush(scope, "KoSurfaceSubtleBrush"),
+            BorderBrush = ThemeBrushHelper.GetBrush(scope, "KoHairlineBorderBrush"),
+            BorderThickness = new Thickness(1),
+            Child = text,
         };
     }
 

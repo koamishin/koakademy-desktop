@@ -54,14 +54,12 @@
 
                     <Button
                         Grid.Column="1"
-                        Width="32"
-                        Height="32"
-                        Padding="0"
                         VerticalAlignment="Center"
                         AutomationProperties.Name="Refresh Administration"
                         Click="RefreshButton_Click"
+                        Style="{StaticResource KoIconButtonStyle}"
                         ToolTipService.ToolTip="Refresh (F5)">
-                        <FontIcon FontSize="13" Glyph="&#xE72C;" />
+                        <FontIcon FontSize="13.5" Glyph="&#xE72C;" />
                     </Button>
                 </Grid>
             </Border>
@@ -83,22 +81,22 @@
                         SelectionChanged="FilterSelectorBar_SelectionChanged">
                         <SelectorBarItem IsSelected="True" Tag="all" Text="All">
                             <SelectorBarItem.Icon>
-                                <FontIcon Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE716;" />
+                                <FontIcon Glyph="&#xE716;" />
                             </SelectorBarItem.Icon>
                         </SelectorBarItem>
                         <SelectorBarItem Tag="online" Text="Online">
                             <SelectorBarItem.Icon>
-                                <FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE930;" />
+                                <FontIcon Glyph="&#xE930;" />
                             </SelectorBarItem.Icon>
                         </SelectorBarItem>
                         <SelectorBarItem Tag="admin" Text="Admins">
                             <SelectorBarItem.Icon>
-                                <FontIcon Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xEA18;" />
+                                <FontIcon Glyph="&#xEA18;" />
                             </SelectorBarItem.Icon>
                         </SelectorBarItem>
                         <SelectorBarItem Tag="suspended" Text="Suspended">
                             <SelectorBarItem.Icon>
-                                <FontIcon Foreground="{ThemeResource KoIconRoseBrush}" Glyph="&#xECE4;" />
+                                <FontIcon Glyph="&#xECE4;" />
                             </SelectorBarItem.Icon>
                         </SelectorBarItem>
                     </SelectorBar>

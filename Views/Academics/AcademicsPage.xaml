@@ -34,14 +34,16 @@
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                         <Border
-                            Width="38"
-                            Height="38"
-                            Background="{ThemeResource KoBrandAccentSoftBrush}"
+                            Width="36"
+                            Height="36"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="1"
                             CornerRadius="8"
                             VerticalAlignment="Center">
                             <FontIcon
-                                FontSize="17"
-                                Foreground="{ThemeResource KoBrandAccentBrush}"
+                                FontSize="16"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                 Glyph="&#xE82D;" />
                         </Border>
 
@@ -61,7 +63,7 @@
                                     CornerRadius="5"
                                     VerticalAlignment="Center">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon FontSize="10.5" Foreground="{ThemeResource KoBrandAccentBrush}" Glyph="&#xE787;" />
+                                        <FontIcon FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE787;" />
                                         <TextBlock
                                             x:Name="TermBadgeText"
                                             Style="{StaticResource KoMonoTextStyle}"
@@ -113,7 +115,7 @@
                                     AutomationProperties.Name="Faculty Directory"
                                     Click="FacultyModeButton_Click">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE716;" />
+                                        <FontIcon FontSize="11" Glyph="&#xE716;" />
                                         <TextBlock FontSize="11.5" Text="Faculty" />
                                     </StackPanel>
                                 </Button>
@@ -144,7 +146,7 @@
                             Click="SchedulePlannerButton_Click"
                             ToolTipService.ToolTip="Open campus weekly timetable &amp; room utilization planner">
                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" />
+                                <FontIcon FontSize="11.5" Glyph="&#xE787;" />
                                 <TextBlock x:Name="SchedulePlannerButtonText" FontSize="11.5" FontWeight="SemiBold" Text="Schedule Planner" />
                             </StackPanel>
                         </Button>
@@ -167,11 +169,11 @@
                             x:Name="RefreshButton"
                             Width="31"
                             Height="31"
-                            Padding="0"
                             AutomationProperties.Name="Refresh Classes"
                             Click="RefreshButton_Click"
+                            Style="{StaticResource KoIconButtonStyle}"
                             ToolTipService.ToolTip="Refresh (F5)">
-                            <FontIcon FontSize="12.5" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE72C;" />
+                            <FontIcon FontSize="13" Glyph="&#xE72C;" />
                         </Button>
                     </StackPanel>
                 </Grid>
@@ -264,7 +266,7 @@
                                 Click="TriageNeedsFacultyBtn_Click"
                                 CornerRadius="13">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <FontIcon FontSize="10.5" Foreground="{ThemeResource KoWarningBrush}" Glyph="&#xE77B;" />
+                                    <FontIcon FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE77B;" />
                                     <TextBlock FontSize="11" FontWeight="SemiBold" Text="Needs Faculty" />
                                     <TextBlock x:Name="TriageNeedsFacultyCount" Style="{StaticResource KoMonoTextStyle}" FontSize="11" FontWeight="Bold" Text="0" />
                                 </StackPanel>
@@ -278,7 +280,7 @@
                                 Click="TriageNoScheduleBtn_Click"
                                 CornerRadius="13">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <FontIcon FontSize="10.5" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE787;" />
+                                    <FontIcon FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE787;" />
                                     <TextBlock FontSize="11" FontWeight="SemiBold" Text="No Schedule" />
                                     <TextBlock x:Name="TriageNoScheduleCount" Style="{StaticResource KoMonoTextStyle}" FontSize="11" FontWeight="Bold" Text="0" />
                                 </StackPanel>
@@ -292,7 +294,7 @@
                                 Click="TriageOverCapBtn_Click"
                                 CornerRadius="13">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <FontIcon FontSize="10.5" Foreground="{ThemeResource KoDangerBrush}" Glyph="&#xE716;" />
+                                    <FontIcon FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE716;" />
                                     <TextBlock FontSize="11" FontWeight="SemiBold" Text="Over Cap" />
                                     <TextBlock x:Name="TriageOverCapCount" Style="{StaticResource KoMonoTextStyle}" FontSize="11" FontWeight="Bold" Text="0" />
                                 </StackPanel>

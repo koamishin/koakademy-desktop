@@ -9,26 +9,6 @@
     mc:Ignorable="d">
 
     <Grid>
-        <!-- Subtle Ambient Depth Backdrop (Clean, non-intrusive Fluent 2 glow) -->
-        <Grid IsHitTestVisible="False">
-            <Ellipse
-                Width="520"
-                Height="520"
-                Margin="-180,-140,0,0"
-                HorizontalAlignment="Left"
-                VerticalAlignment="Top"
-                Fill="{ThemeResource KoBrandAccentSoftBrush}"
-                Opacity="0.55" />
-            <Ellipse
-                Width="460"
-                Height="460"
-                Margin="0,0,-160,-140"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Bottom"
-                Fill="{ThemeResource KoInfoSoftBrush}"
-                Opacity="0.5" />
-        </Grid>
-
         <ScrollViewer
             HorizontalScrollBarVisibility="Disabled"
             VerticalScrollBarVisibility="Auto">
@@ -38,10 +18,14 @@
                     x:Name="SignInCard"
                     Width="440"
                     Padding="0"
-                    Background="{ThemeResource KoSurfaceCardBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
+                    BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
                     BorderThickness="1"
-                    CornerRadius="16">
+                    CornerRadius="14"
+                    Translation="0,0,32">
+                    <Border.Shadow>
+                        <ThemeShadow />
+                    </Border.Shadow>
                     <Border.RenderTransform>
                         <TranslateTransform x:Name="CardEntranceTransform" Y="0" />
                     </Border.RenderTransform>
@@ -53,7 +37,7 @@
                             Background="{ThemeResource KoToolbarSurfaceBrush}"
                             BorderBrush="{ThemeResource KoHairlineBorderBrush}"
                             BorderThickness="0,0,0,1"
-                            CornerRadius="16,16,0,0">
+                            CornerRadius="14,14,0,0">
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -207,17 +191,17 @@
                                         x:Name="MfaHeroTile"
                                         Width="46"
                                         Height="46"
-                                        Background="{ThemeResource KoInfoSoftBrush}"
-                                        BorderBrush="{ThemeResource KoIconIndigoBrush}"
+                                        Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                         BorderThickness="1"
-                                        CornerRadius="12"
+                                        CornerRadius="10"
                                         Visibility="Collapsed">
                                         <FontIcon
                                             x:Name="MfaHeroIcon"
                                             HorizontalAlignment="Center"
                                             VerticalAlignment="Center"
                                             FontSize="20"
-                                            Foreground="{ThemeResource KoIconIndigoBrush}"
+                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                             Glyph="&#xEA18;" />
                                     </Border>
                                 </Grid>
@@ -661,10 +645,10 @@
                             Background="{ThemeResource KoSurfaceSubtleBrush}"
                             BorderBrush="{ThemeResource KoHairlineBorderBrush}"
                             BorderThickness="0,1,0,0"
-                            CornerRadius="0,0,16,16">
+                            CornerRadius="0,0,14,14">
                             <Grid>
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <FontIcon FontSize="11" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xEA18;" />
+                                    <FontIcon FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xEA18;" />
                                     <TextBlock
                                         FontSize="11.5"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -677,13 +661,11 @@
                                     Padding="8,0"
                                     HorizontalAlignment="Right"
                                     AutomationProperties.Name="Open Offline Preview"
-                                    Background="Transparent"
-                                    BorderThickness="0"
                                     Click="PreviewWorkspaceButton_Click"
-                                    CornerRadius="5"
+                                    Style="{StaticResource KoSubtleButtonStyle}"
                                     ToolTipService.ToolTip="Explore workspace in offline demo preview mode">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE7B3;" />
+                                        <FontIcon FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE7B3;" />
                                         <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Offline Preview" />
                                     </StackPanel>
                                 </Button>

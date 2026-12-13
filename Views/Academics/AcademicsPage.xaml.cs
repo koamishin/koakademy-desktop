@@ -840,7 +840,7 @@ public sealed partial class AcademicsPage : Page
                 facRoomStack.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(this, cls.FacultyName, _searchText, fontSize: 12.5, baseWeight: FontWeights.SemiBold));
             }
 
-            var roomLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+            var roomLine = new FlowWrapPanel { HorizontalSpacing = 5, VerticalSpacing = 3 };
             var roomDisplay = cls.IsOnline
                 ? "Online Classroom"
                 : (ClassManagementService.IsMissingValue(cls.RoomName) ? "Room TBA" : cls.RoomName);

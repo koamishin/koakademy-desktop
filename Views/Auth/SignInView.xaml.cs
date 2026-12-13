@@ -686,15 +686,13 @@ public sealed partial class SignInView : UserControl
     {
         MfaOtpInput.SetErrorState(false);
 
+        MfaHeroTile.Background = ThemeBrushHelper.GetBrush(this, "KoSurfaceSubtleBrush");
+        MfaHeroTile.BorderBrush = ThemeBrushHelper.GetBrush(this, "CardStrokeColorDefaultBrush");
+
         if (_selectedMfaMode == "recovery_code")
         {
             MfaHeroIcon.Glyph = "\uE72E";
-            SemanticIconHelper.ApplyTone(MfaHeroIcon, SemanticIconTone.Orange);
-            MfaHeroTile.Background = ThemeBrushHelper.GetBrush(this, "KoWarningSoftBrush");
-            MfaHeroTile.BorderBrush = ThemeBrushHelper.GetBrush(this, "KoIconOrangeBrush");
-
             MfaMethodHintIcon.Glyph = "\uE72E";
-            SemanticIconHelper.ApplyTone(MfaMethodHintIcon, SemanticIconTone.Orange);
             MfaMethodDescription.Text = "Enter one of your saved single-use recovery codes (e.g. xxxx-xxxx-xxxx).";
 
             MfaOtpSection.Visibility = Visibility.Collapsed;
@@ -706,12 +704,7 @@ public sealed partial class SignInView : UserControl
         else if (_selectedMfaMode == "email")
         {
             MfaHeroIcon.Glyph = "\uE715";
-            SemanticIconHelper.ApplyTone(MfaHeroIcon, SemanticIconTone.Cyan);
-            MfaHeroTile.Background = ThemeBrushHelper.GetBrush(this, "KoInfoSoftBrush");
-            MfaHeroTile.BorderBrush = ThemeBrushHelper.GetBrush(this, "KoIconCyanBrush");
-
             MfaMethodHintIcon.Glyph = "\uE715";
-            SemanticIconHelper.ApplyTone(MfaMethodHintIcon, SemanticIconTone.Cyan);
             MfaOtpLabel.Text = "Email Verification Code";
             MfaMethodDescription.Text = challenge.EmailCodeSent
                 ? "Enter the 6-digit verification code sent to your staff email."
@@ -727,12 +720,7 @@ public sealed partial class SignInView : UserControl
         else
         {
             MfaHeroIcon.Glyph = "\uEA18";
-            SemanticIconHelper.ApplyTone(MfaHeroIcon, SemanticIconTone.Indigo);
-            MfaHeroTile.Background = ThemeBrushHelper.GetBrush(this, "KoInfoSoftBrush");
-            MfaHeroTile.BorderBrush = ThemeBrushHelper.GetBrush(this, "KoIconIndigoBrush");
-
             MfaMethodHintIcon.Glyph = "\uEA18";
-            SemanticIconHelper.ApplyTone(MfaMethodHintIcon, SemanticIconTone.Indigo);
             MfaOtpLabel.Text = "Authenticator App Code";
             MfaMethodDescription.Text = "Open your authenticator app (Google, Microsoft, or 1Password) and enter the 6-digit code.";
 

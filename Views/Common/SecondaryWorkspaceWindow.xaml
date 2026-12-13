@@ -67,10 +67,10 @@
                         Height="30"
                         Padding="10,0"
                         Click="DockBackButton_Click"
-                        CornerRadius="6"
+                        Style="{StaticResource KoSubtleButtonStyle}"
                         ToolTipService.ToolTip="Dock this view back into the main window as a tab">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon FontSize="12" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE8A7;" />
+                            <FontIcon FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE8A7;" />
                             <TextBlock FontSize="12" Text="Dock to Main Window" />
                         </StackPanel>
                     </Button>

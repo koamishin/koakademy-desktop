@@ -289,7 +289,7 @@ public sealed partial class OtpCodeInput : UserControl
         var dangerBg = ThemeBrushHelper.GetBrush(this, "KoDangerSoftBrush");
         var accentBorder = ThemeBrushHelper.GetBrush(this, "KoBrandAccentBrush");
         var accentBg = ThemeBrushHelper.GetBrush(this, "KoBrandAccentSoftBrush");
-        var filledBorder = ThemeBrushHelper.GetBrush(this, "KoIconEmeraldBrush");
+        var filledBorder = ThemeBrushHelper.GetBrush(this, "KoSuccessBrush");
         var defaultBorder = ThemeBrushHelper.GetBrush(this, "CardStrokeColorDefaultBrush");
         var subtleBg = ThemeBrushHelper.GetBrush(this, "KoSurfaceSubtleBrush");
         var cardBg = ThemeBrushHelper.GetBrush(this, "KoSurfaceCardBrush");

@@ -8,42 +8,43 @@
             <!-- Brand Accent (KoAkademy Warm Amber + Crisp Charcoal) -->
             <SolidColorBrush x:Key="KoBrandAccentBrush" Color="#D97706" />
             <SolidColorBrush x:Key="KoBrandAccentHoverBrush" Color="#B45309" />
-            <SolidColorBrush x:Key="KoBrandAccentSoftBrush" Color="#18D97706" />
-            <SolidColorBrush x:Key="KoBrandAccentTextBrush" Color="#B45309" />
+            <SolidColorBrush x:Key="KoBrandAccentSoftBrush" Color="#14D97706" />
+            <SolidColorBrush x:Key="KoBrandAccentTextBrush" Color="#9A5000" />
             <SolidColorBrush x:Key="KoPrimaryButtonBgBrush" Color="#18181B" />
             <SolidColorBrush x:Key="KoPrimaryButtonFgBrush" Color="#FFFFFF" />
 
             <!-- Fallback canvas & Fluent 2 layered surfaces -->
             <SolidColorBrush x:Key="KoWindowBgBrush" Color="#F3F3F3" />
-            <SolidColorBrush x:Key="KoHeaderSurfaceBrush" Color="#F9F9F9" />
-            <SolidColorBrush x:Key="KoToolbarSurfaceBrush" Color="#F5F5F5" />
-            <SolidColorBrush x:Key="KoWorkspaceSurfaceBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="KoStatusBarBgBrush" Color="#EAEAEA" />
-            <SolidColorBrush x:Key="KoSurfaceCardBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="KoSurfaceSubtleBrush" Color="#08000000" />
-            <SolidColorBrush x:Key="KoHairlineBorderBrush" Color="#14000000" />
-            <SolidColorBrush x:Key="KoDrawerBackgroundBrush" Color="#F9F9F9" />
+            <SolidColorBrush x:Key="KoHeaderSurfaceBrush" Color="#CCFFFFFF" />
+            <SolidColorBrush x:Key="KoToolbarSurfaceBrush" Color="#99F6F6F6" />
+            <SolidColorBrush x:Key="KoWorkspaceSurfaceBrush" Color="#E6FCFCFC" />
+            <SolidColorBrush x:Key="KoStatusBarBgBrush" Color="#B8EFEFEF" />
+            <SolidColorBrush x:Key="KoSurfaceCardBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="KoSurfaceSubtleBrush" Color="#0A000000" />
+            <SolidColorBrush x:Key="KoHairlineBorderBrush" Color="#12000000" />
+            <SolidColorBrush x:Key="KoDrawerBackgroundBrush" Color="#F5F9F9F9" />
 
-            <!-- Semantic Status Tokens -->
-            <SolidColorBrush x:Key="KoSuccessBrush" Color="#047857" />
-            <SolidColorBrush x:Key="KoSuccessSoftBrush" Color="#1610B981" />
-            <SolidColorBrush x:Key="KoWarningBrush" Color="#B45309" />
-            <SolidColorBrush x:Key="KoWarningSoftBrush" Color="#1EF59E0B" />
-            <SolidColorBrush x:Key="KoInfoBrush" Color="#1D4ED8" />
-            <SolidColorBrush x:Key="KoInfoSoftBrush" Color="#163B82F6" />
-            <SolidColorBrush x:Key="KoDangerBrush" Color="#BE123C" />
-            <SolidColorBrush x:Key="KoDangerSoftBrush" Color="#16E11D48" />
+            <!-- Refined Fluent 2 Semantic Status Tokens (calm, legible, non-neon) -->
+            <SolidColorBrush x:Key="KoSuccessBrush" Color="#0F7B0F" />
+            <SolidColorBrush x:Key="KoSuccessSoftBrush" Color="#140F7B0F" />
+            <SolidColorBrush x:Key="KoWarningBrush" Color="#9D5D00" />
+            <SolidColorBrush x:Key="KoWarningSoftBrush" Color="#189D5D00" />
+            <SolidColorBrush x:Key="KoInfoBrush" Color="#0067C0" />
+            <SolidColorBrush x:Key="KoInfoSoftBrush" Color="#140067C0" />
+            <SolidColorBrush x:Key="KoDangerBrush" Color="#C42B1C" />
+            <SolidColorBrush x:Key="KoDangerSoftBrush" Color="#14C42B1C" />
 
-            <!-- Semantic Icon Tokens (Light) -->
-            <SolidColorBrush x:Key="KoIconBlueBrush" Color="#2563EB" />
-            <SolidColorBrush x:Key="KoIconEmeraldBrush" Color="#059669" />
-            <SolidColorBrush x:Key="KoIconAmberBrush" Color="#D97706" />
-            <SolidColorBrush x:Key="KoIconPurpleBrush" Color="#7C3AED" />
-            <SolidColorBrush x:Key="KoIconRoseBrush" Color="#E11D48" />
-            <SolidColorBrush x:Key="KoIconTealBrush" Color="#0D9488" />
-            <SolidColorBrush x:Key="KoIconIndigoBrush" Color="#4F46E5" />
-            <SolidColorBrush x:Key="KoIconCyanBrush" Color="#0284C7" />
-            <SolidColorBrush x:Key="KoIconOrangeBrush" Color="#EA580C" />
+            <!-- Restrained Fluent 2 Monochrome Icon Ink Tokens (Light) -->
+            <SolidColorBrush x:Key="KoIconNeutralBrush" Color="#5A5A5A" />
+            <SolidColorBrush x:Key="KoIconBlueBrush" Color="#5A5A5A" />
+            <SolidColorBrush x:Key="KoIconEmeraldBrush" Color="#5A5A5A" />
+            <SolidColorBrush x:Key="KoIconAmberBrush" Color="#5A5A5A" />
+            <SolidColorBrush x:Key="KoIconPurpleBrush" Color="#5A5A5A" />
+            <SolidColorBrush x:Key="KoIconRoseBrush" Color="#5A5A5A" />
+            <SolidColorBrush x:Key="KoIconTealBrush" Color="#5A5A5A" />
+            <SolidColorBrush x:Key="KoIconIndigoBrush" Color="#5A5A5A" />
+            <SolidColorBrush x:Key="KoIconCyanBrush" Color="#5A5A5A" />
+            <SolidColorBrush x:Key="KoIconOrangeBrush" Color="#5A5A5A" />
 
             <!-- Theme-aware Density Tokens (updated live by ThemeService) -->
             <Thickness x:Key="KoPagePadding">28,20,28,24</Thickness>
@@ -56,42 +57,43 @@
             <!-- Brand Accent -->
             <SolidColorBrush x:Key="KoBrandAccentBrush" Color="#F59E0B" />
             <SolidColorBrush x:Key="KoBrandAccentHoverBrush" Color="#D97706" />
-            <SolidColorBrush x:Key="KoBrandAccentSoftBrush" Color="#22F59E0B" />
+            <SolidColorBrush x:Key="KoBrandAccentSoftBrush" Color="#1EF59E0B" />
             <SolidColorBrush x:Key="KoBrandAccentTextBrush" Color="#FBBF24" />
             <SolidColorBrush x:Key="KoPrimaryButtonBgBrush" Color="#F59E0B" />
             <SolidColorBrush x:Key="KoPrimaryButtonFgBrush" Color="#18181B" />
 
             <!-- Fallback canvas & Fluent 2 layered surfaces -->
             <SolidColorBrush x:Key="KoWindowBgBrush" Color="#202020" />
-            <SolidColorBrush x:Key="KoHeaderSurfaceBrush" Color="#232323" />
-            <SolidColorBrush x:Key="KoToolbarSurfaceBrush" Color="#262626" />
-            <SolidColorBrush x:Key="KoWorkspaceSurfaceBrush" Color="#202020" />
-            <SolidColorBrush x:Key="KoStatusBarBgBrush" Color="#1A1A1A" />
-            <SolidColorBrush x:Key="KoSurfaceCardBrush" Color="#2B2B2B" />
-            <SolidColorBrush x:Key="KoSurfaceSubtleBrush" Color="#0EFFFFFF" />
-            <SolidColorBrush x:Key="KoHairlineBorderBrush" Color="#16FFFFFF" />
-            <SolidColorBrush x:Key="KoDrawerBackgroundBrush" Color="#262626" />
+            <SolidColorBrush x:Key="KoHeaderSurfaceBrush" Color="#CC262626" />
+            <SolidColorBrush x:Key="KoToolbarSurfaceBrush" Color="#B0222222" />
+            <SolidColorBrush x:Key="KoWorkspaceSurfaceBrush" Color="#D91E1E1E" />
+            <SolidColorBrush x:Key="KoStatusBarBgBrush" Color="#CC1A1A1A" />
+            <SolidColorBrush x:Key="KoSurfaceCardBrush" Color="#E62B2B2B" />
+            <SolidColorBrush x:Key="KoSurfaceSubtleBrush" Color="#0DFFFFFF" />
+            <SolidColorBrush x:Key="KoHairlineBorderBrush" Color="#15FFFFFF" />
+            <SolidColorBrush x:Key="KoDrawerBackgroundBrush" Color="#F2262626" />
 
-            <!-- Semantic Status Tokens -->
-            <SolidColorBrush x:Key="KoSuccessBrush" Color="#34D399" />
-            <SolidColorBrush x:Key="KoSuccessSoftBrush" Color="#2010B981" />
-            <SolidColorBrush x:Key="KoWarningBrush" Color="#FBBF24" />
-            <SolidColorBrush x:Key="KoWarningSoftBrush" Color="#22F59E0B" />
-            <SolidColorBrush x:Key="KoInfoBrush" Color="#60A5FA" />
-            <SolidColorBrush x:Key="KoInfoSoftBrush" Color="#203B82F6" />
-            <SolidColorBrush x:Key="KoDangerBrush" Color="#FB7185" />
-            <SolidColorBrush x:Key="KoDangerSoftBrush" Color="#20E11D48" />
+            <!-- Refined Fluent 2 Semantic Status Tokens (calm, legible, non-neon) -->
+            <SolidColorBrush x:Key="KoSuccessBrush" Color="#6CCB5F" />
+            <SolidColorBrush x:Key="KoSuccessSoftBrush" Color="#1E6CCB5F" />
+            <SolidColorBrush x:Key="KoWarningBrush" Color="#F7B955" />
+            <SolidColorBrush x:Key="KoWarningSoftBrush" Color="#1EF7B955" />
+            <SolidColorBrush x:Key="KoInfoBrush" Color="#60CDFF" />
+            <SolidColorBrush x:Key="KoInfoSoftBrush" Color="#1E60CDFF" />
+            <SolidColorBrush x:Key="KoDangerBrush" Color="#FF99A4" />
+            <SolidColorBrush x:Key="KoDangerSoftBrush" Color="#1EFF99A4" />
 
-            <!-- Semantic Icon Tokens (Dark) -->
-            <SolidColorBrush x:Key="KoIconBlueBrush" Color="#60A5FA" />
-            <SolidColorBrush x:Key="KoIconEmeraldBrush" Color="#34D399" />
-            <SolidColorBrush x:Key="KoIconAmberBrush" Color="#FBBF24" />
-            <SolidColorBrush x:Key="KoIconPurpleBrush" Color="#A78BFA" />
-            <SolidColorBrush x:Key="KoIconRoseBrush" Color="#FB7185" />
-            <SolidColorBrush x:Key="KoIconTealBrush" Color="#2DD4BF" />
-            <SolidColorBrush x:Key="KoIconIndigoBrush" Color="#818CF8" />
-            <SolidColorBrush x:Key="KoIconCyanBrush" Color="#38BDF8" />
-            <SolidColorBrush x:Key="KoIconOrangeBrush" Color="#FB923C" />
+            <!-- Restrained Fluent 2 Monochrome Icon Ink Tokens (Dark) -->
+            <SolidColorBrush x:Key="KoIconNeutralBrush" Color="#CFCFCF" />
+            <SolidColorBrush x:Key="KoIconBlueBrush" Color="#CFCFCF" />
+            <SolidColorBrush x:Key="KoIconEmeraldBrush" Color="#CFCFCF" />
+            <SolidColorBrush x:Key="KoIconAmberBrush" Color="#CFCFCF" />
+            <SolidColorBrush x:Key="KoIconPurpleBrush" Color="#CFCFCF" />
+            <SolidColorBrush x:Key="KoIconRoseBrush" Color="#CFCFCF" />
+            <SolidColorBrush x:Key="KoIconTealBrush" Color="#CFCFCF" />
+            <SolidColorBrush x:Key="KoIconIndigoBrush" Color="#CFCFCF" />
+            <SolidColorBrush x:Key="KoIconCyanBrush" Color="#CFCFCF" />
+            <SolidColorBrush x:Key="KoIconOrangeBrush" Color="#CFCFCF" />
 
             <!-- Theme-aware Density Tokens (updated live by ThemeService) -->
             <Thickness x:Key="KoPagePadding">28,20,28,24</Thickness>
@@ -147,14 +149,73 @@
         <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
     </Style>
 
-    <!-- Primary Branded Action Button Style (Fluent 2 Control Radius) -->
-    <Style x:Key="KoPrimaryButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="{ThemeResource KoPrimaryButtonBgBrush}" />
-        <Setter Property="Foreground" Value="{ThemeResource KoPrimaryButtonFgBrush}" />
-        <Setter Property="BorderThickness" Value="0" />
+    <!-- Primary Branded Action Button Style (True Fluent 2 AccentButton with hover/pressed/disabled states) -->
+    <Style x:Key="KoPrimaryButtonStyle" BasedOn="{StaticResource AccentButtonStyle}" TargetType="Button">
         <Setter Property="CornerRadius" Value="4" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Padding" Value="14,6,14,6" />
+    </Style>
+
+    <!-- Quiet Fluent 2 Ghost / Subtle Button Style (TitleBar, Header Utilities, Secondary Actions) -->
+    <Style x:Key="KoSubtleButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="8,5,8,5" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border
+                        x:Name="RootBorder"
+                        Padding="{TemplateBinding Padding}"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootBorder.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootBorder.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootBorder.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter
+                            x:Name="ContentPresenter"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Foreground="{TemplateBinding Foreground}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Quiet Fluent 2 Square Icon Button (32x32 ghost toolbar utility) -->
+    <Style x:Key="KoIconButtonStyle" BasedOn="{StaticResource KoSubtleButtonStyle}" TargetType="Button">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
     </Style>
 
     <!-- Reusable Fluent 2 Card Container Style -->
@@ -197,7 +258,7 @@
         <Setter Property="Background" Value="{ThemeResource KoHeaderSurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource KoHairlineBorderBrush}" />
         <Setter Property="BorderThickness" Value="0,0,0,1" />
-        <Setter Property="Padding" Value="24,11,24,11" />
+        <Setter Property="Padding" Value="24,12,24,12" />
     </Style>
 
     <Style x:Key="KoToolbarStripStyle" TargetType="Border">
@@ -214,32 +275,35 @@
         <Setter Property="Padding" Value="24,8,24,8" />
     </Style>
 
-    <!-- Theme-Reactive Semantic FontIcon Styles (auto-update across Light/Dark switch) -->
+    <!-- Restrained Theme-Reactive Fluent 2 Monochrome FontIcon Styles -->
+    <Style x:Key="KoIconNeutralStyle" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource KoIconNeutralBrush}" />
+    </Style>
     <Style x:Key="KoIconBlueStyle" TargetType="FontIcon">
-        <Setter Property="Foreground" Value="{ThemeResource KoIconBlueBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource KoIconNeutralBrush}" />
     </Style>
     <Style x:Key="KoIconEmeraldStyle" TargetType="FontIcon">
-        <Setter Property="Foreground" Value="{ThemeResource KoIconEmeraldBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource KoIconNeutralBrush}" />
     </Style>
     <Style x:Key="KoIconAmberStyle" TargetType="FontIcon">
-        <Setter Property="Foreground" Value="{ThemeResource KoIconAmberBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource KoIconNeutralBrush}" />
     </Style>
     <Style x:Key="KoIconPurpleStyle" TargetType="FontIcon">
-        <Setter Property="Foreground" Value="{ThemeResource KoIconPurpleBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource KoIconNeutralBrush}" />
     </Style>
     <Style x:Key="KoIconRoseStyle" TargetType="FontIcon">
-        <Setter Property="Foreground" Value="{ThemeResource KoIconRoseBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource KoIconNeutralBrush}" />
     </Style>
     <Style x:Key="KoIconTealStyle" TargetType="FontIcon">
-        <Setter Property="Foreground" Value="{ThemeResource KoIconTealBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource KoIconNeutralBrush}" />
     </Style>
     <Style x:Key="KoIconIndigoStyle" TargetType="FontIcon">
-        <Setter Property="Foreground" Value="{ThemeResource KoIconIndigoBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource KoIconNeutralBrush}" />
     </Style>
     <Style x:Key="KoIconCyanStyle" TargetType="FontIcon">
-        <Setter Property="Foreground" Value="{ThemeResource KoIconCyanBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource KoIconNeutralBrush}" />
     </Style>
     <Style x:Key="KoIconOrangeStyle" TargetType="FontIcon">
-        <Setter Property="Foreground" Value="{ThemeResource KoIconOrangeBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource KoIconNeutralBrush}" />
     </Style>
 </ResourceDictionary>
