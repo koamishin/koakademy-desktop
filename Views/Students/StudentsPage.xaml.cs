@@ -283,6 +283,7 @@ public sealed partial class StudentsPage : Page
 
     private async void StudentsPage_Loaded(object sender, RoutedEventArgs e)
     {
+        _session.ContextChanged -= Session_ContextChanged;
         _session.ContextChanged += Session_ContextChanged;
         SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
 

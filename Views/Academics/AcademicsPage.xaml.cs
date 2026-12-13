@@ -179,6 +179,7 @@ public sealed partial class AcademicsPage : Page
 
     private async void AcademicsPage_Loaded(object sender, RoutedEventArgs e)
     {
+        _session.ContextChanged -= Session_ContextChanged;
         _session.ContextChanged += Session_ContextChanged;
         UpdateHeaderContext();
         UpdateResponsiveChrome(ActualWidth);

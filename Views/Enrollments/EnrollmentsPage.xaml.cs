@@ -126,6 +126,7 @@ public sealed partial class EnrollmentsPage : Page
 
     private async void EnrollmentsPage_Loaded(object sender, RoutedEventArgs e)
     {
+        _session.ContextChanged -= Session_ContextChanged;
         _session.ContextChanged += Session_ContextChanged;
         SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
 
