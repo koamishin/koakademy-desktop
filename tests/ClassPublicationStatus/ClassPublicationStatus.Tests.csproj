@@ -13,6 +13,7 @@
     <Compile Include="../../Core/Models/StudentManagementModels.cs" Link="StudentManagementModels.cs" />
     <Compile Include="../../Core/Models/DesktopApiModels.cs" Link="DesktopApiModels.cs" />
     <Compile Include="../../Core/Models/AssessmentPdfSettings.cs" Link="AssessmentPdfSettings.cs" />
+    <Compile Include="../../Core/Models/CashierDeskSettings.cs" Link="CashierDeskSettings.cs" />
     <Compile Include="../../Core/Models/ClassGradePublication.cs" Link="ClassGradePublication.cs" />
   </ItemGroup>
   <Import Project="../../build/BrandConfig.targets" />

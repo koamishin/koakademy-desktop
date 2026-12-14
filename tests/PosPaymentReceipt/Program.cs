@@ -39,7 +39,70 @@ Check(!(submission with { Draft = draft with { PaymentMethod = "GCash" } }).Shou
 Check(!submission.ShouldKickDrawer(response with { StudentId = "0009" }), "mismatched response identity doesn't open cash drawer");
 Check(submission.Complete(response with { StudentId = "0009" }, isDemo: false).Program == "", "mismatched response does not inherit submitted student's program");
 Check(submission.Complete(response with { Amount = 1201 }, isDemo: false).ChangeDue is null, "no negative change when recorded amount exceeds tender");
-Console.WriteLine("PASS: 21 POS receipt context checks");
+
+// Multi-term & multi-service authoritative line items on receipt completion
+var itemizedDraft = draft with
+{
+    LineItems =
+    [
+        new ReceiptLineItem("Tuition · SY 2024 - 2025 · 2nd Semester", 2500),
+        new ReceiptLineItem("Transcript of Records", 350),
+    ],
+};
+var itemizedSubmission = new PosPaymentReceiptSubmission(submitted.Id, itemizedDraft, AutoPrint: false, KickDrawer: false);
+var itemizedResponse = response with
+{
+    Amount = 2950,
+    LineItems =
+    [
+        new RecordedPaymentLineItemDto("Tuition · SY 2024 - 2025 · 2nd Semester", 2500),
+        new RecordedPaymentLineItemDto("Transcript of Records", 350),
+        new RecordedPaymentLineItemDto("ID Replacement", 100),
+    ],
+};
+var completedItemized = itemizedSubmission.Complete(itemizedResponse, isDemo: false);
+Check(completedItemized.LineItems is { Count: 3 } && completedItemized.LineItems[2].Label == "ID Replacement" && completedItemized.LineItems[2].Amount == 100,
+    "server line_items are authoritative on completed receipt");
+Check(itemizedSubmission.Complete(response with { StudentId = "0009" }, isDemo: false).LineItems is null,
+    "mismatched response does not inherit submitted student's draft line items");
+
+// Dynamic institutional Cashier Desk workflow checks
+var defaultNoThermal = CashierWorkflowHelper.ResolveEffectiveSettings(null, null, autoPrintReceiptOnPayment: true, "dccp");
+Check(defaultNoThermal.Mode == CashierWorkflowMode.StandardPdf, "institutions without a thermal printer default to Official Receipt (A5 PDF)");
+Check(!defaultNoThermal.ShowCashCalculatorOnCash, "Official Receipt (A5 PDF) mode keeps optional change calculator collapsed by default");
+
+var legacyThermal = CashierWorkflowHelper.ResolveEffectiveSettings(null, "EPSON TM-T82", autoPrintReceiptOnPayment: true, "canteen");
+Check(legacyThermal.Mode == CashierWorkflowMode.ThermalPos, "workstations with a configured thermal printer preserve Thermal POS mode");
+Check(legacyThermal.ShowCashCalculatorOnCash, "Thermal POS mode auto-expands the cash change calculator");
+
+var explicitBooklet = CashierWorkflowHelper.ResolveEffectiveSettings(
+    new Dictionary<string, CashierDeskSettings> { ["dccp"] = new() { Mode = CashierWorkflowMode.PaperBooklet, NextPaperOrNumber = "OR-004125" } },
+    "EPSON TM-T82",
+    autoPrintReceiptOnPayment: true,
+    "dccp");
+Check(explicitBooklet.Mode == CashierWorkflowMode.PaperBooklet && explicitBooklet.NextPaperOrNumber == "OR-004125", "explicit per-institution mode overrides printer heuristic");
+
+Check(CashierWorkflowHelper.IncrementOrNumber("004125") == "004126", "zero-padded numeric booklet O.R. increments preserving width");
+Check(CashierWorkflowHelper.IncrementOrNumber("OR-004125") == "OR-004126", "prefixed booklet O.R. increments preserving prefix and padding");
+Check(CashierWorkflowHelper.IncrementOrNumber("AR-2026-0099") == "AR-2026-0100", "carryover rollover increments cleanly");
+Check(CashierWorkflowHelper.IncrementOrNumber("MANUAL") == "MANUAL", "non-numeric suffix stays unchanged");
+
+Check(CashierWorkflowHelper.CleanStudentDisplayName("Mondol, Deborah N/A") == "Mondol, Deborah", "removes trailing N/A middle-name artifact");
+Check(CashierWorkflowHelper.CleanStudentDisplayName("Juan N/A Dela Cruz") == "Juan Dela Cruz", "removes inline N/A middle-name artifact");
+Check(CashierWorkflowHelper.CleanStudentDisplayName("Narne, Russel Jay Mayos") == "Narne, Russel Jay Mayos", "preserves normal names untouched");
+
+Check(CashierWorkflowHelper.ResolveAccountStanding(Student("1", "208539", "Mondol, Deborah", 13450)).Label == "Cleared · Balance Due", "cleared student with balance does not show misleading plain Cleared badge");
+Check(CashierWorkflowHelper.ResolveAccountStanding(Student("2", "208540", "Paid Student", 0)).Label == "Fully Paid", "zero-balance assessed student shows Fully Paid");
+Check(CashierWorkflowHelper.ResolveAccountStanding(Student("3", "208541", "Hold Student", 5000) with { ActiveHoldsCount = 2 }).Label == "2 Holds", "holds take precedence over balance");
+
+var missingPaperOr = CashierWorkflowHelper.ComposePaymentMetadata(explicitBooklet, "Cash", "", "", "", "fallback");
+Check(missingPaperOr.ValidationError is not null, "required Paper O.R. mode blocks blank booklet number");
+
+var bookletWithGcash = CashierWorkflowHelper.ComposePaymentMetadata(explicitBooklet, "GCash", "OR-004125", "GC-992104", "Midterm", "fallback");
+Check(bookletWithGcash.ValidationError is null && bookletWithGcash.ReferenceNumber == "OR-004125" && bookletWithGcash.Remarks == "GCash Ref: GC-992104 · Midterm",
+    "Paper O.R. booklet mode keeps BIR O.R. as reference and preserves channel trace in remarks");
+
+Console.WriteLine("PASS: 40 Cashier desk & POS receipt checks");
 
 async Task<(ReceiptPrintPayload Printed, bool CanUpdate)> CompleteAfterResponseAsync()
 {

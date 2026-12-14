@@ -7,7 +7,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Core/Models/AdminWorkspaceModels.cs" Link="AdminWorkspaceModels.cs" />
+    <Compile Include="../../Core/Models/CashierDeskSettings.cs" Link="CashierDeskSettings.cs" />
     <Compile Include="../../Core/Models/ClassManagementModels.cs" Link="ClassManagementModels.cs" />
+    <Compile Include="../../Services/Finance/CashierWorkflowHelper.cs" Link="CashierWorkflowHelper.cs" />
     <Compile Include="../../Services/Finance/PosPaymentReceiptSubmission.cs" Link="PosPaymentReceiptSubmission.cs" />
     <Compile Include="../../Services/Hardware/ReceiptPrintPayload.cs" Link="ReceiptPrintPayload.cs" />
   </ItemGroup>

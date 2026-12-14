@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -23,6 +25,7 @@ public sealed class AdminWorkspaceService
     // Lazily allocated preview collections so live production mode pays zero constructor allocation cost.
     private List<EnrollmentItemDto>? _previewEnrollmentsStorage;
     private List<StudentItemDto>? _previewStudentsStorage;
+    private Dictionary<string, List<CashierUnpaidTuitionDto>>? _previewStudentTuitionsStorage;
     private List<PaymentItemDto>? _previewPaymentsStorage;
     private List<TuitionRequestItemDto>? _previewTuitionRequestsStorage;
     private List<ClassItemDto>? _previewClassesStorage;
@@ -561,11 +564,129 @@ public sealed class AdminWorkspaceService
         }
     }
 
+    private static readonly List<CashierFeeOptionDto> DefaultFeeCatalog =
+    [
+        new("transcript_of_records", "Transcript of Records"),
+        new("certification", "Certification"),
+        new("special_exam", "Special Exam"),
+        new("id_replacement", "ID Replacement"),
+        new("lace_replacement", "Lace Replacement"),
+        new("registration_fee", "Registration Fee"),
+        new("miscelanous_fee", "Miscellaneous Fee"),
+        new("diploma_or_certificate", "Diploma / Certificate"),
+        new("others", "Other Fee"),
+    ];
+
+    private static readonly List<CashierInventoryItemDto> DemoInventoryItems =
+    [
+        new("901", "PE Uniform Set", 650, "UNI-PE", "Uniforms", true, 42),
+        new("902", "Student Handbook", 180, "BK-HB", "Publications", true, 85),
+        new("903", "Institutional ID Lace & Case", 120, "ID-LACE", "ID Supplies", true, 110),
+    ];
+
+    private Dictionary<string, List<CashierUnpaidTuitionDto>> _previewStudentTuitions => _previewStudentTuitionsStorage ??=
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["1"] =
+            [
+                new("1001", "91", "2024 - 2025", 2, "SY 2024 - 2025 · 2nd Semester", 16500, 14050, 2450, false),
+                new("1002", "101", "2025 - 2026", 1, "SY 2025 - 2026 · 1st Semester", 18000, 8000, 10000, true),
+            ],
+            ["2"] = [],
+            ["3"] =
+            [
+                new("3001", "93", "2024 - 2025", 2, "SY 2024 - 2025 · 2nd Semester", 17400, 13000, 4400, false),
+                new("3002", "103", "2025 - 2026", 1, "SY 2025 - 2026 · 1st Semester", 19400, 5400, 14000, true),
+            ],
+            ["4"] =
+            [
+                new("4001", "104", "2025 - 2026", 1, "SY 2025 - 2026 · 1st Semester", 29400, 25200, 4200, true),
+            ],
+            ["5"] =
+            [
+                new("5001", "105", "2025 - 2026", 1, "SY 2025 - 2026 · 1st Semester", 28900, 14450, 14450, true),
+            ],
+        };
+
+    public async Task<ApiResult<StudentCashierContextDto>> GetStudentCashierContextAsync(
+        StudentItemDto student,
+        CancellationToken ct = default)
+    {
+        if (_session.IsDemoPreview)
+        {
+            var terms = _previewStudentTuitions.TryGetValue(student.Id, out var list)
+                ? list.Where(t => t.Balance > 0.005).ToList()
+                : [];
+            var currentBal = Math.Round(terms.Where(t => t.IsCurrentTerm).Sum(t => t.Balance), 2);
+            var priorBal = Math.Round(terms.Where(t => !t.IsCurrentTerm).Sum(t => t.Balance), 2);
+            return ApiResult<StudentCashierContextDto>.Success(new StudentCashierContextDto(
+                StudentId: student.Id,
+                StudentNumber: student.StudentId,
+                FullName: student.FullName,
+                Program: student.Program,
+                OutstandingBalance: Math.Round(currentBal + priorBal, 2),
+                CurrentTermBalance: currentBal,
+                PreviousTermsBalance: priorBal,
+                UnpaidTuitions: terms,
+                FeeCatalog: DefaultFeeCatalog,
+                InventoryItems: DemoInventoryItems));
+        }
+
+        if (_session.ActiveServer is null || string.IsNullOrWhiteSpace(_session.AccessToken))
+        {
+            return ApiResult<StudentCashierContextDto>.Failure("Not authenticated.");
+        }
+
+        var res = await SendGetAsync(
+            $"/api/v1/admin/records/students/{Uri.EscapeDataString(student.Id)}/cashier-context",
+            AdminWorkspaceJsonContext.Default.StudentCashierContextEnvelope,
+            ct);
+
+        if (res.IsSuccess && res.Data?.Data is not null)
+        {
+            return ApiResult<StudentCashierContextDto>.Success(res.Data.Data, res.StatusCode ?? HttpStatusCode.OK);
+        }
+
+        // Graceful fallback when connected to a server that has not yet deployed /cashier-context.
+        if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+        {
+            var fallbackTerms = student.Balance > 0
+                ? new List<CashierUnpaidTuitionDto>
+                {
+                    new(
+                        Id: "0",
+                        EnrollmentId: null,
+                        SchoolYear: _session.ActiveTermDisplay,
+                        Semester: 1,
+                        TermLabel: $"Current Assessment ({_session.ActiveTermDisplay})",
+                        TotalAmount: student.OverallTuition,
+                        Paid: student.PaidAmount,
+                        Balance: student.Balance,
+                        IsCurrentTerm: true),
+                }
+                : [];
+
+            return ApiResult<StudentCashierContextDto>.Success(new StudentCashierContextDto(
+                StudentId: student.Id,
+                StudentNumber: student.StudentId,
+                FullName: student.FullName,
+                Program: student.Program,
+                OutstandingBalance: student.Balance,
+                CurrentTermBalance: student.Balance,
+                PreviousTermsBalance: 0,
+                UnpaidTuitions: fallbackTerms,
+                FeeCatalog: DefaultFeeCatalog,
+                InventoryItems: []));
+        }
+
+        return ApiResult<StudentCashierContextDto>.Failure(res.ErrorMessage ?? "Could not load student cashier balances.", status: res.StatusCode);
+    }
+
     public async Task<ApiResult<RecordedPaymentDto>> RecordPaymentAsync(RecordPaymentRequest payload, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(payload.StudentQuery) || payload.Amount <= 0)
+        if (string.IsNullOrWhiteSpace(payload.StudentQuery) || (payload.Amount <= 0 && (payload.Items is null || payload.Items.Count == 0)))
         {
-            return ApiResult<RecordedPaymentDto>.Failure("Select a student and enter a valid payment amount.");
+            return ApiResult<RecordedPaymentDto>.Failure("Select a student and add at least one payment amount.");
         }
 
         if (_session.IsDemoPreview)
@@ -581,12 +702,94 @@ public sealed class AdminWorkspaceService
             }
 
             var student = _previewStudents[idx];
-            var nextBalance = Math.Max(0, Math.Round(student.Balance - payload.Amount, 2));
+            var lineItems = new List<RecordedPaymentLineItemDto>();
+            var totalPaidNow = 0.0;
+            var tuitionDeducted = 0.0;
+
+            if (payload.Items is { Count: > 0 })
+            {
+                var termList = _previewStudentTuitions.TryGetValue(student.Id, out var existing) ? existing : [];
+                foreach (var item in payload.Items)
+                {
+                    if (string.Equals(item.Type, "tuition", StringComparison.OrdinalIgnoreCase) && item.Amount is > 0)
+                    {
+                        var amt = Math.Round(item.Amount.Value, 2);
+                        var termIdStr = item.TuitionId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+                        var tIdx = termList.FindIndex(t => string.Equals(t.Id, termIdStr, StringComparison.Ordinal));
+                        var label = "Tuition Payment";
+                        if (tIdx >= 0)
+                        {
+                            var term = termList[tIdx];
+                            var applied = Math.Min(amt, term.Balance);
+                            termList[tIdx] = term with
+                            {
+                                Paid = Math.Round(term.Paid + applied, 2),
+                                Balance = Math.Max(0, Math.Round(term.Balance - applied, 2)),
+                            };
+                            label = $"Tuition · {term.TermLabel}";
+                            amt = applied;
+                        }
+
+                        tuitionDeducted = Math.Round(tuitionDeducted + amt, 2);
+                        totalPaidNow = Math.Round(totalPaidNow + amt, 2);
+                        lineItems.Add(new RecordedPaymentLineItemDto(label, amt));
+                    }
+                    else if (string.Equals(item.Type, "fee", StringComparison.OrdinalIgnoreCase) && item.Amount is > 0)
+                    {
+                        var amt = Math.Round(item.Amount.Value, 2);
+                        var label = DefaultFeeCatalog.FirstOrDefault(f => string.Equals(f.Key, item.FeeKey, StringComparison.OrdinalIgnoreCase))?.Label
+                            ?? item.FeeKey ?? "School Fee";
+                        totalPaidNow = Math.Round(totalPaidNow + amt, 2);
+                        lineItems.Add(new RecordedPaymentLineItemDto(label, amt));
+                    }
+                    else if (string.Equals(item.Type, "item", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var prodId = item.Id?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+                        var prod = DemoInventoryItems.FirstOrDefault(p => string.Equals(p.Id, prodId, StringComparison.Ordinal));
+                        var qty = Math.Max(1, item.Quantity ?? 1);
+                        var amt = Math.Round((prod?.Price ?? item.Amount ?? 0) * qty, 2);
+                        var label = prod is null ? "Campus Store Item" : (qty > 1 ? $"{prod.Name} × {qty}" : prod.Name);
+                        totalPaidNow = Math.Round(totalPaidNow + amt, 2);
+                        lineItems.Add(new RecordedPaymentLineItemDto(label, amt));
+                    }
+                }
+            }
+            else
+            {
+                totalPaidNow = Math.Round(payload.Amount, 2);
+                tuitionDeducted = totalPaidNow;
+                lineItems.Add(new RecordedPaymentLineItemDto("Tuition Payment", totalPaidNow));
+                if (_previewStudentTuitions.TryGetValue(student.Id, out var termList))
+                {
+                    var rem = totalPaidNow;
+                    for (var ti = termList.Count - 1; ti >= 0 && rem > 0; ti--)
+                    {
+                        var term = termList[ti];
+                        if (term.Balance <= 0) continue;
+                        var apply = Math.Min(rem, term.Balance);
+                        termList[ti] = term with
+                        {
+                            Paid = Math.Round(term.Paid + apply, 2),
+                            Balance = Math.Max(0, Math.Round(term.Balance - apply, 2)),
+                        };
+                        rem = Math.Round(rem - apply, 2);
+                    }
+                }
+            }
+
+            var nextBalance = _previewStudentTuitions.TryGetValue(student.Id, out var refreshedTerms)
+                ? Math.Round(refreshedTerms.Sum(t => t.Balance), 2)
+                : Math.Max(0, Math.Round(student.Balance - tuitionDeducted, 2));
             _previewStudents[idx] = student with { Balance = nextBalance };
 
-            var nextOrNum = $"OR-{DateTime.Now:yyyy}-{4420 + _previewPayments.Count}";
-            var txId = (600 + _previewPayments.Count).ToString();
+            var nextOrNum = !string.IsNullOrWhiteSpace(payload.ReferenceNumber) && payload.ReferenceNumber.StartsWith("OR", StringComparison.OrdinalIgnoreCase)
+                ? payload.ReferenceNumber.Trim()
+                : $"OR-{DateTime.Now:yyyy}-{4420 + _previewPayments.Count}";
+            var txId = (600 + _previewPayments.Count).ToString(CultureInfo.InvariantCulture);
             var cashier = _session.User?.Name ?? "Cashier";
+            var summaryDesc = !string.IsNullOrWhiteSpace(payload.Remarks)
+                ? payload.Remarks!
+                : string.Join(", ", lineItems.Select(l => l.Label));
 
             _previewPayments.Insert(0, new PaymentItemDto(
                 Id: txId,
@@ -594,21 +797,22 @@ public sealed class AdminWorkspaceService
                 StudentId: student.StudentId,
                 ReceiptNumber: nextOrNum,
                 PaymentMethod: payload.PaymentMethod,
-                Amount: payload.Amount,
+                Amount: totalPaidNow,
                 Status: "Paid",
                 PaidAt: $"Today · {DateTime.Now:h:mm tt}",
                 CashierName: cashier,
-                PrimaryCategoryLabel: "Tuition Fee",
-                Description: string.IsNullOrWhiteSpace(payload.Remarks) ? "Counter POS payment" : payload.Remarks!));
+                PrimaryCategoryLabel: lineItems.Count == 1 ? lineItems[0].Label : $"{lineItems.Count} Line Items",
+                Description: summaryDesc));
 
             return ApiResult<RecordedPaymentDto>.Success(new RecordedPaymentDto(
                 Id: txId,
                 ReceiptNumber: nextOrNum,
                 StudentName: student.FullName,
                 StudentId: student.StudentId,
-                Amount: payload.Amount,
+                Amount: totalPaidNow,
                 PaymentMethod: payload.PaymentMethod,
-                BalanceAfter: nextBalance));
+                BalanceAfter: nextBalance,
+                LineItems: lineItems));
         }
 
         if (_session.ActiveServer is null || string.IsNullOrWhiteSpace(_session.AccessToken))

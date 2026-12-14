@@ -31,6 +31,7 @@ public sealed class ServerProfileService
     public AppPreferences Preferences => _preferences;
 
     public event EventHandler? ProfilesChanged;
+    public event EventHandler? CashierSettingsChanged;
 
     public bool IsCompileTimeLocked => BrandConfig.IsServerLocked;
 
@@ -312,6 +313,23 @@ public sealed class ServerProfileService
         var updated = _preferences with { EnrollmentAssessmentSettings = layouts };
         WritePreferences(updated);
         _preferences = updated;
+    }
+
+    internal CashierDeskSettings GetCashierDeskSettings(string scope) =>
+        Services.Finance.CashierWorkflowHelper.ResolveEffectiveSettings(
+            _preferences.CashierDeskSettingsByScope,
+            _preferences.DefaultReceiptPrinter,
+            _preferences.AutoPrintReceiptOnPayment,
+            scope);
+
+    internal void SetCashierDeskSettings(string scope, CashierDeskSettings settings)
+    {
+        var map = new Dictionary<string, CashierDeskSettings>(_preferences.CashierDeskSettingsByScope ?? []);
+        map[scope] = settings;
+        var updated = _preferences with { CashierDeskSettingsByScope = map };
+        WritePreferences(updated);
+        _preferences = updated;
+        CashierSettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public string ExportPreferencesJson()

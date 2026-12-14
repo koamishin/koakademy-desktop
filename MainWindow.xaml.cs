@@ -1401,7 +1401,7 @@ public sealed partial class MainWindow : Window
                     "Finance & Billing",
                     "finance",
                     "\uE8C7",
-                    tooltip: "Cashier POS, tuition payments, and student fee ledgers"));
+                    tooltip: "Cashier Desk, tuition payments, and student fee ledgers"));
             }
 
             if (showAcademics)

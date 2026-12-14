@@ -29,6 +29,12 @@ internal sealed record PosPaymentReceiptSubmission(
             ? Draft.CashTendered
             : null;
 
+        var lineItems = recorded.LineItems is { Count: > 0 }
+            ? recorded.LineItems.Select(item => new ReceiptLineItem(item.Label, item.Amount)).ToList()
+            : MatchesStudent(recorded)
+                ? Draft.LineItems
+                : null;
+
         return Draft with
         {
             ReceiptNumber = recorded.ReceiptNumber,
@@ -42,6 +48,7 @@ internal sealed record PosPaymentReceiptSubmission(
             BalanceAfter = recorded.BalanceAfter,
             CashTendered = tendered,
             ChangeDue = tendered is double cash && cash >= recorded.Amount ? Math.Round(cash - recorded.Amount, 2) : null,
+            LineItems = lineItems,
         };
     }
 }

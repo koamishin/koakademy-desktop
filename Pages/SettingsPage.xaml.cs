@@ -1224,15 +1224,48 @@ public sealed partial class SettingsPage : Page
         SilentPrintDocumentsToggle.IsOn = prefs.SilentPrintDocuments;
         GlobalBarcodeScannerToggle.IsOn = prefs.EnableGlobalBarcodeScanner;
 
+        var deskScope = _profileService.GetActiveProfile().Id;
+        var deskSettings = _profileService.GetCashierDeskSettings(deskScope);
+        CashierWorkflowModeComboBox.SelectedIndex = deskSettings.Mode switch
+        {
+            CashierWorkflowMode.PaperBooklet => 1,
+            CashierWorkflowMode.Paperless => 2,
+            CashierWorkflowMode.ThermalPos => 3,
+            _ => 0,
+        };
+        var modeDesc = Services.Finance.CashierWorkflowHelper.Describe(
+            deskSettings.Mode,
+            _directPrintService.HasDefaultDocumentPrinter,
+            prefs.SilentPrintDocuments);
+        CashierWorkflowDescText.Text = modeDesc.Description;
+
         var receiptSummary = string.IsNullOrWhiteSpace(prefs.DefaultReceiptPrinter)
-            ? "Receipt: Preview only"
-            : $"Receipt: {prefs.DefaultReceiptPrinter} ({prefs.ReceiptPaperWidthMm}mm)";
+            ? $"Cashier: {modeDesc.ShortLabel}"
+            : $"Cashier: {modeDesc.ShortLabel} · Thermal: {prefs.DefaultReceiptPrinter} ({prefs.ReceiptPaperWidthMm}mm)";
         var docSummary = string.IsNullOrWhiteSpace(prefs.DefaultDocumentPrinter)
             ? "Documents: Windows Print Dialog"
             : $"Documents: {prefs.DefaultDocumentPrinter} ({(prefs.SilentPrintDocuments ? "Silent 1-click" : "Dialog")})";
         HardwareStatusText.Text = $"{receiptSummary} · {docSummary}";
 
         _isInitializing = previousInit;
+    }
+
+    private void CashierWorkflowModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        var tag = (CashierWorkflowModeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        var nextMode = tag switch
+        {
+            "PaperBooklet" => CashierWorkflowMode.PaperBooklet,
+            "Paperless" => CashierWorkflowMode.Paperless,
+            "ThermalPos" => CashierWorkflowMode.ThermalPos,
+            _ => CashierWorkflowMode.StandardPdf,
+        };
+
+        var scope = _profileService.GetActiveProfile().Id;
+        var current = _profileService.GetCashierDeskSettings(scope);
+        _profileService.SetCashierDeskSettings(scope, current with { Mode = nextMode });
+        ApplyPrintersUi();
     }
 
     private void ReceiptPrinterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

@@ -13,13 +13,16 @@
   <ItemGroup>
     <Compile Include="../../Core/Models/AdminWorkspaceModels.cs" Link="AdminWorkspaceModels.cs" />
     <Compile Include="../../Core/Models/AssessmentPdfSettings.cs" Link="AssessmentPdfSettings.cs" />
+    <Compile Include="../../Core/Models/CashierDeskSettings.cs" Link="CashierDeskSettings.cs" />
     <Compile Include="../../Core/Models/ClassManagementModels.cs" Link="ClassManagementModels.cs" />
     <Compile Include="../../Core/Models/DesktopApiModels.cs" Link="DesktopApiModels.cs" />
     <Compile Include="../../Core/Models/EnrollmentManagementModels.cs" Link="EnrollmentManagementModels.cs" />
     <Compile Include="../../Core/Models/StudentManagementModels.cs" Link="StudentManagementModels.cs" />
     <Compile Include="../../Services/Documents/FetchedDocumentResult.cs" Link="FetchedDocumentResult.cs" />
     <Compile Include="../../Services/Documents/EnrollmentCounterPdf.cs" Link="EnrollmentCounterPdf.cs" />
+    <Compile Include="../../Services/Hardware/ReceiptPrintPayload.cs" Link="ReceiptPrintPayload.cs" />
     <Compile Include="../../Services/Academics/GradePasteParser.cs" Link="GradePasteParser.cs" />
+    <Compile Include="../../Services/Finance/CashierWorkflowHelper.cs" Link="CashierWorkflowHelper.cs" />
     <Compile Include="../../Services/Finance/PosBatchPaymentParser.cs" Link="PosBatchPaymentParser.cs" />
   </ItemGroup>
   <Import Project="../../build/BrandConfig.targets" />

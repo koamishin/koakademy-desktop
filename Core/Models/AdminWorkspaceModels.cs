@@ -230,12 +230,64 @@ public sealed record VerifyStudentGateData(
     [property: JsonPropertyName("student_type")] string? StudentType,
     [property: JsonPropertyName("note")] string? Note);
 
+public sealed record CashierUnpaidTuitionDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("enrollment_id")] string? EnrollmentId,
+    [property: JsonPropertyName("school_year")] string SchoolYear,
+    [property: JsonPropertyName("semester")] int Semester,
+    [property: JsonPropertyName("term_label")] string TermLabel,
+    [property: JsonPropertyName("total_amount")] double TotalAmount,
+    [property: JsonPropertyName("paid")] double Paid,
+    [property: JsonPropertyName("balance")] double Balance,
+    [property: JsonPropertyName("is_current_term")] bool IsCurrentTerm);
+
+public sealed record CashierFeeOptionDto(
+    [property: JsonPropertyName("key")] string Key,
+    [property: JsonPropertyName("label")] string Label);
+
+public sealed record CashierInventoryItemDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("price")] double Price,
+    [property: JsonPropertyName("sku")] string? Sku = null,
+    [property: JsonPropertyName("category")] string? Category = null,
+    [property: JsonPropertyName("track_stock")] bool TrackStock = false,
+    [property: JsonPropertyName("stock_quantity")] int StockQuantity = 0);
+
+public sealed record StudentCashierContextDto(
+    [property: JsonPropertyName("student_id")] string StudentId,
+    [property: JsonPropertyName("student_number")] string StudentNumber,
+    [property: JsonPropertyName("full_name")] string FullName,
+    [property: JsonPropertyName("program")] string Program,
+    [property: JsonPropertyName("outstanding_balance")] double OutstandingBalance,
+    [property: JsonPropertyName("current_term_balance")] double CurrentTermBalance,
+    [property: JsonPropertyName("previous_terms_balance")] double PreviousTermsBalance,
+    [property: JsonPropertyName("unpaid_tuitions")] List<CashierUnpaidTuitionDto>? UnpaidTuitions,
+    [property: JsonPropertyName("fee_catalog")] List<CashierFeeOptionDto>? FeeCatalog,
+    [property: JsonPropertyName("inventory_items")] List<CashierInventoryItemDto>? InventoryItems);
+
+public sealed record StudentCashierContextEnvelope(
+    [property: JsonPropertyName("data")] StudentCashierContextDto? Data);
+
+public sealed record RecordPaymentItemRequest(
+    [property: JsonPropertyName("type")] string Type, // "tuition" | "fee" | "item"
+    [property: JsonPropertyName("tuition_id")] long? TuitionId = null,
+    [property: JsonPropertyName("fee_key")] string? FeeKey = null,
+    [property: JsonPropertyName("id")] long? Id = null,
+    [property: JsonPropertyName("quantity")] int? Quantity = null,
+    [property: JsonPropertyName("amount")] double? Amount = null);
+
+public sealed record RecordedPaymentLineItemDto(
+    [property: JsonPropertyName("label")] string Label,
+    [property: JsonPropertyName("amount")] double Amount);
+
 public sealed record RecordPaymentRequest(
     [property: JsonPropertyName("student_query")] string StudentQuery,
     [property: JsonPropertyName("amount")] double Amount,
     [property: JsonPropertyName("payment_method")] string PaymentMethod,
     [property: JsonPropertyName("reference_number")] string? ReferenceNumber = null,
-    [property: JsonPropertyName("remarks")] string? Remarks = null);
+    [property: JsonPropertyName("remarks")] string? Remarks = null,
+    [property: JsonPropertyName("items")] List<RecordPaymentItemRequest>? Items = null);
 
 public sealed record RecordPaymentEnvelope(
     [property: JsonPropertyName("message")] string? Message,
@@ -248,7 +300,8 @@ public sealed record RecordedPaymentDto(
     [property: JsonPropertyName("student_id")] string StudentId,
     [property: JsonPropertyName("amount")] double Amount,
     [property: JsonPropertyName("payment_method")] string PaymentMethod,
-    [property: JsonPropertyName("balance_after")] double BalanceAfter);
+    [property: JsonPropertyName("balance_after")] double BalanceAfter,
+    [property: JsonPropertyName("line_items")] List<RecordedPaymentLineItemDto>? LineItems = null);
 
 public sealed record NotificationItemDto(
     [property: JsonPropertyName("id")] string Id,
@@ -314,6 +367,13 @@ public sealed record NotificationListEnvelope(
 [JsonSerializable(typeof(VerifyStudentGateRequest))]
 [JsonSerializable(typeof(VerifyStudentGateEnvelope))]
 [JsonSerializable(typeof(VerifyStudentGateData))]
+[JsonSerializable(typeof(CashierUnpaidTuitionDto))]
+[JsonSerializable(typeof(CashierFeeOptionDto))]
+[JsonSerializable(typeof(CashierInventoryItemDto))]
+[JsonSerializable(typeof(StudentCashierContextDto))]
+[JsonSerializable(typeof(StudentCashierContextEnvelope))]
+[JsonSerializable(typeof(RecordPaymentItemRequest))]
+[JsonSerializable(typeof(RecordedPaymentLineItemDto))]
 [JsonSerializable(typeof(RecordPaymentRequest))]
 [JsonSerializable(typeof(RecordPaymentEnvelope))]
 [JsonSerializable(typeof(RecordedPaymentDto))]

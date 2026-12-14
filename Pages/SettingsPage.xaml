@@ -1111,7 +1111,7 @@
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                                     <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Default Finance Tab" />
-                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Choose whether Finance opens on Cashier POS or Ledgers &amp; Invoices." />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Choose whether Finance opens on Cashier Desk, Tuition Requests, or Payments Ledger." />
                                 </StackPanel>
                                 <ComboBox
                                     x:Name="DefaultFinanceTabComboBox"
@@ -1119,7 +1119,7 @@
                                     Width="200"
                                     VerticalAlignment="Center"
                                     SelectionChanged="DefaultFinanceTabComboBox_SelectionChanged">
-                                    <ComboBoxItem Content="Cashier POS Counter" Tag="pos" />
+                                    <ComboBoxItem Content="Cashier Desk" Tag="pos" />
                                     <ComboBoxItem Content="Tuition Requests" Tag="requests" />
                                     <ComboBoxItem Content="Payments Ledger" Tag="payments" />
                                 </ComboBox>
@@ -1267,7 +1267,40 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Thermal Receipt Printer Card -->
+                    <!-- Cashier Desk & Receipt Workflow Card -->
+                    <Border Style="{StaticResource KoSettingsCardStyle}">
+                        <Grid ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                <FontIcon FontSize="15" Glyph="&#xE8C7;" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Cashier Desk &amp; Receipt Workflow" />
+                                <TextBlock
+                                    x:Name="CashierWorkflowDescText"
+                                    Style="{StaticResource KoCaptionMutedStyle}"
+                                    Text="Choose how this institution issues receipts (A5 PDF, Pre-Printed O.R. Booklet, Paperless, or Thermal POS)."
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox
+                                x:Name="CashierWorkflowModeComboBox"
+                                Grid.Column="2"
+                                Width="230"
+                                VerticalAlignment="Center"
+                                SelectionChanged="CashierWorkflowModeComboBox_SelectionChanged">
+                                <ComboBoxItem Content="Official Receipt (A5 PDF)" Tag="StandardPdf" />
+                                <ComboBoxItem Content="Pre-Printed O.R. Booklet" Tag="PaperBooklet" />
+                                <ComboBoxItem Content="Digital / Paperless" Tag="Paperless" />
+                                <ComboBoxItem Content="Thermal Counter (POS)" Tag="ThermalPos" />
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+
+                    <!-- Thermal Receipt Printer Card (Optional for POS counters) -->
                     <Border Style="{StaticResource KoSettingsCardStyle}">
                         <StackPanel Spacing="12">
                             <Grid ColumnSpacing="14">
@@ -1279,8 +1312,8 @@
                                     <FontIcon FontSize="15" Glyph="&#xE8A1;" />
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Thermal Receipt Printer (ESC/POS)" />
-                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Direct raw printing for Cashier POS receipts, Shift X-Readings, and RJ11 cash drawer kick." />
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Thermal Receipt Printer (Optional · ESC/POS)" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Used only when Cashier Desk Workflow is set to Thermal Counter (POS) for 80mm/58mm slips and RJ11 cash drawer kick." TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>
 

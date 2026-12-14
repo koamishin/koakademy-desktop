@@ -111,6 +111,15 @@ public sealed partial class DesktopDocumentService
         return Task.Run(() => EnrollmentCounterPdf.RenderOfficialReceipt(detail, transaction, school, logoPath, settings.ShowSignatures, demo));
     }
 
+    internal Task<FetchedDocumentResult> RenderCashierReceiptAsync(Hardware.ReceiptPrintPayload receipt)
+    {
+        var settings = _profiles.GetAssessmentSettings(AssessmentSettingsScope);
+        var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
+        var logoPath = settings.ShowLogo ? AssessmentLogoPath : null;
+        var demo = _session.IsDemoPreview;
+        return Task.Run(() => EnrollmentCounterPdf.RenderCashierReceipt(receipt, school, logoPath, settings.ShowSignatures, demo));
+    }
+
     private Task<FetchedDocumentResult> RenderAssessmentAsync(EnrollmentDetailDto detail, AssessmentPdfSettings settings, bool demo)
     {
         var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;

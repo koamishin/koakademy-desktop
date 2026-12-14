@@ -14,6 +14,7 @@
     <Compile Include="../../Core/Models/StudentManagementModels.cs" Link="StudentManagementModels.cs" />
     <Compile Include="../../Core/Models/DesktopApiModels.cs" Link="DesktopApiModels.cs" />
     <Compile Include="../../Core/Models/AssessmentPdfSettings.cs" Link="AssessmentPdfSettings.cs" />
+    <Compile Include="../../Core/Models/CashierDeskSettings.cs" Link="CashierDeskSettings.cs" />
     <Compile Include="../../Services/Scheduling/ClassDossierSchedule.cs" Link="ClassDossierSchedule.cs" />
     <Compile Include="../../Services/Scheduling/ScheduleConflictEngine.cs" Link="ScheduleConflictEngine.cs" />
   </ItemGroup>

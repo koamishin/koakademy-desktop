@@ -3,12 +3,14 @@
     x:Class="KoAkademyDesktop.Views.Finance.FinancePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:common="using:KoAkademyDesktop.Views.Common"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="F9" Invoked="PostPaymentAccelerator_Invoked" />
+        <KeyboardAccelerator Key="F5" Invoked="RefreshAccelerator_Invoked" />
     </Page.KeyboardAccelerators>
 
     <SplitView
@@ -27,7 +29,7 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- 1. Edge-to-Edge Hairline Command Header -->
+            <!-- 1. Edge-to-Edge Fluent 2 Command Header -->
             <Border Grid.Row="0" Style="{StaticResource KoCommandHeaderBarStyle}">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
@@ -37,7 +39,7 @@
 
                     <StackPanel Spacing="2" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Finance &amp; Cashier" VerticalAlignment="Center" />
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Finance &amp; Billing" VerticalAlignment="Center" />
                             <Border
                                 Padding="7,2,7,2"
                                 Background="{ThemeResource KoSurfaceSubtleBrush}"
@@ -50,10 +52,25 @@
                                     Style="{StaticResource KoMonoTextStyle}"
                                     FontSize="11"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="Cashier Counter Ready" />
+                                    Text="Cashier Desk Ready" />
                             </Border>
+                            <Button
+                                x:Name="DeskModeHeaderButton"
+                                Height="26"
+                                Padding="9,0,8,0"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="Change Cashier Desk Workflow Mode"
+                                Click="ConfigureDeskButton_Click"
+                                CornerRadius="4"
+                                ToolTipService.ToolTip="Switch how this institution issues receipts (A5 PDF, Pre-Printed O.R. Booklet, Paperless, or Thermal POS)">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon x:Name="DeskModeHeaderGlyph" FontSize="11" Glyph="&#xE8A5;" />
+                                    <TextBlock x:Name="DeskModeHeaderText" FontSize="11.5" FontWeight="SemiBold" Text="Bursar · A5 PDF" />
+                                    <FontIcon FontSize="9" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE70D;" />
+                                </StackPanel>
+                            </Button>
                         </StackPanel>
-                        <TextBlock x:Name="SubtitleText" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Counter POS, tuition requests, and collection ledger" />
+                        <TextBlock x:Name="SubtitleText" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Institutional collection desk, tuition requests, and payments ledger" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -74,21 +91,24 @@
                             x:Name="ShiftXReadingButton"
                             Height="32"
                             Padding="11,0"
-                            AutomationProperties.Name="Cashier Shift X-Reading Summary"
-                            Click="ShiftXReadingButton_Click">
+                            AutomationProperties.Name="Daily Collection Summary"
+                            Click="ShiftXReadingButton_Click"
+                            ToolTipService.ToolTip="View session collection totals by payment method and reconcile receipts">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon FontSize="12" Glyph="&#xE8EF;" />
-                                <TextBlock FontSize="12" Text="Shift X-Reading" />
+                                <TextBlock x:Name="CollectionSummaryButtonText" FontSize="12" Text="Collection Summary" />
                             </StackPanel>
                         </Button>
 
+                        <!-- Shown ONLY when institution opts into Thermal POS mode -->
                         <Button
                             x:Name="HeaderKickDrawerButton"
                             Height="32"
                             Padding="10,0"
                             AutomationProperties.Name="Open Cash Drawer"
                             Click="KickDrawerButton_Click"
-                            ToolTipService.ToolTip="Send ESC/POS pulse to open cash drawer">
+                            ToolTipService.ToolTip="Send ESC/POS pulse to open cash drawer"
+                            Visibility="Collapsed">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon FontSize="12" Glyph="&#xE8C7;" />
                                 <TextBlock FontSize="12" Text="Drawer" />
@@ -107,7 +127,7 @@
                 </Grid>
             </Border>
 
-            <!-- 2. Unified Tabs + Inline Search Strip -->
+            <!-- 2. Unified Tabs + Contextual Strip -->
             <Border Grid.Row="1" Style="{StaticResource KoToolbarStripStyle}">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
@@ -122,7 +142,7 @@
                         VerticalAlignment="Center"
                         AutomationProperties.Name="Finance View Mode"
                         SelectionChanged="ModeSelectorBar_SelectionChanged">
-                        <SelectorBarItem x:Name="PosTabItem" IsSelected="True" Tag="pos" Text="Cashier POS">
+                        <SelectorBarItem x:Name="PosTabItem" IsSelected="True" Tag="pos" Text="Cashier Desk">
                             <SelectorBarItem.Icon>
                                 <FontIcon Glyph="&#xE8C7;" />
                             </SelectorBarItem.Icon>
@@ -151,31 +171,35 @@
                         TextChanged="SearchBox_TextChanged"
                         Visibility="Collapsed" />
 
-                    <!-- Live Shift Metrics Pill Strip (visible in Cashier POS mode) -->
+                    <!-- Calm Tabular Session Metrics Strip (visible in Cashier Desk mode) -->
                     <StackPanel
                         x:Name="PosShiftMetricsStrip"
                         Grid.Column="1"
                         HorizontalAlignment="Right"
                         Orientation="Horizontal"
-                        Spacing="14"
+                        Spacing="16"
                         VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Shift ORs:" />
+                            <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Receipts:" />
                             <TextBlock x:Name="ShiftCountText" FontSize="12" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Text="0" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Cash Drawer:" />
+                            <TextBlock x:Name="ShiftCashLabelText" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Cash:" />
                             <TextBlock x:Name="ShiftCashText" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Shift Total:" />
+                            <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Non-Cash:" />
+                            <TextBlock x:Name="ShiftNonCashText" FontSize="12" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="Session Total:" />
                             <TextBlock x:Name="ShiftTotalText" FontSize="12" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
                         </StackPanel>
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- 3A. Cashier POS Counter Terminal -->
+            <!-- 3A. Institutional Cashier Desk (Fluent 2 Multi-Term & Multi-Service Workspace) -->
             <ScrollViewer
                 x:Name="CashierPosView"
                 Grid.Row="2"
@@ -183,56 +207,92 @@
                 VerticalScrollBarVisibility="Auto">
                 <Grid Padding="24,18,24,28" ColumnSpacing="20">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.15*" />
                         <ColumnDefinition Width="1.05*" />
+                        <ColumnDefinition Width="1.15*" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- LEFT COLUMN: Walk-Up Student Lookup & Account Breakdown -->
+                    <!-- LEFT COLUMN: Student Account Lookup, Financial Standing & Payment History -->
                     <StackPanel Grid.Column="0" Spacing="16">
-                        <Border Padding="18,16" Style="{StaticResource KoCardBorderStyle}">
-                            <StackPanel Spacing="12">
-                                <Grid>
-                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="1 · STUDENT COUNTER LOOKUP" VerticalAlignment="Center" />
-                                    <TextBlock
-                                        HorizontalAlignment="Right"
-                                        FontSize="11"
-                                        Style="{StaticResource KoCaptionMutedStyle}"
-                                        Text="USB QR/ID scanner ready" />
+
+                        <!-- 1. Student Account Switcher (auto-collapses match list once selected) -->
+                        <Border Padding="18,15" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="STUDENT ACCOUNT" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                        <TextBlock
+                                            x:Name="PosScannerReadyText"
+                                            FontSize="11"
+                                            Style="{StaticResource KoCaptionMutedStyle}"
+                                            Text="ID / QR scanner ready"
+                                            VerticalAlignment="Center" />
+                                        <Button
+                                            x:Name="PosToggleMatchesButton"
+                                            Height="26"
+                                            Padding="8,0"
+                                            AutomationProperties.Name="Browse or Hide Student Match List"
+                                            Click="PosToggleMatchesButton_Click"
+                                            Style="{StaticResource KoSubtleButtonStyle}"
+                                            Visibility="Collapsed">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <FontIcon x:Name="PosToggleMatchesGlyph" FontSize="10" Glyph="&#xE70D;" />
+                                                <TextBlock x:Name="PosToggleMatchesLabel" FontSize="11.5" Text="Switch student" />
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
                                 </Grid>
 
                                 <AutoSuggestBox
                                     x:Name="PosStudentSearchBox"
-                                    AutomationProperties.Name="Search or Scan Student for Cashier POS"
-                                    PlaceholderText="Scan Student ID or type name / student number..."
+                                    AutomationProperties.Name="Search or Scan Student Account"
+                                    GotFocus="PosStudentSearchBox_GotFocus"
+                                    PlaceholderText="Search by student name, ID number, or scan QR..."
                                     QueryIcon="Find"
                                     QuerySubmitted="PosStudentSearchBox_QuerySubmitted"
                                     TextChanged="PosStudentSearchBox_TextChanged" />
 
-                                <ListView
-                                    x:Name="PosStudentMatchesList"
-                                    MaxHeight="210"
-                                    Padding="0"
-                                    AutomationProperties.Name="Matching Students for Payment"
-                                    IsItemClickEnabled="True"
-                                    ItemClick="PosStudentMatchesList_ItemClick"
-                                    SelectionMode="Single">
-                                    <ListView.ItemContainerStyle>
-                                        <Style TargetType="ListViewItem">
-                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                            <Setter Property="Padding" Value="6,2" />
-                                            <Setter Property="MinHeight" Value="46" />
-                                        </Style>
-                                    </ListView.ItemContainerStyle>
-                                </ListView>
+                                <Border
+                                    x:Name="PosStudentMatchesContainer"
+                                    Padding="0,4,0,0"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="0,1,0,0">
+                                    <StackPanel Spacing="6">
+                                        <TextBlock
+                                            x:Name="PosMatchesCountText"
+                                            FontSize="11"
+                                            Style="{StaticResource KoCaptionMutedStyle}"
+                                            Text="Select a student account below" />
+                                        <ListView
+                                            x:Name="PosStudentMatchesList"
+                                            MaxHeight="240"
+                                            Padding="0"
+                                            AutomationProperties.Name="Matching Students for Payment"
+                                            IsItemClickEnabled="True"
+                                            ItemClick="PosStudentMatchesList_ItemClick"
+                                            SelectionMode="Single">
+                                            <ListView.ItemContainerStyle>
+                                                <Style TargetType="ListViewItem">
+                                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                    <Setter Property="Padding" Value="0,3,0,3" />
+                                                    <Setter Property="MinHeight" Value="48" />
+                                                </Style>
+                                            </ListView.ItemContainerStyle>
+                                        </ListView>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Border>
 
-                        <!-- Selected Student Tuition & Balance Card -->
+                        <!-- 2. Selected Student Financial Standing Card -->
                         <Border
                             x:Name="PosSelectedStudentCard"
                             Padding="18,16"
                             Style="{StaticResource KoCardBorderStyle}">
-                            <StackPanel Spacing="14">
+                            <StackPanel Spacing="12">
                                 <Grid ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
@@ -249,8 +309,8 @@
                                         DisplayName="Student" />
 
                                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                        <TextBlock x:Name="PosStudentNameText" FontSize="16" FontWeight="SemiBold" Text="Select a student to collect payment" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="PosStudentMetaText" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Scan a Student ID or pick from the list above" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="PosStudentNameText" FontSize="16" FontWeight="SemiBold" Text="Select a student to begin" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="PosStudentMetaText" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" Text="Search by student ID or name above" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
 
                                     <Border
@@ -263,6 +323,38 @@
                                     </Border>
                                 </Grid>
 
+                                <!-- Quick Institutional Account Links -->
+                                <StackPanel
+                                    x:Name="PosStudentQuickLinks"
+                                    Orientation="Horizontal"
+                                    Spacing="6"
+                                    Visibility="Collapsed">
+                                    <Button
+                                        x:Name="PosOpenProfileButton"
+                                        Height="28"
+                                        Padding="9,0"
+                                        AutomationProperties.Name="Open Student Profile"
+                                        Click="PosOpenProfileButton_Click"
+                                        Style="{StaticResource KoSubtleButtonStyle}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="11.5" Glyph="&#xE77B;" />
+                                            <TextBlock FontSize="11.5" Text="Student Profile" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button
+                                        x:Name="PosViewSoaButton"
+                                        Height="28"
+                                        Padding="9,0"
+                                        AutomationProperties.Name="View Statement of Account PDF"
+                                        Click="PosViewSoaButton_Click"
+                                        Style="{StaticResource KoSubtleButtonStyle}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="11.5" Glyph="&#xE8A5;" />
+                                            <TextBlock FontSize="11.5" Text="Statement of Account" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+
                                 <Grid ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -270,173 +362,542 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
 
-                                    <Border Grid.Column="0" Padding="11,9" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                                    <Border Grid.Column="0" Padding="12,10" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
                                         <StackPanel Spacing="2">
                                             <TextBlock FontSize="10.5" Style="{StaticResource KoCaptionMutedStyle}" Text="ASSESSED TUITION" />
-                                            <TextBlock x:Name="PosTuitionText" FontSize="15" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
+                                            <TextBlock
+                                                x:Name="PosTuitionText"
+                                                FontFamily="Segoe UI Variable Display"
+                                                FontSize="16"
+                                                FontWeight="SemiBold"
+                                                Typography.NumeralAlignment="Tabular"
+                                                Text="₱0.00" />
                                         </StackPanel>
                                     </Border>
 
-                                    <Border Grid.Column="1" Padding="11,9" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                                    <Border Grid.Column="1" Padding="12,10" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
                                         <StackPanel Spacing="2">
                                             <TextBlock FontSize="10.5" Style="{StaticResource KoCaptionMutedStyle}" Text="TOTAL PAID" />
-                                            <TextBlock x:Name="PosPaidText" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
+                                            <TextBlock
+                                                x:Name="PosPaidText"
+                                                FontFamily="Segoe UI Variable Display"
+                                                FontSize="16"
+                                                FontWeight="SemiBold"
+                                                Foreground="{ThemeResource KoSuccessBrush}"
+                                                Typography.NumeralAlignment="Tabular"
+                                                Text="₱0.00" />
                                         </StackPanel>
                                     </Border>
 
-                                    <Border Grid.Column="2" Padding="11,9" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                                    <Border Grid.Column="2" Padding="12,10" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
                                         <StackPanel Spacing="2">
-                                            <TextBlock FontSize="10.5" Style="{StaticResource KoCaptionMutedStyle}" Text="BALANCE DUE" />
-                                            <TextBlock x:Name="PosBalanceText" FontSize="15" FontWeight="Bold" Foreground="{ThemeResource KoWarningBrush}" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
+                                            <TextBlock FontSize="10.5" Style="{StaticResource KoCaptionMutedStyle}" Text="TOTAL BALANCE" />
+                                            <TextBlock
+                                                x:Name="PosBalanceText"
+                                                FontFamily="Segoe UI Variable Display"
+                                                FontSize="16"
+                                                FontWeight="Bold"
+                                                Foreground="{ThemeResource KoWarningBrush}"
+                                                Typography.NumeralAlignment="Tabular"
+                                                Text="₱0.00" />
                                         </StackPanel>
                                     </Border>
                                 </Grid>
 
-                                <ProgressBar
-                                    x:Name="PosPaymentProgressBar"
-                                    Height="5"
-                                    Foreground="{ThemeResource KoSuccessBrush}"
-                                    Maximum="100"
-                                    Value="0" />
-
-                                <!-- Quick Amount Presets -->
-                                <StackPanel Spacing="6">
-                                    <TextBlock FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="QUICK AMOUNT PRESETS" />
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button x:Name="PresetFullButton" Click="PresetAmount_Click" Content="Full Balance" Tag="full" />
-                                        <Button x:Name="PresetHalfButton" Click="PresetAmount_Click" Content="50% Balance" Tag="half" />
-                                        <Button x:Name="Preset5kButton" Click="PresetAmount_Click" Content="₱5,000" Tag="5000" />
-                                        <Button x:Name="Preset2500Button" Click="PresetAmount_Click" Content="₱2,500" Tag="2500" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Live Thermal Receipt Preview -->
-                        <Border Padding="18,16" Style="{StaticResource KoCardBorderStyle}">
-                            <StackPanel Spacing="10">
-                                <Grid>
-                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="LIVE THERMAL OR PREVIEW" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="PosPrinterTargetText" HorizontalAlignment="Right" FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Preview Only" />
-                                </Grid>
+                                <!-- Prior Semester Arrears Notice (shown automatically when student has previous semester balances) -->
                                 <Border
-                                    Padding="12,10"
-                                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                    x:Name="PosPriorBalanceBanner"
+                                    Padding="10,7"
+                                    Background="{ThemeResource KoWarningSoftBrush}"
                                     BorderBrush="{ThemeResource KoHairlineBorderBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="6">
-                                    <TextBlock
-                                        x:Name="PosReceiptPreviewText"
-                                        FontFamily="Cascadia Mono, Consolas"
-                                        FontSize="11.5"
-                                        IsTextSelectionEnabled="True"
-                                        Text="Select a student and enter an amount to preview the Official Receipt..." />
+                                    CornerRadius="6"
+                                    Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon FontSize="12" Foreground="{ThemeResource KoWarningBrush}" Glyph="&#xE7BA;" />
+                                        <TextBlock
+                                            x:Name="PosPriorBalanceBannerText"
+                                            FontSize="11.5"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource KoWarningBrush}"
+                                            Text="Includes prior semester balance"
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
                                 </Border>
+
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ProgressBar
+                                        x:Name="PosPaymentProgressBar"
+                                        Grid.Column="0"
+                                        Height="5"
+                                        VerticalAlignment="Center"
+                                        Foreground="{ThemeResource KoSuccessBrush}"
+                                        Maximum="100"
+                                        Value="0" />
+                                    <TextBlock
+                                        x:Name="PosPaidPercentText"
+                                        Grid.Column="1"
+                                        FontSize="11"
+                                        Style="{StaticResource KoMonoTextStyle}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="0% settled" />
+                                </Grid>
                             </StackPanel>
                         </Border>
+
+                        <!-- 3. Student Recent Payment History -->
+                        <Border Padding="18,15" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="STUDENT PAYMENT HISTORY" VerticalAlignment="Center" />
+                                        <Border
+                                            Padding="6,1,6,2"
+                                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                            CornerRadius="4"
+                                            VerticalAlignment="Center">
+                                            <TextBlock
+                                                x:Name="PosHistoryCountText"
+                                                FontSize="10.5"
+                                                Style="{StaticResource KoMonoTextStyle}"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Text="0" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <ProgressRing
+                                        x:Name="PosHistoryLoadingRing"
+                                        Width="14"
+                                        Height="14"
+                                        HorizontalAlignment="Right"
+                                        IsActive="False"
+                                        Visibility="Collapsed" />
+                                </Grid>
+
+                                <TextBlock
+                                    x:Name="PosHistoryEmptyText"
+                                    Padding="0,8,0,6"
+                                    FontSize="12"
+                                    Style="{StaticResource KoCaptionMutedStyle}"
+                                    Text="Select a student to view prior receipts and payment history." />
+
+                                <StackPanel x:Name="PosHistoryRowsPanel" Spacing="6" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 4. Opt-In Collapsible Thermal Receipt Preview (ONLY visible in Thermal POS mode) -->
+                        <Expander
+                            x:Name="PosThermalPreviewExpander"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            IsExpanded="False"
+                            Visibility="Collapsed">
+                            <Expander.Header>
+                                <Grid HorizontalAlignment="Stretch" ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <FontIcon FontSize="13" Glyph="&#xE749;" />
+                                        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Thermal Receipt Preview" />
+                                    </StackPanel>
+                                    <TextBlock
+                                        x:Name="PosPrinterTargetText"
+                                        Grid.Column="1"
+                                        FontSize="11"
+                                        Style="{StaticResource KoCaptionMutedStyle}"
+                                        Text="Preview Only (80 mm)"
+                                        VerticalAlignment="Center" />
+                                </Grid>
+                            </Expander.Header>
+                            <Border
+                                Padding="12,10"
+                                Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                                <TextBlock
+                                    x:Name="PosReceiptPreviewText"
+                                    FontFamily="Cascadia Mono, Consolas"
+                                    FontSize="11.5"
+                                    IsTextSelectionEnabled="True"
+                                    Text="Select a student and add charge amounts to preview the thermal slip..." />
+                            </Border>
+                        </Expander>
                     </StackPanel>
 
-                    <!-- RIGHT COLUMN: Tender, Change Calculator & Instant Posting -->
-                    <StackPanel Grid.Column="1" Spacing="16">
-                        <Border Padding="20,18" Style="{StaticResource KoCardBorderStyle}">
-                            <StackPanel Spacing="15">
-                                <Grid>
-                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="2 · TENDER &amp; OFFICIAL RECEIPT" VerticalAlignment="Center" />
-                                    <Button
-                                        x:Name="PosScanReceiptOcrButton"
-                                        Height="28"
-                                        Padding="10,0"
-                                        HorizontalAlignment="Right"
-                                        AutomationProperties.Name="Scan Receipt Image with Windows OCR"
-                                        Click="PosScanReceiptOcrButton_Click"
-                                        CornerRadius="5"
-                                        ToolTipService.ToolTip="Drop or paste a GCash/Maya/bank slip to auto-fill amount &amp; reference #">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon FontSize="11.5" Glyph="&#xE8E5;" />
-                                            <TextBlock FontSize="11.5" Text="Scan Receipt (OCR)" />
-                                        </StackPanel>
-                                    </Button>
+                    <!-- RIGHT COLUMN: Multi-Term Tuition, Extra Services & Single-Total Collection Desk -->
+                    <StackPanel Grid.Column="1" Spacing="12">
+                        <Border Padding="18,14" Style="{StaticResource KoCardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <!-- Collection Card Header -->
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="RECEIPT CHARGES &amp; COLLECTION" VerticalAlignment="Center" />
+                                        <Border
+                                            Padding="7,2,7,2"
+                                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                            CornerRadius="4"
+                                            VerticalAlignment="Center">
+                                            <TextBlock
+                                                x:Name="PosWorkflowBadgeText"
+                                                FontSize="10.5"
+                                                FontWeight="SemiBold"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Text="Official Receipt (A5 PDF)" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button
+                                            x:Name="PosScanReceiptOcrButton"
+                                            Height="28"
+                                            Padding="10,0"
+                                            AutomationProperties.Name="Scan Receipt Image with Windows OCR"
+                                            Click="PosScanReceiptOcrButton_Click"
+                                            CornerRadius="5"
+                                            ToolTipService.ToolTip="Drop or paste a GCash, Maya, or bank deposit slip to auto-fill amount and reference #">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <FontIcon FontSize="11.5" Glyph="&#xE8E5;" />
+                                                <TextBlock FontSize="11.5" Text="Scan Slip (OCR)" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button
+                                            x:Name="PosConfigureDeskButton"
+                                            Width="28"
+                                            Height="28"
+                                            Padding="0"
+                                            AutomationProperties.Name="Configure Cashier Desk Workflow"
+                                            Click="ConfigureDeskButton_Click"
+                                            Style="{StaticResource KoSubtleButtonStyle}"
+                                            ToolTipService.ToolTip="Configure institutional receipt workflow">
+                                            <FontIcon FontSize="12.5" Glyph="&#xE713;" />
+                                        </Button>
+                                    </StackPanel>
                                 </Grid>
 
                                 <InfoBar x:Name="PosFeedbackBar" IsClosable="True" IsOpen="False" Severity="Success" />
 
-                                <ComboBox
-                                    x:Name="PosPaymentMethodComboBox"
-                                    HorizontalAlignment="Stretch"
-                                    AutomationProperties.Name="Payment Method"
-                                    Header="Payment Method"
-                                    SelectionChanged="PosPaymentMethodComboBox_SelectionChanged">
-                                    <ComboBoxItem Content="Cash" IsSelected="True" />
-                                    <ComboBoxItem Content="GCash" />
-                                    <ComboBoxItem Content="Maya" />
-                                    <ComboBoxItem Content="Bank Transfer" />
-                                    <ComboBoxItem Content="Check" />
-                                    <ComboBoxItem Content="Credit Card" />
-                                    <ComboBoxItem Content="Debit Card" />
-                                </ComboBox>
-
-                                <Grid ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <TextBox
-                                        x:Name="PosAmountBox"
-                                        Grid.Column="0"
-                                        AutomationProperties.Name="Amount to Apply in Pesos"
-                                        FontFamily="Cascadia Mono, Consolas"
-                                        FontSize="16"
-                                        Header="Amount to Apply (₱)"
-                                        PlaceholderText="0.00"
-                                        TextChanged="PosAmountOrTender_TextChanged" />
-
-                                    <TextBox
-                                        x:Name="PosTenderedBox"
-                                        Grid.Column="1"
-                                        AutomationProperties.Name="Cash Tendered in Pesos"
-                                        FontFamily="Cascadia Mono, Consolas"
-                                        FontSize="16"
-                                        Header="Cash Tendered (₱)"
-                                        PlaceholderText="Exact or bill"
-                                        TextChanged="PosAmountOrTender_TextChanged" />
-                                </Grid>
-
-                                <!-- Live Change Calculator Banner -->
+                                <!-- Pre-Printed BIR O.R. Booklet Section (ONLY visible in PaperBooklet mode) -->
                                 <Border
-                                    x:Name="PosChangeBanner"
-                                    Padding="14,10"
+                                    x:Name="PosPaperOrSection"
+                                    Padding="12,10"
+                                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Visibility="Collapsed">
+                                    <StackPanel Spacing="6">
+                                        <Grid>
+                                            <TextBlock x:Name="PosPaperOrHeaderText" FontSize="12" FontWeight="SemiBold" Text="Paper O.R. / A.R. Booklet Number *" VerticalAlignment="Center" />
+                                            <CheckBox
+                                                x:Name="PosAutoIncrementOrCheckBox"
+                                                MinWidth="0"
+                                                HorizontalAlignment="Right"
+                                                Checked="PosBookletOption_Changed"
+                                                Content="Auto-increment"
+                                                IsChecked="True"
+                                                Unchecked="PosBookletOption_Changed" />
+                                        </Grid>
+                                        <TextBox
+                                            x:Name="PosPaperOrBox"
+                                            AutomationProperties.Name="Paper Official Receipt Booklet Number"
+                                            FontFamily="Cascadia Mono, Consolas"
+                                            FontSize="15"
+                                            PlaceholderText="e.g. OR-004125 or 004125"
+                                            TextChanged="PosAmountOrTender_TextChanged" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- SECTION A: Unpaid Tuition Balances (All Semesters: Prior Arrears + Current Term) -->
+                                <StackPanel Spacing="8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <TextBlock FontSize="12" FontWeight="SemiBold" Text="Tuition Balances" VerticalAlignment="Center" />
+                                            <ProgressRing
+                                                x:Name="PosTermsLoadingRing"
+                                                Width="13"
+                                                Height="13"
+                                                IsActive="False"
+                                                Visibility="Collapsed" />
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Button
+                                                x:Name="PayAllArrearsButton"
+                                                Height="26"
+                                                Padding="9,0"
+                                                Click="PayAllArrearsButton_Click"
+                                                Content="Pay Prior Arrears"
+                                                FontSize="11"
+                                                Visibility="Collapsed" />
+                                            <Button
+                                                x:Name="PayAllTuitionButton"
+                                                Height="26"
+                                                Padding="9,0"
+                                                Click="PayAllTuitionButton_Click"
+                                                Content="Pay Full Balance"
+                                                FontSize="11" />
+                                            <Button
+                                                x:Name="ClearChargesButton"
+                                                Height="26"
+                                                Padding="8,0"
+                                                Click="ClearChargesButton_Click"
+                                                Content="Clear"
+                                                FontSize="11"
+                                                Style="{StaticResource KoSubtleButtonStyle}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border
+                                        x:Name="PosTuitionEmptyBorder"
+                                        Padding="12,10"
+                                        Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                        BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6">
+                                        <TextBlock
+                                            x:Name="PosTuitionEmptyText"
+                                            FontSize="12"
+                                            Style="{StaticResource KoCaptionMutedStyle}"
+                                            Text="Select a student to load unpaid tuition balances across current and prior semesters." />
+                                    </Border>
+
+                                    <StackPanel x:Name="PosTuitionRowsPanel" Spacing="6" />
+                                </StackPanel>
+
+                                <!-- SECTION B: Additional Services, Fees & Campus Store Items (Multiple on 1 Receipt) -->
+                                <StackPanel Spacing="8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock FontSize="12" FontWeight="SemiBold" Text="Other Services &amp; Fees" VerticalAlignment="Center" />
+
+                                        <Button
+                                            x:Name="AddServiceChargeButton"
+                                            Grid.Column="1"
+                                            Height="28"
+                                            Padding="10,0"
+                                            AutomationProperties.Name="Add School Service Fee or Item"
+                                            Click="AddServiceChargeButton_Click">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <FontIcon FontSize="11" Glyph="&#xE710;" />
+                                                <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="Add Service / Fee" />
+                                                <FontIcon FontSize="9" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE70D;" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+
+                                    <TextBlock
+                                        x:Name="PosExtraChargesEmptyText"
+                                        FontSize="11.5"
+                                        Style="{StaticResource KoCaptionMutedStyle}"
+                                        Text="Optional — combine TOR, Certification, Special Exam, ID Replacement, or campus items in the same Official Receipt." />
+
+                                    <StackPanel x:Name="PosExtraChargesPanel" Spacing="6" />
+                                </StackPanel>
+
+                                <!-- SECTION C: Single Authoritative RECEIPT TOTAL (Eliminates Redundant Amount Entry) -->
+                                <Border
+                                    x:Name="PosReceiptTotalCard"
+                                    Padding="14,11"
                                     Background="{ThemeResource KoSurfaceSubtleBrush}"
                                     BorderBrush="{ThemeResource KoHairlineBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="8">
-                                    <Grid>
-                                        <StackPanel Spacing="1">
-                                            <TextBlock x:Name="PosChangeLabel" FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="CHANGE DUE" />
-                                            <TextBlock x:Name="PosChangeAmountText" FontSize="22" FontWeight="Bold" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" Spacing="2">
+                                            <TextBlock FontSize="10.5" FontWeight="SemiBold" Style="{StaticResource KoCaptionMutedStyle}" Text="RECEIPT TOTAL" />
+                                            <TextBlock
+                                                x:Name="PosReceiptTotalText"
+                                                FontFamily="Segoe UI Variable Display"
+                                                FontSize="24"
+                                                FontWeight="Bold"
+                                                Typography.NumeralAlignment="Tabular"
+                                                Text="₱0.00" />
+                                            <TextBlock
+                                                x:Name="PosReceiptLinesBreakdownText"
+                                                FontSize="11"
+                                                Style="{StaticResource KoCaptionMutedStyle}"
+                                                Text="Enter a tuition amount or add a service above"
+                                                TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
-                                        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="1">
-                                            <TextBlock FontSize="10.5" HorizontalAlignment="Right" Style="{StaticResource KoCaptionMutedStyle}" Text="BALANCE AFTER" />
-                                            <TextBlock x:Name="PosBalanceAfterText" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
+
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="4">
+                                            <Border
+                                                x:Name="PosBalanceAfterPill"
+                                                Padding="8,3,8,3"
+                                                HorizontalAlignment="Right"
+                                                Background="{ThemeResource KoSurfaceCardBrush}"
+                                                CornerRadius="4">
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <TextBlock x:Name="PosBalanceAfterLabel" FontSize="11" Style="{StaticResource KoCaptionMutedStyle}" Text="Tuition after:" />
+                                                    <TextBlock x:Name="PosBalanceAfterText" FontSize="11.5" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
+                                                </StackPanel>
+                                            </Border>
+
+                                            <!-- Unobtrusive On-Demand Change Calculator Toggle (Cash only, collapsed by default!) -->
+                                            <Button
+                                                x:Name="ToggleChangeCalcButton"
+                                                Height="26"
+                                                Padding="8,0"
+                                                HorizontalAlignment="Right"
+                                                AutomationProperties.Name="Toggle Optional Cash Change Calculator"
+                                                Click="ToggleChangeCalcButton_Click"
+                                                Style="{StaticResource KoSubtleButtonStyle}">
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <FontIcon FontSize="11" Glyph="&#xE8EF;" />
+                                                    <TextBlock x:Name="ToggleChangeCalcLabel" FontSize="11" Text="Need change calculator?" />
+                                                </StackPanel>
+                                            </Button>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
 
-                                <TextBox
-                                    x:Name="PosReferenceBox"
-                                    AutomationProperties.Name="Payment Reference Number"
-                                    Header="Reference Number (Optional for Cash)"
-                                    PlaceholderText="e.g. GCash Ref / Bank Trace / Check #"
-                                    TextChanged="PosAmountOrTender_TextChanged" />
+                                <!-- SECTION D: Payment Method + Reference Number (Compact 2-Column Row) -->
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="1.45*" />
+                                    </Grid.ColumnDefinitions>
 
-                                <TextBox
-                                    x:Name="PosRemarksBox"
-                                    AutomationProperties.Name="Cashier Remarks"
-                                    Header="Remarks"
-                                    PlaceholderText="e.g. Midterm installment / Downpayment"
-                                    TextChanged="PosAmountOrTender_TextChanged" />
+                                    <ComboBox
+                                        x:Name="PosPaymentMethodComboBox"
+                                        Grid.Column="0"
+                                        HorizontalAlignment="Stretch"
+                                        AutomationProperties.Name="Payment Method"
+                                        Header="Payment Method"
+                                        SelectionChanged="PosPaymentMethodComboBox_SelectionChanged">
+                                        <ComboBoxItem Content="Cash" IsSelected="True" />
+                                        <ComboBoxItem Content="GCash" />
+                                        <ComboBoxItem Content="Maya" />
+                                        <ComboBoxItem Content="Bank Transfer" />
+                                        <ComboBoxItem Content="Check" />
+                                        <ComboBoxItem Content="Credit Card" />
+                                        <ComboBoxItem Content="Debit Card" />
+                                        <ComboBoxItem Content="Online Payment" />
+                                    </ComboBox>
 
-                                <StackPanel Orientation="Horizontal" Spacing="18">
+                                    <TextBox
+                                        x:Name="PosReferenceBox"
+                                        Grid.Column="1"
+                                        AutomationProperties.Name="Payment Reference Number"
+                                        Header="O.R. / Reference Number (Optional)"
+                                        PlaceholderText="e.g. Paper O.R. #, GCash Ref, Bank Trace, or Check #"
+                                        TextChanged="PosAmountOrTender_TextChanged" />
+                                </Grid>
+
+                                <!-- OPTIONAL Cash Change Calculator (COLLAPSED BY DEFAULT — no redundant double-entry!) -->
+                                <Border
+                                    x:Name="PosCashTenderSection"
+                                    Padding="12,10"
+                                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Visibility="Collapsed">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBox
+                                                x:Name="PosTenderedBox"
+                                                Grid.Column="0"
+                                                AutomationProperties.Name="Cash Tendered in Pesos"
+                                                FontFamily="Cascadia Mono, Consolas"
+                                                FontSize="15"
+                                                Header="Cash Handed by Student (₱) — Optional"
+                                                PlaceholderText="Only enter if student gave a larger bill"
+                                                TextChanged="PosAmountOrTender_TextChanged" />
+
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Bottom" HorizontalAlignment="Right" Spacing="1" Padding="4,0,0,4">
+                                                <TextBlock x:Name="PosChangeLabel" FontSize="10.5" HorizontalAlignment="Right" Style="{StaticResource KoCaptionMutedStyle}" Text="EXACT CASH" />
+                                                <TextBlock x:Name="PosChangeAmountText" FontSize="20" FontWeight="Bold" HorizontalAlignment="Right" Style="{StaticResource KoMonoTextStyle}" Text="₱0.00" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <common:FlowWrapPanel HorizontalSpacing="6" VerticalSpacing="6">
+                                            <Button Height="26" Padding="9,0" Click="CashBillChip_Click" Content="Exact" FontSize="11" Tag="exact" />
+                                            <Button Height="26" Padding="9,0" Click="CashBillChip_Click" Content="₱1,000" FontSize="11" Tag="1000" />
+                                            <Button Height="26" Padding="9,0" Click="CashBillChip_Click" Content="₱5,000" FontSize="11" Tag="5000" />
+                                            <Button Height="26" Padding="9,0" Click="CashBillChip_Click" Content="₱10,000" FontSize="11" Tag="10000" />
+                                        </common:FlowWrapPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- SECTION E: Particulars / Remarks (Header + Inline Quick Tags) -->
+                                <StackPanel Spacing="5">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock FontSize="12" Text="Particulars / Remarks (Optional)" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                            <Button Height="22" Padding="7,0" Click="QuickParticularChip_Click" Content="Downpayment" FontSize="10.5" Style="{StaticResource KoSubtleButtonStyle}" Tag="Downpayment" />
+                                            <Button Height="22" Padding="7,0" Click="QuickParticularChip_Click" Content="Prelim" FontSize="10.5" Style="{StaticResource KoSubtleButtonStyle}" Tag="Prelim Payment" />
+                                            <Button Height="22" Padding="7,0" Click="QuickParticularChip_Click" Content="Midterm" FontSize="10.5" Style="{StaticResource KoSubtleButtonStyle}" Tag="Midterm Payment" />
+                                            <Button Height="22" Padding="7,0" Click="QuickParticularChip_Click" Content="Finals" FontSize="10.5" Style="{StaticResource KoSubtleButtonStyle}" Tag="Finals Payment" />
+                                            <Button Height="22" Padding="7,0" Click="QuickParticularChip_Click" Content="Prior Arrears" FontSize="10.5" Style="{StaticResource KoSubtleButtonStyle}" Tag="Settlement of previous semester balance" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBox
+                                        x:Name="PosRemarksBox"
+                                        AutomationProperties.Name="Cashier Remarks"
+                                        PlaceholderText="Leave blank to auto-describe from line items, or add a note..."
+                                        TextChanged="PosAmountOrTender_TextChanged" />
+                                </StackPanel>
+
+                                <!-- Dynamic Receipt Output Controls -->
+                                <CheckBox
+                                    x:Name="PosOpenPdfAfterPostCheckBox"
+                                    Checked="PosPdfOption_Changed"
+                                    Content="Open Official Receipt (A5 PDF) after posting"
+                                    IsChecked="True"
+                                    Unchecked="PosPdfOption_Changed" />
+
+                                <StackPanel
+                                    x:Name="PosWorkflowHintStrip"
+                                    Orientation="Horizontal"
+                                    Spacing="8"
+                                    Visibility="Collapsed">
+                                    <FontIcon FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE946;" />
+                                    <TextBlock
+                                        x:Name="PosWorkflowHintText"
+                                        FontSize="11.5"
+                                        Style="{StaticResource KoCaptionMutedStyle}"
+                                        Text="Records payment without printer prompts. PDF receipt remains available on demand."
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <StackPanel
+                                    x:Name="PosThermalOptionsPanel"
+                                    Orientation="Horizontal"
+                                    Spacing="18"
+                                    Visibility="Collapsed">
                                     <CheckBox
                                         x:Name="PosAutoPrintCheckBox"
                                         Content="Auto-print thermal OR"
@@ -447,35 +908,49 @@
                                         IsChecked="False" />
                                 </StackPanel>
 
+                                <!-- Primary Fluent 2 Action CTA -->
                                 <Button
                                     x:Name="PosPostPaymentButton"
                                     Height="42"
                                     HorizontalAlignment="Stretch"
-                                    AutomationProperties.Name="Post Payment and Print Official Receipt"
+                                    AutomationProperties.Name="Record Student Payment"
                                     Click="PosPostPaymentButton_Click"
                                     Style="{StaticResource KoPrimaryButtonStyle}">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <ProgressRing x:Name="PosPostSpinner" Width="15" Height="15" IsActive="False" Visibility="Collapsed" />
-                                        <FontIcon FontSize="14" Glyph="&#xE749;" />
-                                        <TextBlock x:Name="PosPostButtonLabel" FontSize="13.5" FontWeight="SemiBold" Text="Post Payment &amp; Print OR  (F9)" />
+                                        <FontIcon x:Name="PosPostButtonGlyph" FontSize="14" Glyph="&#xE8A5;" />
+                                        <TextBlock x:Name="PosPostButtonLabel" FontSize="13.5" FontWeight="SemiBold" Text="Record Payment &amp; Open Receipt  (F9)" />
                                     </StackPanel>
                                 </Button>
 
-                                <!-- Post-Payment Quick Actions -->
-                                <StackPanel
+                                <!-- Post-Payment Contextual Actions -->
+                                <common:FlowWrapPanel
                                     x:Name="PosPostSuccessActions"
-                                    Orientation="Horizontal"
-                                    Spacing="8"
+                                    HorizontalSpacing="8"
+                                    VerticalSpacing="8"
                                     Visibility="Collapsed">
+                                    <Button
+                                        x:Name="PosViewPdfReceiptButton"
+                                        Click="PosViewPdfReceiptButton_Click">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="12" Glyph="&#xE8A5;" />
+                                            <TextBlock FontSize="12" Text="Official Receipt (PDF)" />
+                                        </StackPanel>
+                                    </Button>
                                     <Button
                                         x:Name="PosReprintOrButton"
                                         Click="PosReprintOrButton_Click"
-                                        Content="Reprint Thermal OR" />
+                                        Content="Reprint Thermal OR"
+                                        Visibility="Collapsed" />
+                                    <Button
+                                        x:Name="PosCopyOrNumberButton"
+                                        Click="PosCopyOrNumberButton_Click"
+                                        Content="Copy O.R. #" />
                                     <Button
                                         x:Name="PosNextStudentButton"
                                         Click="PosNextStudentButton_Click"
                                         Content="Next Student" />
-                                </StackPanel>
+                                </common:FlowWrapPanel>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -647,18 +1122,28 @@
                                     Content="Return" />
                             </StackPanel>
 
-                            <StackPanel x:Name="PaymentActionsPanel" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
+                            <common:FlowWrapPanel x:Name="PaymentActionsPanel" HorizontalSpacing="8" VerticalSpacing="8" Visibility="Collapsed">
+                                <Button
+                                    x:Name="ViewLedgerPdfReceiptButton"
+                                    AutomationProperties.Name="Preview or Print Official Receipt PDF"
+                                    Click="ViewLedgerPdfReceiptButton_Click"
+                                    Style="{StaticResource KoPrimaryButtonStyle}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon FontSize="12" Glyph="&#xE8A5;" />
+                                        <TextBlock FontWeight="SemiBold" Text="Official Receipt (PDF)" />
+                                    </StackPanel>
+                                </Button>
                                 <Button
                                     x:Name="ReprintLedgerReceiptButton"
                                     AutomationProperties.Name="Reprint Thermal Official Receipt"
                                     Click="ReprintLedgerReceiptButton_Click"
-                                    Style="{StaticResource KoPrimaryButtonStyle}">
+                                    Visibility="Collapsed">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <FontIcon FontSize="12" Glyph="&#xE749;" />
-                                        <TextBlock FontWeight="SemiBold" Text="Reprint Thermal OR" />
+                                        <TextBlock Text="Thermal Reprint" />
                                     </StackPanel>
                                 </Button>
-                            </StackPanel>
+                            </common:FlowWrapPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

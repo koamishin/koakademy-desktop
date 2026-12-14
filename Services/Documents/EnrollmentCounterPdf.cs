@@ -1,5 +1,7 @@
 using System.Globalization;
 using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Finance;
+using KoAkademyDesktop.Services.Hardware;
 using MigraDoc.DocumentObjectModel;
 using MigraDoc.DocumentObjectModel.Tables;
 using MigraDoc.Rendering;
@@ -256,6 +258,141 @@ internal static class EnrollmentCounterPdf
         if (showSignatures)
         {
             AddSignatureBlock(section, contentWidth, ["Cashier / Authorized Collector", "Payor / Student Signature"]);
+        }
+
+        return FinalizePdf(doc,
+            title: $"Official Receipt · {receiptNo}",
+            fileName: $"receipt-{SanitizeToken(receiptNo)}.pdf",
+            documentNumber: receiptNo);
+    }
+
+    internal static FetchedDocumentResult RenderCashierReceipt(
+        ReceiptPrintPayload receipt,
+        string school,
+        string? logoPath,
+        bool showSignatures = true,
+        bool demo = false)
+    {
+        var doc = CreateBaseDocument(9);
+        var section = doc.AddSection();
+        // Compact A5 Landscape (210mm x 148mm) — crisp half-sheet institutional Official Receipt
+        section.PageSetup.PageWidth = Unit.FromMillimeter(210);
+        section.PageSetup.PageHeight = Unit.FromMillimeter(148);
+        section.PageSetup.LeftMargin = Unit.FromMillimeter(14);
+        section.PageSetup.RightMargin = Unit.FromMillimeter(14);
+        section.PageSetup.TopMargin = Unit.FromMillimeter(11);
+        section.PageSetup.BottomMargin = Unit.FromMillimeter(10);
+        section.PageSetup.FooterDistance = Unit.FromMillimeter(5);
+
+        var receiptNo = string.IsNullOrWhiteSpace(receipt.ReceiptNumber) ? "OR-DRAFT" : receipt.ReceiptNumber.Trim();
+        var schoolHeading = string.IsNullOrWhiteSpace(school) ? receipt.InstitutionName : school;
+        var paidDate = receipt.PaidAt.ToLocalTime().ToString("MMM dd, yyyy · h:mm tt", CultureInfo.InvariantCulture);
+
+        var footer = section.Footers.Primary.AddParagraph();
+        footer.Format.Alignment = ParagraphAlignment.Right;
+        footer.Format.Font.Size = 7.5;
+        footer.Format.Font.Color = Muted;
+        footer.AddText($"{schoolHeading}   ·   Receipt {receiptNo}   ·   Printed {DateTime.Now:yyyy-MM-dd HH:mm}");
+
+        const double contentWidth = 210.0 - 28.0;
+        var subtitle = $"Receipt No.: {receiptNo}   ·   Date: {paidDate}";
+        if (!string.IsNullOrWhiteSpace(receipt.CampusName)
+            && !string.Equals(receipt.CampusName.Trim(), schoolHeading.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            subtitle = $"{receipt.CampusName.Trim()}   ·   {subtitle}";
+        }
+
+        AddInstitutionalHeader(section, schoolHeading, logoPath,
+            demo ? "OFFICIAL PAYMENT RECEIPT (SAMPLE)" : "OFFICIAL PAYMENT RECEIPT",
+            subtitle,
+            contentWidth);
+
+        var infoTable = section.AddTable();
+        infoTable.Borders.Color = Rule;
+        infoTable.Borders.Width = 0.5;
+        infoTable.TopPadding = 4;
+        infoTable.BottomPadding = 4;
+        infoTable.LeftPadding = 6;
+        infoTable.RightPadding = 6;
+        infoTable.AddColumn(Unit.FromMillimeter(contentWidth * 0.56));
+        infoTable.AddColumn(Unit.FromMillimeter(contentWidth * 0.44));
+
+        var cleanName = CashierWorkflowHelper.CleanStudentDisplayName(receipt.StudentName);
+        var programTerm = string.Join(" · ", new[] { receipt.Program, receipt.TermLabel }.Where(s => !string.IsNullOrWhiteSpace(s)));
+
+        var r1 = infoTable.AddRow();
+        r1.Shading.Color = SubtleFill;
+        AddLabelValue(r1.Cells[0], "RECEIVED FROM", $"{cleanName} ({receipt.StudentId})");
+        AddLabelValue(r1.Cells[1], "PROGRAM & TERM", string.IsNullOrWhiteSpace(programTerm) ? "Student Account" : programTerm);
+
+        var r2 = infoTable.AddRow();
+        var methodLabel = string.IsNullOrWhiteSpace(receipt.PaymentMethod) ? "Cash" : receipt.PaymentMethod;
+        var refLabel = string.IsNullOrWhiteSpace(receipt.ReferenceNumber) ? "—" : receipt.ReferenceNumber;
+        AddLabelValue(r2.Cells[0], "PAYMENT METHOD", methodLabel);
+        AddLabelValue(r2.Cells[1], "REFERENCE / O.R. NO.", refLabel);
+
+        var ledger = MakeTable(section, Scale(contentWidth, [112, 28, 42]), ["Particulars / Description", "Channel", "Amount"]);
+        ledger.Columns[2].Format.Alignment = ParagraphAlignment.Right;
+
+        if (receipt.LineItems is { Count: > 0 })
+        {
+            foreach (var item in receipt.LineItems)
+            {
+                AddRow(ledger, item.Label, methodLabel, Money(item.Amount));
+            }
+        }
+        else
+        {
+            var particulars = string.IsNullOrWhiteSpace(receipt.Remarks)
+                ? "Tuition & Assessment Payment"
+                : receipt.Remarks.Trim();
+            AddRow(ledger, particulars, methodLabel, Money(receipt.AmountPaid));
+        }
+
+        var totalRow = AddRow(ledger, "TOTAL AMOUNT RECEIVED", "", Money(receipt.AmountPaid));
+        totalRow.Format.Font.Bold = true;
+        totalRow.Format.Font.Size = 10;
+        totalRow.Shading.Color = HeaderFill;
+        totalRow.Cells[2].Format.Font.Color = Accent;
+
+        // Compact settlement / balance bar
+        var summary = section.AddTable();
+        summary.Format.SpaceBefore = Unit.FromPoint(7);
+        summary.Borders.Color = Rule;
+        summary.Borders.Width = 0.5;
+        summary.TopPadding = 4;
+        summary.BottomPadding = 4;
+        summary.LeftPadding = 6;
+        summary.RightPadding = 6;
+
+        var hasTender = receipt.CashTendered is double cashIn && cashIn > 0;
+        if (hasTender)
+        {
+            summary.AddColumn(Unit.FromMillimeter(contentWidth * 0.34));
+            summary.AddColumn(Unit.FromMillimeter(contentWidth * 0.33));
+            summary.AddColumn(Unit.FromMillimeter(contentWidth * 0.33));
+            var sr = summary.AddRow();
+            sr.Shading.Color = SubtleFill;
+            AddLabelValue(sr.Cells[0], "CASH RECEIVED", Money(receipt.CashTendered!.Value));
+            AddLabelValue(sr.Cells[1], "CHANGE DUE", Money(receipt.ChangeDue ?? 0));
+            AddLabelValue(sr.Cells[2], "REMAINING BALANCE", receipt.BalanceAfter is double b ? Money(b) : "—");
+        }
+        else
+        {
+            summary.AddColumn(Unit.FromMillimeter(contentWidth * 0.56));
+            summary.AddColumn(Unit.FromMillimeter(contentWidth * 0.44));
+            var sr = summary.AddRow();
+            sr.Shading.Color = SubtleFill;
+            AddLabelValue(sr.Cells[0], "COLLECTED BY", string.IsNullOrWhiteSpace(receipt.CashierName) ? "Cashier" : receipt.CashierName);
+            AddLabelValue(sr.Cells[1], "REMAINING BALANCE", receipt.BalanceAfter is double b ? Money(b) : "—");
+        }
+
+        if (showSignatures)
+        {
+            var collectorCaption = string.IsNullOrWhiteSpace(receipt.CashierName)
+                ? "Cashier / Authorized Collector"
+                : $"{receipt.CashierName} · Authorized Collector";
+            AddSignatureBlock(section, contentWidth, [collectorCaption, "Payor / Student Signature"]);
         }
 
         return FinalizePdf(doc,
