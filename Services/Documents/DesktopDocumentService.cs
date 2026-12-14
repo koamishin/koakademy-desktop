@@ -140,6 +140,89 @@ public sealed partial class DesktopDocumentService
             demo));
     }
 
+    public Task<FetchedDocumentResult> RenderFinancialAuditPdfAsync(FinancialAuditReportDto report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+
+        var settings = _profiles.GetAssessmentSettings(AssessmentSettingsScope);
+        var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
+        var campus = _session.ActiveSchoolDisplay;
+        var preparedBy = _session.User?.Name ?? "Administrator";
+        var rangeToken = ReportingStudioHelper.SanitizeFileName(
+            string.IsNullOrWhiteSpace(report.Range) ? "30d" : report.Range,
+            "30d");
+        var stamp = DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var fileName = ReportingStudioHelper.SanitizeFileName(
+            $"KoAkademy_Financial_Audit_{rangeToken}_{stamp}.pdf",
+            $"Financial_Audit_{stamp}.pdf");
+        var docNumber = $"FIN-AUDIT-{stamp}";
+
+        return Task.Run(() =>
+        {
+            var bytes = InstitutionalReportPackExporter.RenderFinancialAuditPdf(report, school, campus, preparedBy);
+            return new FetchedDocumentResult(
+                IsSuccess: true,
+                Title: "Financial & Cashier Audit Pack",
+                FileName: fileName,
+                ContentType: "application/pdf",
+                Bytes: bytes,
+                DocumentNumber: docNumber);
+        });
+    }
+
+    public Task<FetchedDocumentResult> RenderAcademicCensusPdfAsync(AcademicCensusReportDto report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+
+        var settings = _profiles.GetAssessmentSettings(AssessmentSettingsScope);
+        var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
+        var campus = _session.ActiveSchoolDisplay;
+        var preparedBy = _session.User?.Name ?? "Administrator";
+        var stamp = DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var fileName = ReportingStudioHelper.SanitizeFileName(
+            $"KoAkademy_Academic_Census_{stamp}.pdf",
+            $"Academic_Census_{stamp}.pdf");
+        var docNumber = $"ACAD-CENSUS-{stamp}";
+
+        return Task.Run(() =>
+        {
+            var bytes = InstitutionalReportPackExporter.RenderAcademicCensusPdf(report, school, campus, preparedBy);
+            return new FetchedDocumentResult(
+                IsSuccess: true,
+                Title: "Academic & Registrar Census Pack",
+                FileName: fileName,
+                ContentType: "application/pdf",
+                Bytes: bytes,
+                DocumentNumber: docNumber);
+        });
+    }
+
+    public Task<FetchedDocumentResult> RenderConsolidatedCampusPdfAsync(ConsolidatedReportDto report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+
+        var settings = _profiles.GetAssessmentSettings(AssessmentSettingsScope);
+        var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
+        var preparedBy = _session.User?.Name ?? "Administrator";
+        var stamp = DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var fileName = ReportingStudioHelper.SanitizeFileName(
+            $"KoAkademy_MultiCampus_Consolidated_{stamp}.pdf",
+            $"MultiCampus_Consolidated_{stamp}.pdf");
+        var docNumber = $"EXEC-CONSOLIDATED-{stamp}";
+
+        return Task.Run(() =>
+        {
+            var bytes = InstitutionalReportPackExporter.RenderConsolidatedCampusPdf(report, school, preparedBy);
+            return new FetchedDocumentResult(
+                IsSuccess: true,
+                Title: "Multi-Campus Consolidated Pack",
+                FileName: fileName,
+                ContentType: "application/pdf",
+                Bytes: bytes,
+                DocumentNumber: docNumber);
+        });
+    }
+
     private Task<FetchedDocumentResult> RenderAssessmentAsync(EnrollmentDetailDto detail, AssessmentPdfSettings settings, bool demo)
     {
         var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;

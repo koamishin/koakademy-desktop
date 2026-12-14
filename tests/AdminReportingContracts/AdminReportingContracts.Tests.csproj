@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../build/BrandConfig.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.4" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../Core/Models/AdminDashboardModels.cs" Link="AdminDashboardModels.cs" />
+    <Compile Include="../../Core/Models/AdminReportingModels.cs" Link="AdminReportingModels.cs" />
+    <Compile Include="../../Core/Models/DesktopApiModels.cs" Link="DesktopApiModels.cs" />
+    <Compile Include="../../Core/Models/AssessmentPdfSettings.cs" Link="AssessmentPdfSettings.cs" />
+    <Compile Include="../../Core/Models/CashierDeskSettings.cs" Link="CashierDeskSettings.cs" />
+    <Compile Include="../../Services/Documents/InstitutionalReportPackExporter.cs" Link="InstitutionalReportPackExporter.cs" />
+  </ItemGroup>
+  <Import Project="../../build/BrandConfig.targets" />
+</Project>

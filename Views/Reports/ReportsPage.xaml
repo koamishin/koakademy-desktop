@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="KoAkademyDesktop.Views.Reports.ReportsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid RowSpacing="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 1. Edge-to-Edge Hairline Command Header -->
+        <Border Grid.Row="0" Style="{StaticResource KoCommandHeaderBarStyle}">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock
+                            FontSize="18"
+                            FontWeight="SemiBold"
+                            Text="Reports &amp; Exports" />
+                        <Border
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="1"
+                            Style="{StaticResource KoPillBadgeStyle}">
+                            <TextBlock
+                                x:Name="ScopeRoleText"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Administrator" />
+                        </Border>
+                    </StackPanel>
+                    <TextBlock
+                        x:Name="ContextSubtitleText"
+                        FontSize="12"
+                        Style="{StaticResource KoCaptionMutedStyle}"
+                        Text="Institutional regulatory, financial, academic, and multi-campus reporting"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <ComboBox
+                        x:Name="TimeRangeComboBox"
+                        Height="32"
+                        MinWidth="112"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="Financial Audit Time Range"
+                        FontSize="12.5"
+                        SelectedIndex="2"
+                        SelectionChanged="TimeRangeComboBox_SelectionChanged"
+                        ToolTipService.ToolTip="Financial Audit Reporting Window">
+                        <ComboBoxItem Content="Today" Tag="today" />
+                        <ComboBoxItem Content="Last 7D" Tag="7d" />
+                        <ComboBoxItem Content="Last 30D" Tag="30d" />
+                        <ComboBoxItem Content="Last 90D" Tag="90d" />
+                        <ComboBoxItem Content="This Term" Tag="term" />
+                    </ComboBox>
+
+                    <Button
+                        x:Name="ExportCsvButton"
+                        Height="32"
+                        Padding="11,0"
+                        AutomationProperties.Name="Export Excel or CSV"
+                        Click="ExportCsvButton_Click"
+                        ToolTipService.ToolTip="Save Excel-compatible UTF-8 CSV to your Downloads folder">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12.5" Glyph="&#xE896;" />
+                            <TextBlock x:Name="ExportCsvButtonText" FontSize="12.5" Text="Export CSV" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        x:Name="PrimaryActionButton"
+                        Height="32"
+                        AutomationProperties.Name="Primary Report Action"
+                        Click="PrimaryActionButton_Click"
+                        Style="{StaticResource KoPrimaryButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon x:Name="PrimaryActionIcon" FontSize="12.5" Glyph="&#xE72C;" />
+                            <TextBlock x:Name="PrimaryActionText" FontSize="12.5" Text="Refresh Export Queue" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        x:Name="RefreshButton"
+                        AutomationProperties.Name="Refresh Reports"
+                        Click="RefreshButton_Click"
+                        Style="{StaticResource KoIconButtonStyle}"
+                        ToolTipService.ToolTip="Refresh (F5)">
+                        <Button.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="F5" />
+                        </Button.KeyboardAccelerators>
+                        <FontIcon FontSize="13.5" Glyph="&#xE72C;" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 2. 4-Tab Institutional Reporting Studio Bar -->
+        <Border
+            Grid.Row="1"
+            Padding="20,2,24,2"
+            Style="{StaticResource KoToolbarStripStyle}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <ScrollViewer
+                    Grid.Column="0"
+                    HorizontalScrollBarVisibility="Hidden"
+                    HorizontalScrollMode="Auto"
+                    VerticalScrollBarVisibility="Disabled"
+                    VerticalScrollMode="Disabled">
+                    <SelectorBar
+                        x:Name="ReportsTabBar"
+                        Margin="-6,0,0,0"
+                        AutomationProperties.Name="Institutional Report Packs"
+                        SelectionChanged="ReportsTabBar_SelectionChanged">
+                        <SelectorBarItem
+                            x:Name="RegulatoryTabItem"
+                            IsSelected="True"
+                            Tag="regulatory"
+                            Text="Regulatory &amp; CHED">
+                            <SelectorBarItem.Icon>
+                                <FontIcon FontSize="13" Glyph="&#xE8A5;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                        <SelectorBarItem
+                            x:Name="FinancialTabItem"
+                            Tag="financial"
+                            Text="Financial &amp; Audit">
+                            <SelectorBarItem.Icon>
+                                <FontIcon FontSize="13" Glyph="&#xE8C7;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                        <SelectorBarItem
+                            x:Name="AcademicTabItem"
+                            Tag="academic"
+                            Text="Academic &amp; Registrar">
+                            <SelectorBarItem.Icon>
+                                <FontIcon FontSize="13" Glyph="&#xE82D;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                        <SelectorBarItem
+                            x:Name="ConsolidatedTabItem"
+                            Tag="consolidated"
+                            Text="Multi-Campus Executive">
+                            <SelectorBarItem.Icon>
+                                <FontIcon FontSize="13" Glyph="&#xE9D2;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                    </SelectorBar>
+                </ScrollViewer>
+
+                <Button
+                    x:Name="ExportQueueBadgeButton"
+                    Grid.Column="1"
+                    Padding="10,4"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="Live Export Queue Status"
+                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                    BorderThickness="1"
+                    Click="ExportQueueBadgeButton_Click"
+                    CornerRadius="12"
+                    ToolTipService.ToolTip="View live server export queue">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <ProgressRing
+                            x:Name="StudioLoadingRing"
+                            Width="12"
+                            Height="12"
+                            IsActive="False"
+                            Visibility="Collapsed" />
+                        <Ellipse
+                            x:Name="QueueStatusDot"
+                            Width="6"
+                            Height="6"
+                            VerticalAlignment="Center"
+                            Fill="{ThemeResource KoSuccessBrush}" />
+                        <TextBlock
+                            x:Name="QueueStatusText"
+                            FontSize="11.5"
+                            FontWeight="Medium"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="Export Queue · Idle"
+                            Typography.NumeralAlignment="Tabular" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+
+        <!-- 3. Dynamic Reporting Workspace -->
+        <ScrollViewer
+            x:Name="WorkspaceScrollViewer"
+            Grid.Row="2"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel Padding="24,16,24,24" Spacing="16">
+                <InfoBar
+                    x:Name="WorkspaceNoticeBar"
+                    IsClosable="True"
+                    IsOpen="False"
+                    Severity="Informational" />
+
+                <StackPanel x:Name="TabContentHost" Spacing="16" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

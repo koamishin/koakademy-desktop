@@ -2993,21 +2993,21 @@ public sealed partial class AdminOverviewPage : Page
             [
                 new("\uE8C7", "Open Cashier Desk", "finance"),
                 new("\uE8A5", "Tuition Requests", "finance"),
-                new("\uE9D2", "Payments Ledger", "finance"),
+                new("\uE9F9", "Reports Studio", "reports"),
                 new("\uEA90", "Export Snapshot PDF", null, "export_pdf"),
             ],
             "registrar" =>
             [
                 new("\uE710", "New Enrollment", "enrollments.create"),
-                new("\uE8FD", "Bulk Enrollment", "enrollments.batch"),
                 new("\uE8A5", "Documents Hub", "students.documents"),
                 new("\uE916", "Waitlists", "enrollments.waitlists"),
+                new("\uE9F9", "Reports Studio", "reports"),
             ],
             "academic" =>
             [
                 new("\uE82D", "Classes & Sections", "academics"),
                 new("\uE916", "Waitlists", "enrollments.waitlists"),
-                new("\uE787", "Enrollment Period", "enrollments.period"),
+                new("\uE9F9", "Reports Studio", "reports"),
                 new("\uEA90", "Export Snapshot PDF", null, "export_pdf"),
             ],
             "student-affairs" =>
@@ -3036,7 +3036,7 @@ public sealed partial class AdminOverviewPage : Page
                 new("\uE710", "New Enrollment", "enrollments.create"),
                 new("\uE8C7", "Open Cashier Desk", "finance"),
                 new("\uE82D", "Classes & Faculty", "academics"),
-                new("\uEA90", "Export Snapshot PDF", null, "export_pdf"),
+                new("\uE9F9", "Reports Studio", "reports"),
             ],
         };
 
@@ -3071,6 +3071,7 @@ public sealed partial class AdminOverviewPage : Page
             "students.duplicates" => "\uEA3C",
             "students" => "\uE716",
             "academics" => "\uE82D",
+            "reports" => "\uE9F9",
             "administration" => "\uEA18",
             "settings" => "\uE713",
             _ => "\uE9D2",

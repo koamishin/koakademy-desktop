@@ -23,6 +23,7 @@ using KoAkademyDesktop.Views.Dashboards;
 using KoAkademyDesktop.Views.Enrollments;
 using KoAkademyDesktop.Views.Finance;
 using KoAkademyDesktop.Views.Profile;
+using KoAkademyDesktop.Views.Reports;
 using KoAkademyDesktop.Views.Students;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Input;
@@ -1384,14 +1385,16 @@ public sealed partial class MainWindow : Window
 
         // Finance & Academics
         var showAcademics = canAcademics || canCampus;
-        if (canFinance || showAcademics)
+        var showReports = canFinance || showAcademics || canSystem;
+        if (canFinance || showAcademics || showReports)
         {
             NavView.MenuItems.Add(new NavigationViewItemSeparator());
             var sectionTitle = (canFinance, showAcademics) switch
             {
                 (true, true) => "Finance & Academics",
                 (true, false) => "Finance",
-                _ => "Academics",
+                (false, true) => "Academics",
+                _ => "Reporting",
             };
             NavView.MenuItems.Add(CreateNavHeader(sectionTitle));
 
@@ -1411,6 +1414,15 @@ public sealed partial class MainWindow : Window
                     "academics",
                     "\uE82D",
                     tooltip: "Manage classes, schedules, rooms, and teaching faculty"));
+            }
+
+            if (showReports)
+            {
+                NavView.MenuItems.Add(CreateNavItem(
+                    "Reports & Exports",
+                    "reports",
+                    "\uE9F9",
+                    tooltip: "Regulatory CHED exports, financial audit packs, academic census, and multi-campus reports"));
             }
         }
 
@@ -1497,6 +1509,7 @@ public sealed partial class MainWindow : Window
         "students.duplicates" => (typeof(StudentDuplicatesPage), "Duplicate Records", "\uEA3C"),
        "finance" => (typeof(FinancePage), "Finance & Billing", "\uE8C7"),
         "academics" => (typeof(AcademicsPage), "Classes & Faculty", "\uE82D"),
+        "reports" => (typeof(ReportsPage), "Reports & Exports", "\uE9F9"),
         "administration" => (typeof(AdministrationPage), "Users & Access", "\uEA18"),
         "profile" => (typeof(ProfilePage), "My Profile", "\uE77B"),
         "settings" => (typeof(SettingsPage), "Settings", "\uE713"),
@@ -1523,6 +1536,7 @@ public sealed partial class MainWindow : Window
        var t when t == typeof(FinancePage) => ("finance", "Finance & Billing", "\uE8C7"),
         var t when t == typeof(AcademicsPage) => ("academics", "Classes & Faculty", "\uE82D"),
         var t when t == typeof(ClassDetailPage) => ("academics", "Class Dossier", "\uE82D"),
+        var t when t == typeof(ReportsPage) => ("reports", "Reports & Exports", "\uE9F9"),
         var t when t == typeof(AdministrationPage) => ("administration", "Users & Access", "\uEA18"),
         var t when t == typeof(ProfilePage) => ("profile", "My Profile", "\uE77B"),
         var t when t == typeof(SettingsPage) => ("settings", "Settings", "\uE713"),
@@ -3327,6 +3341,7 @@ public sealed partial class MainWindow : Window
             ("Page", "\uEA3C", "Duplicate Records", "Detect email/DOB duplicates and merge student records", null, () => NavigateToTag("students.duplicates")),
             ("Page", "\uE8C7", "Finance & Billing", "Cashier POS counter, tuition requests, and collection ledger", null, () => NavigateToTag("finance")),
             ("Page", "\uE82D", "Classes & Faculty", "Academics, classes, capacity, schedules, and teaching faculty", null, () => NavigateToTag("academics")),
+            ("Page", "\uE9F9", "Reports & Exports", "Regulatory CHED exports, financial audit packs, academic census & multi-campus reports", null, () => NavigateToTag("reports")),
             ("Page", "\uEA18", "Users & Access", "Administration, staff accounts, roles, 2FA, and active sessions", null, () => NavigateToTag("administration")),
             ("Page", "\uE77B", "My Profile, 2FA & Active Devices", "Edit profile, upload avatar, change password, setup TOTP 2FA & revoke devices", null, () => NavigateToTag("profile")),
             ("Page", "\uE713", "Settings", "Appearance, hardware, security, notifications, and server session", null, () => NavigateToTag("settings")),
