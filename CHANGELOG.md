@@ -4,6 +4,22 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.0] - 2026-12-14
+
+### Added
+- **Multi-Term Tuition Balances & Prior Semester Arrears**: The Cashier Desk now displays every unpaid `StudentTuition` record across previous semesters and the current term with `Prior Balance` vs `Current Term` badges, an amber prior-arrears notice on the student's standing card, per-semester `Full`/`50%` allocation controls, and 1-click **Pay Prior Arrears** and **Pay Full Balance** actions.
+- **Multi-Service & Campus Store Single-Receipt Checkout**: Cashiers can combine multiple school fees (`Transcript of Records`, `Certification`, `Special Exam`, `ID Replacement`, `Lace Replacement`, `Registration Fee`, `Miscellaneous Fee`, `Diploma / Certificate`, `Other Fee`) and active Campus Store inventory items (with quantity steppers) alongside tuition — or by themselves — on a single Official Receipt.
+- **Per-Institution Cashier Desk Workflow Modes & Local A5 Official Payment Receipt PDF**: Added 4 configurable per-institution modes (**Official Receipt (A5 PDF)** default, **Pre-Printed Paper O.R. Booklet** with auto-incrementing BIR serial tracking, **Digital / Paperless**, and opt-in **Thermal Counter POS**) plus fast local QuestPDF A5 landscape Official Receipt generation listing every itemized charge.
+- **Student Payment History & Quick Account Links**: Added inline Student Payment History with 1-click PDF reprint buttons plus direct **Student Profile** and **Statement of Account** shortcuts on the Cashier Desk.
+
+### Changed
+- **Eliminated Redundant Amount Double-Entry**: Line-item amounts roll up into one authoritative **Receipt Total**, keeping the Cash Change Calculator collapsed behind an unobtrusive **Need change calculator?** toggle by default (auto-expanded only in `Thermal Counter POS` mode).
+- **Compact Fluent 2 Cashier Desk Layout**: Replaced the supermarket POS layout with a calm, institutional Fluent 2 workspace where **Payment Method** and **O.R. / Reference Number** sit side-by-side, quick remark tags sit inline, student lookup collapses cleanly after selection, and the primary **Record Payment & Open Receipt (F9)** action stays comfortably above the fold.
+
+### Fixed
+- **Account Standing Badges & Middle-Name Artifacts**: Cleaned trailing/inline `N/A` middle-name artifacts across Cashier Desk student displays and replaced misleading `Cleared` badges on students with unpaid balances with accurate `Cleared · Balance Due` / `Fully Paid` / `Holds` indicators.
+- **Modal Concurrency & Post-Payment Button State**: Guarded Finance `ContentDialog` presentations against overlapping modal exceptions and reset the **Record Payment** spinner before opening the generated A5 Official Receipt preview.
+
 ## [0.27.0] - 2026-12-13
 
 ### Changed
