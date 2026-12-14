@@ -4,6 +4,16 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.0] - 2026-12-14
+
+### Added
+- **Role-Aware 7-Desk Institutional Command Center (`AdminOverviewPage`)**: Replaced the single enrollment summary screen with a dynamic Fluent UI 2 desk switcher (`Executive`, `Registrar`, `Accounting`, `Academics`, `Student Affairs`, `HR & Staffing`, and `IT & Monitor`) backed by the server's `DashboardRegistry`, with time-range filtering (`7D` / `30D` / `90D` / `This Term`), context-aware primary actions, clickable deep-link exception queues, and automatic fallback to existing endpoints on older servers.
+- **Native Fluent UI 2 WinUI 3 Chart Primitives (`KoDashboardCharts`)**: Added four zero-dependency, theme-reactive vector visualization controls (`KoTrendChartControl` area/line/bar charts with tooltips, `KoProportionBarControl`, `KoRingGaugeControl`, and `KoSparklineControl`) powering KPI pulse strips, 3-way revenue mix reconciliation, CHED data quality scores, grade publication tracking, and live ecosystem monitoring.
+- **Live IT & Ecosystem Monitoring Wall**: Surfaced real-time concurrent presence (`Students` / `Faculty` / `Admins`), 7-day Web/Mobile/Desktop platform adoption, background queue & disk utilization gauges, connected observability tools (`Laralyze`, `Pulse`, `Horizon`, `Trail AI`), security audit stream, and portal feature status flags.
+- **Institutional Reporting & Export Studio (`ReportsPage`)**: Added a dedicated **Reports & Exports** workspace in the sidebar and `Ctrl+K` Command Palette with 4 tabs — **Regulatory & CHED** (server-queued Excel workbooks, CHED readiness pre-flight gauge, and auto-refreshing Export Jobs Queue with Download/Retry/Cancel/Dismiss), **Financial & Audit** (Z-Reading KPIs, channel/category reconciliation, cashier leaderboard, and clickable Current-vs-Prior-Arrears AR aging), **Academic & Registrar** (Program × Year-Level census matrix and faculty grade release compliance), and **Multi-Campus Executive** (cross-campus scope chips and consolidated rollup).
+- **Local 1-Click PDF Briefing Packs & Formula-Safe CSV Exports**: Added `DashboardReportPdf` and `InstitutionalReportPackExporter` to generate local A4 Executive Snapshot, Financial Audit, Academic Census, and Multi-Campus PDFs inside `DocumentPreviewDialog` alongside UTF-8 BOM CSV exports neutralized against spreadsheet formula injection.
+- **Contract & Exporter Test Suites**: Added 134 new automated checks across `AdminDashboardContracts.Tests` (71 checks) and `AdminReportingContracts.Tests` (63 checks), plus `DashboardReportPdf` rendering checks in `Phase3NativeTools.Tests`.
+
 ## [0.28.0] - 2026-12-14
 
 ### Added
