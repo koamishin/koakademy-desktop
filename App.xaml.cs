@@ -63,6 +63,11 @@ public partial class App : Application
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .AddHttpMessageHandler<ConditionalGetEtagHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddHttpClient<AdminDashboardService>()
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .AddHttpMessageHandler<ConditionalGetEtagHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddHttpClient<StudentManagementService>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()

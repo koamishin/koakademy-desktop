@@ -120,6 +120,26 @@ public sealed partial class DesktopDocumentService
         return Task.Run(() => EnrollmentCounterPdf.RenderCashierReceipt(receipt, school, logoPath, settings.ShowSignatures, demo));
     }
 
+    internal Task<FetchedDocumentResult> RenderDashboardSnapshotAsync(
+        DeskPayloadDto desk,
+        TransactionAnalyticsDataDto? financeAnalytics = null)
+    {
+        var settings = _profiles.GetAssessmentSettings(AssessmentSettingsScope);
+        var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;
+        var campus = desk.Scope?.DisplayLabel ?? _session.ActiveSchoolDisplay;
+        var preparedBy = _session.User?.Name ?? "Administrator";
+        var logoPath = settings.ShowLogo ? AssessmentLogoPath : null;
+        var demo = _session.IsDemoPreview;
+        return Task.Run(() => DashboardReportPdf.RenderSnapshotDocument(
+            desk,
+            financeAnalytics,
+            school,
+            campus,
+            preparedBy,
+            logoPath,
+            demo));
+    }
+
     private Task<FetchedDocumentResult> RenderAssessmentAsync(EnrollmentDetailDto detail, AssessmentPdfSettings settings, bool demo)
     {
         var school = string.IsNullOrWhiteSpace(settings.InstitutionName) ? AssessmentInstitution : settings.InstitutionName;

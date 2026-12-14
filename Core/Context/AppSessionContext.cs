@@ -222,6 +222,9 @@ public sealed partial class AppSessionContext : ObservableObject
             new DeskOptionDto("registrar", "Registrar Desk", "Admissions queue, head-dept verification, holds, and clearances", null),
             new DeskOptionDto("accounting", "Accounting & Cashier Desk", "Daily collections, payment posting, and tuition update requests", null),
             new DeskOptionDto("academic", "Academic Desk", "Sections, faculty load, curriculum, and room schedules", null),
+            new DeskOptionDto("student-affairs", "Student Affairs Desk", "Student welfare, clearances, holds, and campus engagement", null),
+            new DeskOptionDto("hr", "Human Resources Desk", "Faculty staffing, department rosters, and personnel compliance", null),
+            new DeskOptionDto("it-admin", "IT & System Desk", "Live presence, background queues, observability, and audit trails", null),
         ];
         DefaultDeskId = "executive";
         Modules = new DesktopModulesDto(
@@ -231,7 +234,7 @@ public sealed partial class AppSessionContext : ObservableObject
             Announcements: true,
             MedicalRecords: true,
             NotificationCenter: true,
-            EnterpriseReporting: false,
+            EnterpriseReporting: true,
             AiAssistant: true);
         SidebarCounts = new SidebarCountsDto(
             Students: 1248,

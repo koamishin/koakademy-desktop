@@ -265,4 +265,101 @@ RunTest("PosBatchPaymentParser remaps reordered CSV header columns with quoted t
     Assert(r.Remarks == "Midterm, Sem 1", $"Unexpected remarks: {r.Remarks}");
 });
 
+RunTest("DashboardReportPdf renders Executive + Accounting Snapshot PDF locally in <500ms", () =>
+{
+    var desk = new DeskPayloadDto(
+        Id: "executive",
+        Title: "Executive Desk",
+        Description: "Institutional enrollment, tuition collection, and campus health",
+        PeriodLabel: "SY 2025 - 2026 · 1st Semester",
+        Range: "30d",
+        GeneratedAt: DateTimeOffset.Now.ToString("O"),
+        Scope: new DeskScopeDto(1, "School of Arts & Sciences", "SAS"),
+        Kpis:
+        [
+            new("Total Enrollment", "1,248", "Active students", "accent", "number", 8.4, [920, 1050, 1248]),
+            new("Collection Rate", "79.3%", "₱12.4M of ₱15.7M", "success", "percent", 3.2),
+            new("Outstanding Balance", "₱3.2M", "258 student accounts", "warning", "currency", -4.8),
+            new("Active Classes", "158", "84 faculty · 42 rooms", "info", "number", 2.1),
+        ],
+        Queues:
+        [
+            new("q1", "Pending Enrollment Verifications", "Awaiting registrar approval", 18, "warning", "enrollments", "/administrators/enrollments"),
+            new("q2", "Tuition Update Requests", "Student payment proofs awaiting cashier", 9, "warning", "finance", "/administrators/finance/tuition-requests"),
+        ],
+        Trends:
+        [
+            new("exec_enrollments", "Enrollment Velocity", "Confirmed registrations", "value", "number",
+            [
+                new("2026-12-01", "Dec 1", 42),
+                new("2026-12-02", "Dec 2", 65),
+                new("2026-12-03", "Dec 3", 88),
+            ]),
+        ],
+        Tables:
+        [
+            new(
+                "exec_programs",
+                "Program Performance Summary",
+                "Enrollment standing and collection rate",
+                [
+                    new("program", "Program", "left"),
+                    new("students", "Enrolled", "right", "number"),
+                    new("collected", "Collected", "right", "currency"),
+                    new("rate", "Collection %", "right", "percent"),
+                ],
+                [
+                    new() { ["program"] = "BS Computer Science", ["students"] = "368", ["collected"] = "₱3.8M", ["rate"] = "83.4%" },
+                    new() { ["program"] = "BS Information Technology", ["students"] = "342", ["collected"] = "₱3.4M", ["rate"] = "80.1%" },
+                ]),
+        ],
+        FinanceSnapshot: new DashboardFinanceSnapshotDto(12_420_000, 3_240_000, 15_660_000, 79.3, 990, 258, 184_500, 29, 412_800, 34, 9),
+        MultiCampus:
+        [
+            new(1, "School of Arts & Sciences", "SAS", 564, 590, 14),
+            new(2, "College of Engineering", "COE", 412, 428, 11),
+        ],
+        Demographics:
+        [
+            new("BSCS", 368, 29.5, 3_820_000),
+            new("BSIT", 342, 27.4, 3_410_000),
+        ],
+        DataQuality: new DashboardDataQualityDto(1248, 94.6, 9, 15, 27, 16),
+        GradeRelease: new DashboardGradeReleaseDto(158, 124, 23, 11, 19),
+        EcosystemHealth: new DashboardEcosystemHealthDto(
+            OnlineTotal: 312,
+            OnlineStudents: 248,
+            OnlineFaculty: 41,
+            OnlineAdmins: 23,
+            PendingJobs: 4,
+            FailedJobs: 0,
+            DiskUsedPercent: 46.2,
+            PlatformUsage7d: [new("Web Portal", 9512, 58.4), new("Windows Desktop", 2231, 13.7)],
+            ObservabilityTools: [new("pulse", "Laravel Pulse", true, true, "/pulse")],
+            OpenTicketsCount: 6,
+            OverdueBorrowingsCount: 9));
+
+    var finance = new TransactionAnalyticsDataDto(
+        Range: "30d",
+        Currency: "PHP",
+        TotalVolume: 12_420_000,
+        TotalCount: 954,
+        AverageTicket: 13_018.87,
+        TodayVolume: 184_500,
+        TodayCount: 29,
+        PeriodGrowthPercent: 11.4,
+        Methods: [new("cash", "Cash", 412, 5_365_000, 43.2), new("gcash", "GCash", 268, 3_328_000, 26.8)],
+        Categories: [new("tuition", "Tuition & Assessment", 688, 10_457_640, 84.2)],
+        TopCashiers: [new("2", "Maria Cruz", 394, 5_315_760, 42.8)]);
+
+    var sw = Stopwatch.StartNew();
+    var bytes = DashboardReportPdf.RenderSnapshot(desk, finance, "KoAkademy University System", "School of Arts & Sciences (SAS)", "Dr. Elena Reyes");
+    sw.Stop();
+
+    Assert(bytes is { Length: > 2500 }, $"Expected Executive Snapshot PDF bytes > 2500, got {bytes?.Length ?? 0}");
+    var header = Encoding.ASCII.GetString(bytes!, 0, 5);
+    Assert(header == "%PDF-", $"Expected %PDF- header for DashboardReportPdf, got '{header}'");
+    Assert(sw.ElapsedMilliseconds < 500, $"Expected fast DashboardReportPdf render (<500ms), took {sw.ElapsedMilliseconds}ms");
+});
+
 Console.WriteLine($"All {passed} Phase 3 native tools tests passed.");

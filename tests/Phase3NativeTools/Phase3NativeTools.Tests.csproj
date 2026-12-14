@@ -11,6 +11,7 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../Core/Models/AdminDashboardModels.cs" Link="AdminDashboardModels.cs" />
     <Compile Include="../../Core/Models/AdminWorkspaceModels.cs" Link="AdminWorkspaceModels.cs" />
     <Compile Include="../../Core/Models/AssessmentPdfSettings.cs" Link="AssessmentPdfSettings.cs" />
     <Compile Include="../../Core/Models/CashierDeskSettings.cs" Link="CashierDeskSettings.cs" />
@@ -18,6 +19,7 @@
     <Compile Include="../../Core/Models/DesktopApiModels.cs" Link="DesktopApiModels.cs" />
     <Compile Include="../../Core/Models/EnrollmentManagementModels.cs" Link="EnrollmentManagementModels.cs" />
     <Compile Include="../../Core/Models/StudentManagementModels.cs" Link="StudentManagementModels.cs" />
+    <Compile Include="../../Services/Documents/DashboardReportPdf.cs" Link="DashboardReportPdf.cs" />
     <Compile Include="../../Services/Documents/FetchedDocumentResult.cs" Link="FetchedDocumentResult.cs" />
     <Compile Include="../../Services/Documents/EnrollmentCounterPdf.cs" Link="EnrollmentCounterPdf.cs" />
     <Compile Include="../../Services/Hardware/ReceiptPrintPayload.cs" Link="ReceiptPrintPayload.cs" />
