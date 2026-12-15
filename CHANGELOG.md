@@ -4,6 +4,13 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.31.0] - 2026-12-15
+
+### Added
+- **Current-Room Schedule Occupancy Overlay (`ClassDetailPage` & `WeeklyTimetableControl`)**: The Class Dossier's Weekly Timetable Grid now plots sibling classes assigned to the same room as unhighlighted, grayed-out blocks alongside the active class's highlighted schedule, complete with subject code, title, meeting window, section/instructor details, a Dark/Light muted Fluent 2 palette, a `Show other room schedules` toggle, and live room-specific schedule fetching (`/api/v1/admin/records/room-schedules?term=current&room_id={id}`) so large campuses never truncate room bookings.
+- **Automatic Multi-Room Timetable Tabs (`ClassDossierRoomTimetable`)**: When a class spans 2 or more distinct rooms (or physical room + Online), a Fluent 2 `SelectorBar` tab bar automatically appears inside the Weekly Timetable Grid (`{Room A}`, `{Room B}`, `All Class Slots`) with an updated active-room context bar and `+ Add Slot in {Room}` shortcut, while single-room classes stay clean and tab-free.
+- **Interactive Timetable Block Details & Quick Actions Flyout**: Clicking any schedule block (grayed-out sibling or active class) opens an anchored Fluent 2 `Flyout` with full meeting details and quick actions — **Open Class Dossier**, **View Class Roster**, **Edit / Reschedule Schedule Slot**, **Copy Schedule Details**, **Add Another Slot in Room**, and confirmed **Remove Slot** — plus clear distinction between clashes involving the active class (red danger banner) and overlaps strictly between other room classes (amber notice).
+
 ## [0.30.0] - 2026-12-15
 
 ### Added
