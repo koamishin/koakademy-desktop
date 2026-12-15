@@ -372,6 +372,7 @@ public sealed partial class MainWindow : Window
     private void DeferredUpdatePromptTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
     {
         TryPresentDeferredUpdatePrompt();
+        _ = SendImmediatePresenceHeartbeatAsync();
     }
 
     private void TryPresentDeferredUpdatePrompt()
@@ -2503,6 +2504,7 @@ public sealed partial class MainWindow : Window
         }
 
         TryPresentDeferredUpdatePrompt();
+        _ = SendImmediatePresenceHeartbeatAsync();
     }
 
     private void LockWorkstationAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -2733,10 +2735,36 @@ public sealed partial class MainWindow : Window
         _heartbeatCts = null;
     }
 
+    private async Task SendImmediatePresenceHeartbeatAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            if (_isDebugCaptureMode || _isWorkstationLocked || !_session.IsAuthenticated || _session.IsDemoPreview)
+            {
+                return;
+            }
+
+            var server = _session.ActiveServer;
+            var token = _session.AccessToken;
+            if (server is not null && !string.IsNullOrWhiteSpace(token))
+            {
+                _ = await _apiClient.SendHeartbeatAsync(server.BaseUrl, token, ct);
+            }
+        }
+        catch
+        {
+        }
+    }
+
     private async Task RunPresenceHeartbeatLoopAsync(CancellationToken ct)
     {
         try
         {
+            if (!_isWorkstationLocked && _session.ConnectionState == ConnectionState.Connected)
+            {
+                await SendImmediatePresenceHeartbeatAsync(ct);
+            }
+
             var tickCount = 0;
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(45));
             while (await timer.WaitForNextTickAsync(ct))
@@ -2751,6 +2779,10 @@ public sealed partial class MainWindow : Window
                 if (_session.ConnectionState is ConnectionState.Offline or ConnectionState.Syncing)
                 {
                     _ = await _authService.RefreshBootstrapAsync(ct);
+                    if (_session.ConnectionState == ConnectionState.Connected && !_isWorkstationLocked)
+                    {
+                        await SendImmediatePresenceHeartbeatAsync(ct);
+                    }
                     continue;
                 }
 
@@ -2759,12 +2791,7 @@ public sealed partial class MainWindow : Window
                     continue;
                 }
 
-                var server = _session.ActiveServer;
-                var token = _session.AccessToken;
-                if (server is not null && !string.IsNullOrWhiteSpace(token))
-                {
-                    _ = await _apiClient.SendHeartbeatAsync(server.BaseUrl, token, ct);
-                }
+                await SendImmediatePresenceHeartbeatAsync(ct);
             }
         }
         catch (OperationCanceledException)

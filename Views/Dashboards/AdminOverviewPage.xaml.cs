@@ -98,6 +98,7 @@ public sealed partial class AdminOverviewPage : Page
         _isLoaded = false;
         _session.ContextChanged -= Session_ContextChanged;
         CancelPendingLoad();
+        StopItAutoRefresh();
     }
 
     private void AdminOverviewPage_ActualThemeChanged(FrameworkElement sender, object args)
@@ -285,17 +286,33 @@ public sealed partial class AdminOverviewPage : Page
             var payload = deskRes.IsSuccess ? deskRes.Data : null;
             var ecosystemHealth = payload?.EcosystemHealth;
 
-            if (string.Equals(deskId, "it-admin", StringComparison.OrdinalIgnoreCase) && ecosystemHealth is null)
+            if (string.Equals(deskId, "it-admin", StringComparison.OrdinalIgnoreCase))
             {
-                var monRes = await _dashboardService.GetMonitoringOverviewAsync(ct);
-                if (version != _loadVersion || !_isLoaded || ct.IsCancellationRequested)
+                if (ecosystemHealth is null)
                 {
-                    return;
-                }
+                    var monRes = await _dashboardService.GetMonitoringOverviewAsync(ct);
+                    if (version != _loadVersion || !_isLoaded || ct.IsCancellationRequested)
+                    {
+                        return;
+                    }
 
-                if (monRes.IsSuccess && monRes.Data is not null)
+                    if (monRes.IsSuccess && monRes.Data is not null)
+                    {
+                        ecosystemHealth = monRes.Data;
+                        if (payload is not null)
+                        {
+                            payload = payload with { EcosystemHealth = ecosystemHealth };
+                        }
+                    }
+                }
+                else if (ecosystemHealth.OnlineUsers is null || ecosystemHealth.PlatformTrend7d is null)
                 {
-                    ecosystemHealth = monRes.Data;
+                    ecosystemHealth = await _dashboardService.EnrichWithPresenceIfNeededAsync(ecosystemHealth, ct);
+                    if (version != _loadVersion || !_isLoaded || ct.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     if (payload is not null)
                     {
                         payload = payload with { EcosystemHealth = ecosystemHealth };
@@ -367,9 +384,11 @@ public sealed partial class AdminOverviewPage : Page
         RoleLabelText.Text = string.IsNullOrWhiteSpace(user?.RoleLabel) ? "Administrator" : user.RoleLabel;
 
         var deskMeta = _availableDesks.FirstOrDefault(d => string.Equals(d.Id, _activeDeskId, StringComparison.OrdinalIgnoreCase));
-        var deskDesc = !string.IsNullOrWhiteSpace(_activeDeskPayload?.Description)
-            ? _activeDeskPayload.Description
-            : deskMeta?.Description;
+        var deskDesc = IsItMonitorDeskActive
+            ? "Live Server Telemetry · Multi-Platform Fleet Presence & Operations Console"
+            : (!string.IsNullOrWhiteSpace(_activeDeskPayload?.Description)
+                ? _activeDeskPayload.Description
+                : deskMeta?.Description);
 
         var subtitleParts = new List<string>
         {
@@ -456,6 +475,26 @@ public sealed partial class AdminOverviewPage : Page
 
         var payload = _activeDeskPayload;
         ExportSnapshotButton.IsEnabled = payload is not null;
+
+        if (IsItMonitorDeskActive)
+        {
+            KpiStripGrid.Visibility = Visibility.Collapsed;
+            VisualAnalyticsGrid.Visibility = Visibility.Collapsed;
+            OperationsGrid.Visibility = Visibility.Collapsed;
+            QuickActionsCard.Visibility = Visibility.Collapsed;
+            ItMonitorWorkspaceHost.Visibility = Visibility.Visible;
+
+            RenderItMonitorWorkspace(payload);
+            StartItAutoRefreshIfNeeded();
+            return;
+        }
+
+        StopItAutoRefresh();
+        ItMonitorWorkspaceHost.Visibility = Visibility.Collapsed;
+        KpiStripGrid.Visibility = Visibility.Visible;
+        VisualAnalyticsGrid.Visibility = Visibility.Visible;
+        OperationsGrid.Visibility = Visibility.Visible;
+        QuickActionsCard.Visibility = Visibility.Visible;
 
         RenderKpiStrip(payload);
         RenderVisualAnalytics(payload);
@@ -1537,6 +1576,28 @@ public sealed partial class AdminOverviewPage : Page
         pillsGrid.Children.Add(p1);
         pillsGrid.Children.Add(p2);
         body.Children.Add(pillsGrid);
+
+        var onlineWeb = health?.OnlineWeb ?? 0;
+        var onlineMobile = health?.OnlineMobile ?? 0;
+        var onlineDesktop = health?.OnlineDesktop ?? 0;
+        if (onlineWeb + onlineMobile + onlineDesktop > 0)
+        {
+            var clientGrid = new Grid { ColumnSpacing = 8 };
+            clientGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            clientGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            clientGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var c0 = CreatePresencePill("Web", onlineWeb);
+            var c1 = CreatePresencePill("Mobile", onlineMobile);
+            var c2 = CreatePresencePill("Desktop", onlineDesktop);
+            Grid.SetColumn(c0, 0);
+            Grid.SetColumn(c1, 1);
+            Grid.SetColumn(c2, 2);
+            clientGrid.Children.Add(c0);
+            clientGrid.Children.Add(c1);
+            clientGrid.Children.Add(c2);
+            body.Children.Add(clientGrid);
+        }
 
         return BuildCardWithHeader("LIVE ECOSYSTEM PRESENCE", "Real-time concurrent authenticated users", body);
     }

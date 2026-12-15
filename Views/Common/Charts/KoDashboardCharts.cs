@@ -1215,3 +1215,330 @@ public sealed partial class KoSparklineControl : UserControl
         }
     }
 }
+
+/// <summary>
+/// Semantic Fluent 2 platform color helpers shared across the IT &amp; Monitor telemetry wall
+/// (Web = Emerald, Mobile = Cobalt, Desktop = Violet).
+/// </summary>
+public static class KoPlatformColors
+{
+    public static Color GetWebColor(FrameworkElement scope) =>
+        scope.ActualTheme == ElementTheme.Dark
+            ? Color.FromArgb(0xFF, 0x34, 0xD3, 0x99)
+            : Color.FromArgb(0xFF, 0x05, 0x96, 0x69);
+
+    public static Color GetMobileColor(FrameworkElement scope) =>
+        scope.ActualTheme == ElementTheme.Dark
+            ? Color.FromArgb(0xFF, 0x60, 0xA5, 0xFA)
+            : Color.FromArgb(0xFF, 0x25, 0x63, 0xEB);
+
+    public static Color GetDesktopColor(FrameworkElement scope) =>
+        scope.ActualTheme == ElementTheme.Dark
+            ? Color.FromArgb(0xFF, 0xA7, 0x8B, 0xFA)
+            : Color.FromArgb(0xFF, 0x7C, 0x3A, 0xED);
+
+    public static SolidColorBrush GetBrush(FrameworkElement scope, string platform, byte alpha = 0xFF)
+    {
+        var c = (platform ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "mobile" or "android" or "ios" => GetMobileColor(scope),
+            "desktop" or "windows" or "macos" or "linux" => GetDesktopColor(scope),
+            _ => GetWebColor(scope),
+        };
+        return new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+    }
+}
+
+/// <summary>
+/// Native Fluent 2 multi-series stacked column chart comparing daily active users across
+/// Web Portal, Mobile App, and Windows Desktop clients, with interactive series highlight
+/// and per-day hover telemetry tooltips.
+/// </summary>
+public sealed partial class KoStackedPlatformChartControl : UserControl
+{
+    private readonly Grid _root;
+    private readonly Canvas _canvas;
+    private readonly TextBlock _emptyLabel;
+    private DashboardPlatformTrendPointDto[] _points = [];
+    private string _highlightPlatform = "all";
+    private double _chartHeight = 196;
+
+    public double ChartHeight
+    {
+        get => _chartHeight;
+        set
+        {
+            _chartHeight = Math.Max(120, value);
+            _root.Height = _chartHeight;
+            Redraw();
+        }
+    }
+
+    public KoStackedPlatformChartControl()
+    {
+        _root = new Grid { Height = _chartHeight };
+        _canvas = new Canvas { Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)) };
+        _emptyLabel = new TextBlock
+        {
+            Text = "No multi-platform telemetry collected for the past 7 days.",
+            FontSize = 12,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+        };
+
+        _root.Children.Add(_canvas);
+        _root.Children.Add(_emptyLabel);
+        Content = _root;
+
+        _root.SizeChanged += (_, _) => Redraw();
+        ActualThemeChanged += (_, _) => Redraw();
+    }
+
+    public void SetData(IEnumerable<DashboardPlatformTrendPointDto>? points, string highlightPlatform = "all")
+    {
+        _points = points?.ToArray() ?? [];
+        _highlightPlatform = string.IsNullOrWhiteSpace(highlightPlatform)
+            ? "all"
+            : highlightPlatform.Trim().ToLowerInvariant();
+        Redraw();
+    }
+
+    public void SetHighlight(string highlightPlatform)
+    {
+        _highlightPlatform = string.IsNullOrWhiteSpace(highlightPlatform)
+            ? "all"
+            : highlightPlatform.Trim().ToLowerInvariant();
+        Redraw();
+    }
+
+    private void Redraw()
+    {
+        _canvas.Children.Clear();
+
+        var width = _root.ActualWidth;
+        var height = _root.ActualHeight > 0 ? _root.ActualHeight : _chartHeight;
+        var secondaryInk = ThemeBrushHelper.GetBrush(this, "TextFillColorSecondaryBrush");
+        var primaryInk = ThemeBrushHelper.GetBrush(this, "TextFillColorPrimaryBrush");
+        var gridlineBrush = ThemeBrushHelper.GetBrush(this, "KoHairlineBorderBrush");
+        _emptyLabel.Foreground = secondaryInk;
+
+        if (_points.Length == 0 || _points.All(p => p.Web + p.Mobile + p.Desktop == 0))
+        {
+            _emptyLabel.Visibility = Visibility.Visible;
+            return;
+        }
+
+        _emptyLabel.Visibility = Visibility.Collapsed;
+        if (width < 80 || height < 80)
+        {
+            return;
+        }
+
+        const double padLeft = 38;
+        const double padRight = 10;
+        const double padTop = 22;
+        const double padBottom = 26;
+
+        var plotW = Math.Max(40, width - padLeft - padRight);
+        var plotH = Math.Max(40, height - padTop - padBottom);
+        var bottomY = padTop + plotH;
+
+        int ValueForPoint(DashboardPlatformTrendPointDto p) => _highlightPlatform switch
+        {
+            "web" => p.Web,
+            "mobile" => p.Mobile,
+            "desktop" => p.Desktop,
+            _ => p.Web + p.Mobile + p.Desktop,
+        };
+
+        var maxSeries = _points.Max(ValueForPoint);
+        if (maxSeries <= 0)
+        {
+            var platformName = _highlightPlatform switch
+            {
+                "web" => "Web Portal",
+                "mobile" => "Mobile App",
+                "desktop" => "Windows Desktop",
+                _ => "all platforms",
+            };
+            _emptyLabel.Text = $"No {platformName} sessions recorded in the past 7 days.";
+            _emptyLabel.Visibility = Visibility.Visible;
+            return;
+        }
+
+        var niceMax = ComputeNiceCeiling(maxSeries);
+
+        // Horizontal dashed gridlines & Y-axis ticks (0, mid, max)
+        var gridLevels = new[] { 0.0, 0.5, 1.0 };
+        foreach (var frac in gridLevels)
+        {
+            var y = bottomY - (plotH * frac);
+            var line = new Line
+            {
+                X1 = padLeft,
+                X2 = padLeft + plotW,
+                Y1 = y,
+                Y2 = y,
+                Stroke = gridlineBrush,
+                StrokeThickness = 1,
+                Opacity = frac == 0 ? 0.9 : 0.45,
+            };
+            if (frac > 0)
+            {
+                line.StrokeDashArray = [3, 3];
+            }
+            _canvas.Children.Add(line);
+
+            var tickVal = (int)Math.Round(niceMax * frac);
+            var tickTb = KoChartPalette.CreateTabularText(
+                tickVal >= 1000 ? $"{tickVal / 1000.0:0.#}k" : tickVal.ToString(CultureInfo.InvariantCulture),
+                10,
+                secondaryInk);
+            tickTb.Width = padLeft - 6;
+            tickTb.TextAlignment = TextAlignment.Right;
+            Canvas.SetLeft(tickTb, 0);
+            Canvas.SetTop(tickTb, y - 7);
+            _canvas.Children.Add(tickTb);
+        }
+
+        var slotW = plotW / _points.Length;
+        var barW = Math.Clamp(slotW * 0.46, 18, 44);
+        var peakIndex = 0;
+        var peakVal = -1;
+        for (var i = 0; i < _points.Length; i++)
+        {
+            var v = ValueForPoint(_points[i]);
+            if (v > peakVal)
+            {
+                peakVal = v;
+                peakIndex = i;
+            }
+        }
+
+        var webBrush = KoPlatformColors.GetBrush(this, "web");
+        var mobileBrush = KoPlatformColors.GetBrush(this, "mobile");
+        var desktopBrush = KoPlatformColors.GetBrush(this, "desktop");
+        var hoverBg = ThemeBrushHelper.GetBrush(this, "KoSurfaceSubtleBrush");
+
+        for (var i = 0; i < _points.Length; i++)
+        {
+            var pt = _points[i];
+            var total = pt.Web + pt.Mobile + pt.Desktop;
+            var activeVal = ValueForPoint(pt);
+            var centerX = padLeft + (slotW * i) + (slotW / 2.0);
+            var barLeft = centerX - (barW / 2.0);
+
+            // Subtle interactive hover column backdrop with full tooltip breakdown
+            var hitZone = new Border
+            {
+                Width = Math.Max(barW + 14, slotW - 4),
+                Height = plotH + 10,
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)),
+            };
+            Canvas.SetLeft(hitZone, centerX - (hitZone.Width / 2.0));
+            Canvas.SetTop(hitZone, padTop - 6);
+            ToolTipService.SetToolTip(
+                hitZone,
+                $"{pt.Label} ({pt.Date})\nWeb Portal: {pt.Web:N0}\nMobile App: {pt.Mobile:N0}\nWindows Desktop: {pt.Desktop:N0}\nTotal Active: {total:N0}");
+            hitZone.PointerEntered += (_, _) => hitZone.Background = hoverBg;
+            hitZone.PointerExited += (_, _) => hitZone.Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+            _canvas.Children.Add(hitZone);
+
+            // Stack segments bottom-up (or zoom single platform when isolated)
+            var segments = new List<(string Key, int Value, Brush Fill)>(3);
+            if (_highlightPlatform == "all")
+            {
+                if (pt.Web > 0) segments.Add(("web", pt.Web, webBrush));
+                if (pt.Mobile > 0) segments.Add(("mobile", pt.Mobile, mobileBrush));
+                if (pt.Desktop > 0) segments.Add(("desktop", pt.Desktop, desktopBrush));
+            }
+            else if (_highlightPlatform == "web" && pt.Web > 0)
+            {
+                segments.Add(("web", pt.Web, webBrush));
+            }
+            else if (_highlightPlatform == "mobile" && pt.Mobile > 0)
+            {
+                segments.Add(("mobile", pt.Mobile, mobileBrush));
+            }
+            else if (_highlightPlatform == "desktop" && pt.Desktop > 0)
+            {
+                segments.Add(("desktop", pt.Desktop, desktopBrush));
+            }
+
+            var cursorY = bottomY;
+            for (var s = 0; s < segments.Count; s++)
+            {
+                var seg = segments[s];
+                var segH = Math.Max(3.0, (seg.Value / (double)niceMax) * plotH);
+                var drawH = Math.Max(2.0, segH - (s > 0 ? 1.5 : 0.0));
+                cursorY -= segH;
+
+                var isTop = s == segments.Count - 1;
+                var isBottom = s == 0;
+                var rect = new Border
+                {
+                    Width = barW,
+                    Height = drawH,
+                    Background = seg.Fill,
+                    IsHitTestVisible = false,
+                    CornerRadius = new CornerRadius(
+                        topLeft: isTop ? 4 : 1.5,
+                        topRight: isTop ? 4 : 1.5,
+                        bottomRight: isBottom ? 2 : 1.5,
+                        bottomLeft: isBottom ? 2 : 1.5),
+                };
+                Canvas.SetLeft(rect, barLeft);
+                Canvas.SetTop(rect, cursorY);
+                _canvas.Children.Add(rect);
+            }
+
+            // Crisp tabular readout above every populated bar (peak emphasized)
+            if (activeVal > 0 && (_points.Length <= 10 || i == peakIndex))
+            {
+                var topTb = KoChartPalette.CreateTabularText(
+                    activeVal.ToString("N0", CultureInfo.InvariantCulture),
+                    10,
+                    i == peakIndex ? primaryInk : secondaryInk,
+                    i == peakIndex ? FontWeights.SemiBold : FontWeights.Normal);
+                topTb.Width = slotW;
+                topTb.TextAlignment = TextAlignment.Center;
+                topTb.IsHitTestVisible = false;
+                Canvas.SetLeft(topTb, centerX - (slotW / 2.0));
+                Canvas.SetTop(topTb, Math.Max(0, cursorY - 16));
+                _canvas.Children.Add(topTb);
+            }
+
+            // X-axis date label
+            var xTb = new TextBlock
+            {
+                Text = pt.Label,
+                FontSize = 10.5,
+                Foreground = i == _points.Length - 1 ? primaryInk : secondaryInk,
+                FontWeight = i == _points.Length - 1 ? FontWeights.SemiBold : FontWeights.Normal,
+                Width = slotW,
+                TextAlignment = TextAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(xTb, centerX - (slotW / 2.0));
+            Canvas.SetTop(xTb, bottomY + 6);
+            _canvas.Children.Add(xTb);
+        }
+    }
+
+    private static int ComputeNiceCeiling(int maxVal)
+    {
+        if (maxVal <= 5) return Math.Max(4, maxVal + 1);
+        var exp = Math.Pow(10, Math.Floor(Math.Log10(maxVal)));
+        var fraction = maxVal / exp;
+        double niceFraction = fraction <= 1.2 ? 1.2
+            : fraction <= 1.5 ? 1.5
+            : fraction <= 2.0 ? 2.0
+            : fraction <= 3.0 ? 3.0
+            : fraction <= 5.0 ? 5.0
+            : 10.0;
+        return Math.Max(maxVal, (int)Math.Ceiling(niceFraction * exp));
+    }
+}

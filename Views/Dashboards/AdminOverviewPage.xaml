@@ -178,6 +178,12 @@
                     IsOpen="False"
                     Severity="Informational" />
 
+                <!-- Dedicated Fluent 2 IT & Operations Telemetry Console (shown only on IT & Monitor desk) -->
+                <StackPanel
+                    x:Name="ItMonitorWorkspaceHost"
+                    Spacing="14"
+                    Visibility="Collapsed" />
+
                 <!-- Layer 1: Dynamic KPI Pulse Strip (4-column uniform Grid) -->
                 <Grid x:Name="KpiStripGrid" ColumnSpacing="12">
                     <Grid.ColumnDefinitions>

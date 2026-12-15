@@ -146,8 +146,76 @@ const string fullDeskJson = """
       "online_students": 248,
       "online_faculty": 41,
       "online_admins": 23,
+      "online_web": 190,
+      "online_mobile": 78,
+      "online_desktop": 44,
+      "online_both": 12,
+      "online_window_minutes": 15,
+      "latest_mobile_version": "1.9.4",
+      "latest_desktop_version": "0.31.0",
+      "web_current_version": "1.35.0-edge",
+      "online_app_versions": [
+        { "version": "1.9.4", "users": 72, "share_percent": 92, "is_latest": true }
+      ],
+      "online_desktop_versions": [
+        { "version": "0.31.0", "users": 40, "share_percent": 91, "is_latest": true },
+        { "version": "0.30.0", "users": 4, "share_percent": 9, "is_latest": false }
+      ],
+      "online_web_versions": [
+        { "version": "1.35.0-edge", "users": 190, "share_percent": 100, "is_latest": true }
+      ],
+      "online_users": [
+        {
+          "id": 7,
+          "name": "Maria Cruz",
+          "email": "maria@campus.edu",
+          "role_label": "Registrar",
+          "on_web": true,
+          "on_mobile": false,
+          "on_desktop": true,
+          "desktop_platform": "windows",
+          "active_desktop_version": "0.31.0",
+          "desktop_variant": "official",
+          "active_web_version": "1.35.0-edge",
+          "last_seen_label": "Active now"
+        }
+      ],
+      "platform_trend_7d": [
+        { "date": "2026-12-13", "label": "Dec 13", "web": 180, "mobile": 62, "desktop": 38 }
+      ],
+      "runtime": {
+        "php_version": "8.4.5",
+        "laravel_version": "12.8.0",
+        "environment": "production",
+        "db_driver": "mysql",
+        "cache_driver": "redis",
+        "queue_driver": "redis",
+        "session_driver": "redis",
+        "broadcast_driver": "reverb",
+        "memory_mb": 256,
+        "disk_used_gb": 115.5,
+        "disk_total_gb": 250.0,
+        "disk_free_gb": 134.5,
+        "refreshed_at": "2026-12-15T10:00:00Z"
+      },
+      "security_posture": {
+        "total_users": 1400,
+        "mfa_enabled_users": 1050,
+        "mfa_adoption_percent": 75,
+        "active_tokens_count": 318
+      },
+      "recent_failed_jobs": [
+        {
+          "id": 91,
+          "queue": "notifications",
+          "connection": "redis",
+          "job_name": "SendEnrollmentReceiptJob",
+          "exception_summary": "SMTP connection timed out",
+          "failed_at": "2026-12-15T09:50:00Z"
+        }
+      ],
       "pending_jobs": 4,
-      "failed_jobs": 0,
+      "failed_jobs": 1,
       "disk_used_percent": 46.2,
       "platform_usage_7d": [
         { "platform": "Web Portal", "count": 9512, "percent": 58.4 },
@@ -188,13 +256,19 @@ Check(desk.MultiCampus is { Count: 1 } && desk.MultiCampus[0].Enrollments == 564
 Check(desk.Demographics is { Count: 1 } && desk.Demographics[0].Volume == 3820000, "demographics breakdown");
 Check(desk.DataQuality is { ScorePercent: 94.6, PendingDocumentsCount: 27, Issues.Count: 1 }, "data quality issues");
 Check(desk.GradeRelease is { TotalClasses: 158, Published: 124, WaitlistedCount: 19 } && Math.Abs(desk.GradeRelease.PublishedPercent - 78.48) < 0.1, "grade release metrics");
-Check(desk.EcosystemHealth is { OnlineTotal: 312, DiskUsedPercent: 46.2, OpenTicketsCount: 6, OverdueBorrowingsCount: 9 }, "ecosystem health summary");
-Check(desk.EcosystemHealth!.RecentAuditEvents is { Count: 1 } && desk.EcosystemHealth.RecentAuditEvents[0].Id == "9041", "audit event numeric id converted cleanly");
+Check(desk.EcosystemHealth is { OnlineTotal: 312, OnlineWeb: 190, OnlineMobile: 78, OnlineDesktop: 44, OnlineBoth: 12, OnlineWindowMinutes: 15, DiskUsedPercent: 46.2, OpenTicketsCount: 6, OverdueBorrowingsCount: 9 }, "ecosystem health summary and 3-platform live split");
+Check(desk.EcosystemHealth!.OnlineDesktopVersions is { Count: 2 } && desk.EcosystemHealth.OnlineDesktopVersions[0].IsLatest && !desk.EcosystemHealth.OnlineDesktopVersions[1].IsLatest, "desktop fleet version matrix deserializes");
+Check(desk.EcosystemHealth.OnlineUsers is { Count: 1 } && desk.EcosystemHealth.OnlineUsers[0].Id == "7" && desk.EcosystemHealth.OnlineUsers[0].OnDesktop && desk.EcosystemHealth.OnlineUsers[0].ActiveDesktopVersion == "0.31.0", "live online users roster deserializes with numeric id and desktop telemetry");
+Check(desk.EcosystemHealth.PlatformTrend7d is { Count: 1 } && desk.EcosystemHealth.PlatformTrend7d[0].Desktop == 38, "7-day stacked platform trend deserializes");
+Check(desk.EcosystemHealth.Runtime is { PhpVersion: "8.4.5", BroadcastDriver: "reverb", DiskTotalGb: 250.0, MemoryMb: 256 }, "runtime stack & disk GB telemetry deserializes");
+Check(desk.EcosystemHealth.SecurityPosture is { MfaAdoptionPercent: 75, ActiveTokensCount: 318 }, "security posture MFA & token counts deserialize");
+Check(desk.EcosystemHealth.RecentFailedJobs is { Count: 1 } && desk.EcosystemHealth.RecentFailedJobs[0].Id == "91" && desk.EcosystemHealth.RecentFailedJobs[0].JobName == "SendEnrollmentReceiptJob", "recent failed jobs list deserializes");
+Check(desk.EcosystemHealth.RecentAuditEvents is { Count: 1 } && desk.EcosystemHealth.RecentAuditEvents[0].Id == "9041", "audit event numeric id converted cleanly");
 
 // Round-trip serialization verification (used by LocalResilienceStore disk cache)
 var reserializedDesk = JsonSerializer.Serialize(desk, AdminDashboardJsonContext.Default.DeskPayloadDto);
 var roundTrippedDesk = JsonSerializer.Deserialize(reserializedDesk, AdminDashboardJsonContext.Default.DeskPayloadDto);
-Check(roundTrippedDesk?.Id == "executive" && roundTrippedDesk.Tables?[0].Rows?[0]["students"] == "368", "desk payload round-trips cleanly via source-gen context");
+Check(roundTrippedDesk?.Id == "executive" && roundTrippedDesk.Tables?[0].Rows?[0]["students"] == "368" && roundTrippedDesk.EcosystemHealth?.OnlineDesktop == 44 && roundTrippedDesk.EcosystemHealth?.Runtime?.BroadcastDriver == "reverb", "desk payload and IT telemetry round-trip cleanly via source-gen context");
 
 // 3. Transaction Analytics deserialization
 const string txJson = """

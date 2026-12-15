@@ -180,7 +180,85 @@ public sealed record DashboardEcosystemHealthDto(
     [property: JsonPropertyName("recent_audit_events")] List<DashboardAuditEventDto>? RecentAuditEvents = null,
     [property: JsonPropertyName("feature_toggles")] List<DashboardFeatureToggleDto>? FeatureToggles = null,
     [property: JsonPropertyName("open_tickets_count")] int OpenTicketsCount = 0,
-    [property: JsonPropertyName("overdue_borrowings_count")] int OverdueBorrowingsCount = 0);
+    [property: JsonPropertyName("overdue_borrowings_count")] int OverdueBorrowingsCount = 0,
+    [property: JsonPropertyName("online_web")] int OnlineWeb = 0,
+    [property: JsonPropertyName("online_mobile")] int OnlineMobile = 0,
+    [property: JsonPropertyName("online_desktop")] int OnlineDesktop = 0,
+    [property: JsonPropertyName("online_both")] int OnlineBoth = 0,
+    [property: JsonPropertyName("online_window_minutes")] int OnlineWindowMinutes = 15,
+    [property: JsonPropertyName("platform_trend_7d")] List<DashboardPlatformTrendPointDto>? PlatformTrend7d = null,
+    [property: JsonPropertyName("web_current_version")] string? WebCurrentVersion = null,
+    [property: JsonPropertyName("latest_mobile_version")] string? LatestMobileVersion = null,
+    [property: JsonPropertyName("latest_desktop_version")] string? LatestDesktopVersion = null,
+    [property: JsonPropertyName("online_web_versions")] List<DashboardClientVersionDto>? OnlineWebVersions = null,
+    [property: JsonPropertyName("online_app_versions")] List<DashboardClientVersionDto>? OnlineAppVersions = null,
+    [property: JsonPropertyName("online_desktop_versions")] List<DashboardClientVersionDto>? OnlineDesktopVersions = null,
+    [property: JsonPropertyName("online_users")] List<DashboardOnlineUserDto>? OnlineUsers = null,
+    [property: JsonPropertyName("runtime")] DashboardRuntimeInfoDto? Runtime = null,
+    [property: JsonPropertyName("security_posture")] DashboardSecurityPostureDto? SecurityPosture = null,
+    [property: JsonPropertyName("recent_failed_jobs")] List<DashboardFailedJobDto>? RecentFailedJobs = null);
+
+public sealed record DashboardPlatformTrendPointDto(
+    [property: JsonPropertyName("date")] string Date,
+    [property: JsonPropertyName("label")] string Label,
+    [property: JsonPropertyName("web")] int Web = 0,
+    [property: JsonPropertyName("mobile")] int Mobile = 0,
+    [property: JsonPropertyName("desktop")] int Desktop = 0);
+
+public sealed record DashboardClientVersionDto(
+    [property: JsonPropertyName("version")] string Version,
+    [property: JsonPropertyName("users")] int Users = 0,
+    [property: JsonPropertyName("share_percent")] int SharePercent = 0,
+    [property: JsonPropertyName("is_latest")] bool IsLatest = false);
+
+public sealed record DashboardOnlineUserDto(
+    [property: JsonPropertyName("id")] [property: JsonConverter(typeof(DashboardFlexibleStringConverter))] string Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("email")] string? Email = null,
+    [property: JsonPropertyName("role")] string? Role = null,
+    [property: JsonPropertyName("role_label")] string? RoleLabel = null,
+    [property: JsonPropertyName("on_web")] bool OnWeb = false,
+    [property: JsonPropertyName("on_mobile")] bool OnMobile = false,
+    [property: JsonPropertyName("on_desktop")] bool OnDesktop = false,
+    [property: JsonPropertyName("mobile_platform")] string? MobilePlatform = null,
+    [property: JsonPropertyName("desktop_platform")] string? DesktopPlatform = null,
+    [property: JsonPropertyName("active_web_version")] string? ActiveWebVersion = null,
+    [property: JsonPropertyName("active_mobile_version")] string? ActiveMobileVersion = null,
+    [property: JsonPropertyName("active_desktop_version")] string? ActiveDesktopVersion = null,
+    [property: JsonPropertyName("app_variant")] string? AppVariant = null,
+    [property: JsonPropertyName("desktop_variant")] string? DesktopVariant = null,
+    [property: JsonPropertyName("last_seen_at")] string? LastSeenAt = null,
+    [property: JsonPropertyName("last_seen_label")] string? LastSeenLabel = null);
+
+public sealed record DashboardRuntimeInfoDto(
+    [property: JsonPropertyName("php_version")] string? PhpVersion = null,
+    [property: JsonPropertyName("laravel_version")] string? LaravelVersion = null,
+    [property: JsonPropertyName("environment")] string? Environment = null,
+    [property: JsonPropertyName("db_driver")] string? DbDriver = null,
+    [property: JsonPropertyName("cache_driver")] string? CacheDriver = null,
+    [property: JsonPropertyName("queue_driver")] string? QueueDriver = null,
+    [property: JsonPropertyName("session_driver")] string? SessionDriver = null,
+    [property: JsonPropertyName("broadcast_driver")] string? BroadcastDriver = null,
+    [property: JsonPropertyName("memory_mb")] int MemoryMb = 0,
+    [property: JsonPropertyName("disk_total_gb")] double DiskTotalGb = 0,
+    [property: JsonPropertyName("disk_used_gb")] double DiskUsedGb = 0,
+    [property: JsonPropertyName("disk_free_gb")] double DiskFreeGb = 0,
+    [property: JsonPropertyName("refreshed_at")] string? RefreshedAt = null);
+
+public sealed record DashboardSecurityPostureDto(
+    [property: JsonPropertyName("total_users")] int TotalUsers = 0,
+    [property: JsonPropertyName("active_tokens_count")] int ActiveTokensCount = 0,
+    [property: JsonPropertyName("mfa_enabled_users")] int MfaEnabledUsers = 0,
+    [property: JsonPropertyName("mfa_adoption_percent")] int MfaAdoptionPercent = 0,
+    [property: JsonPropertyName("suspended_users")] int SuspendedUsers = 0);
+
+public sealed record DashboardFailedJobDto(
+    [property: JsonPropertyName("id")] [property: JsonConverter(typeof(DashboardFlexibleStringConverter))] string Id,
+    [property: JsonPropertyName("queue")] string? Queue = null,
+    [property: JsonPropertyName("connection")] string? Connection = null,
+    [property: JsonPropertyName("job_name")] string? JobName = null,
+    [property: JsonPropertyName("exception_summary")] string? ExceptionSummary = null,
+    [property: JsonPropertyName("failed_at")] string? FailedAt = null);
 
 public sealed record DashboardPlatformUsageDto(
     [property: JsonPropertyName("platform")] string Platform,
@@ -280,6 +358,41 @@ public sealed record TransactionDailyPointDto(
 
 public sealed record MonitoringOverviewEnvelope(
     [property: JsonPropertyName("data")] DashboardEcosystemHealthDto? Data);
+
+public sealed record AdminPresenceEnvelope(
+    [property: JsonPropertyName("data")] AdminPresenceDataDto? Data = null);
+
+public sealed record AdminPresenceDataDto(
+    [property: JsonPropertyName("live_presence")] AdminLivePresenceDto? LivePresence = null,
+    [property: JsonPropertyName("platform_usage")] AdminPlatformUsageSummaryDto? PlatformUsage = null);
+
+public sealed record AdminLivePresenceDto(
+    [property: JsonPropertyName("window_minutes")] int WindowMinutes = 15,
+    [property: JsonPropertyName("online_total")] int OnlineTotal = 0,
+    [property: JsonPropertyName("online_web")] int OnlineWeb = 0,
+    [property: JsonPropertyName("online_mobile")] int OnlineMobile = 0,
+    [property: JsonPropertyName("online_desktop")] int OnlineDesktop = 0,
+    [property: JsonPropertyName("online_both")] int OnlineBoth = 0,
+    [property: JsonPropertyName("online_students")] int OnlineStudents = 0,
+    [property: JsonPropertyName("online_faculty")] int OnlineFaculty = 0,
+    [property: JsonPropertyName("online_admins")] int OnlineAdmins = 0,
+    [property: JsonPropertyName("web_current_version")] string? WebCurrentVersion = null,
+    [property: JsonPropertyName("latest_mobile_version")] string? LatestMobileVersion = null,
+    [property: JsonPropertyName("latest_desktop_version")] string? LatestDesktopVersion = null,
+    [property: JsonPropertyName("online_web_versions")] List<DashboardClientVersionDto>? OnlineWebVersions = null,
+    [property: JsonPropertyName("online_app_versions")] List<DashboardClientVersionDto>? OnlineAppVersions = null,
+    [property: JsonPropertyName("online_desktop_versions")] List<DashboardClientVersionDto>? OnlineDesktopVersions = null,
+    [property: JsonPropertyName("online_users")] List<DashboardOnlineUserDto>? OnlineUsers = null,
+    [property: JsonPropertyName("refreshed_at")] string? RefreshedAt = null);
+
+public sealed record AdminPlatformUsageSummaryDto(
+    [property: JsonPropertyName("web_users")] int WebUsers = 0,
+    [property: JsonPropertyName("mobile_users")] int MobileUsers = 0,
+    [property: JsonPropertyName("desktop_users")] int DesktopUsers = 0,
+    [property: JsonPropertyName("web_share_percent")] double WebSharePercent = 0,
+    [property: JsonPropertyName("mobile_share_percent")] double MobileSharePercent = 0,
+    [property: JsonPropertyName("desktop_share_percent")] double DesktopSharePercent = 0,
+    [property: JsonPropertyName("daily_trend")] List<DashboardPlatformTrendPointDto>? DailyTrend = null);
 
 public sealed record PortalFallbackStatsDto(
     [property: JsonPropertyName("students")] int Students = 0,
@@ -899,6 +1012,12 @@ public sealed class DashboardFlexibleTableRowsConverter : JsonConverter<List<Dic
 [JsonSerializable(typeof(DashboardGradeReleaseDto))]
 [JsonSerializable(typeof(DashboardEcosystemHealthDto))]
 [JsonSerializable(typeof(DashboardPlatformUsageDto))]
+[JsonSerializable(typeof(DashboardPlatformTrendPointDto))]
+[JsonSerializable(typeof(DashboardClientVersionDto))]
+[JsonSerializable(typeof(DashboardOnlineUserDto))]
+[JsonSerializable(typeof(DashboardRuntimeInfoDto))]
+[JsonSerializable(typeof(DashboardSecurityPostureDto))]
+[JsonSerializable(typeof(DashboardFailedJobDto))]
 [JsonSerializable(typeof(DashboardObservabilityToolDto))]
 [JsonSerializable(typeof(DashboardAuditEventDto))]
 [JsonSerializable(typeof(DashboardFeatureToggleDto))]
@@ -910,6 +1029,10 @@ public sealed class DashboardFlexibleTableRowsConverter : JsonConverter<List<Dic
 [JsonSerializable(typeof(TransactionCashierLeaderboardDto))]
 [JsonSerializable(typeof(TransactionDailyPointDto))]
 [JsonSerializable(typeof(MonitoringOverviewEnvelope))]
+[JsonSerializable(typeof(AdminPresenceEnvelope))]
+[JsonSerializable(typeof(AdminPresenceDataDto))]
+[JsonSerializable(typeof(AdminLivePresenceDto))]
+[JsonSerializable(typeof(AdminPlatformUsageSummaryDto))]
 [JsonSerializable(typeof(PortalFallbackEnvelope))]
 [JsonSerializable(typeof(PortalFallbackDataDto))]
 [JsonSerializable(typeof(PortalFallbackStatsDto))]

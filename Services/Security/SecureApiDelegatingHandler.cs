@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using KoAkademyDesktop.Core.Branding;
 
 namespace KoAkademyDesktop.Services.Security;
 
@@ -16,6 +17,10 @@ public sealed class SecureApiDelegatingHandler : DelegatingHandler
 
     private static readonly string AppVersion =
         Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.32.0";
+
+    internal static string ClientAppVersion => AppVersion;
+
+    internal static string ClientAppVariant => BrandConfig.IsWhiteLabelBuild ? "whitelabel" : "official";
 
     private readonly SecureConnectionService _securityService;
 
@@ -106,6 +111,16 @@ public sealed class SecureApiDelegatingHandler : DelegatingHandler
         if (!request.Headers.Contains("X-KoAkademy-Client"))
         {
             request.Headers.TryAddWithoutValidation("X-KoAkademy-Client", "windows-desktop");
+        }
+
+        if (!request.Headers.Contains("X-KoAkademy-App-Version"))
+        {
+            request.Headers.TryAddWithoutValidation("X-KoAkademy-App-Version", AppVersion);
+        }
+
+        if (!request.Headers.Contains("X-KoAkademy-App-Variant"))
+        {
+            request.Headers.TryAddWithoutValidation("X-KoAkademy-App-Variant", ClientAppVariant);
         }
 
         if (!request.Headers.Contains("X-KoAkademy-Device-Id"))

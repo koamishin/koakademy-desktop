@@ -204,12 +204,13 @@ public sealed class AdminDashboardService
             if (res.IsSuccess && res.Data?.Data is not null)
             {
                 SupportsMonitoringEndpointByHost[HostKey] = true;
+                var enriched = await EnrichWithPresenceIfNeededAsync(res.Data.Data, ct);
                 _ = _cacheStore.SaveCacheAsync(
                     CacheScopeId,
                     cacheKey,
-                    res.Data.Data,
+                    enriched,
                     AdminDashboardJsonContext.Default.DashboardEcosystemHealthDto);
-                return ApiResult<DashboardEcosystemHealthDto>.Success(res.Data.Data, res.StatusCode ?? HttpStatusCode.OK);
+                return ApiResult<DashboardEcosystemHealthDto>.Success(enriched, res.StatusCode ?? HttpStatusCode.OK);
             }
 
             if (IsUnsupportedEndpointStatus(res.StatusCode))
@@ -243,7 +244,7 @@ public sealed class AdminDashboardService
 
         if (portalRes.IsSuccess && portalRes.Data is not null)
         {
-            var health = portalRes.Data.Resolve().ToEcosystemHealth();
+            var health = await EnrichWithPresenceIfNeededAsync(portalRes.Data.Resolve().ToEcosystemHealth(), ct);
             _ = _cacheStore.SaveCacheAsync(
                 CacheScopeId,
                 cacheKey,
@@ -269,6 +270,70 @@ public sealed class AdminDashboardService
         return ApiResult<DashboardEcosystemHealthDto>.Failure(
             portalRes.ErrorMessage ?? "Could not load system health overview.",
             status: portalRes.StatusCode);
+    }
+
+    public async Task<DashboardEcosystemHealthDto> EnrichWithPresenceIfNeededAsync(
+        DashboardEcosystemHealthDto health,
+        CancellationToken ct = default)
+    {
+        if (_session.IsDemoPreview || (health.OnlineUsers is not null && health.PlatformTrend7d is not null))
+        {
+            return health;
+        }
+
+        try
+        {
+            var presRes = await SendGetAsync(
+                "/api/v1/admin/presence",
+                AdminDashboardJsonContext.Default.AdminPresenceEnvelope,
+                ct);
+
+            var data = presRes.IsSuccess ? presRes.Data?.Data : null;
+            if (data is null)
+            {
+                return health;
+            }
+
+            var live = data.LivePresence;
+            var usage = data.PlatformUsage;
+
+            var platformUsage = health.PlatformUsage7d;
+            if (usage is not null)
+            {
+                platformUsage =
+                [
+                    new("Web", usage.WebUsers, usage.WebSharePercent),
+                    new("Mobile", usage.MobileUsers, usage.MobileSharePercent),
+                    new("Desktop", usage.DesktopUsers, usage.DesktopSharePercent),
+                ];
+            }
+
+            return health with
+            {
+                OnlineTotal = live is not null && live.OnlineTotal > 0 ? live.OnlineTotal : health.OnlineTotal,
+                OnlineWeb = live?.OnlineWeb ?? health.OnlineWeb,
+                OnlineMobile = live?.OnlineMobile ?? health.OnlineMobile,
+                OnlineDesktop = live?.OnlineDesktop ?? health.OnlineDesktop,
+                OnlineBoth = live?.OnlineBoth ?? health.OnlineBoth,
+                OnlineStudents = live is not null && live.OnlineTotal > 0 ? live.OnlineStudents : health.OnlineStudents,
+                OnlineFaculty = live is not null && live.OnlineTotal > 0 ? live.OnlineFaculty : health.OnlineFaculty,
+                OnlineAdmins = live is not null && live.OnlineTotal > 0 ? live.OnlineAdmins : health.OnlineAdmins,
+                OnlineWindowMinutes = live?.WindowMinutes ?? health.OnlineWindowMinutes,
+                PlatformUsage7d = platformUsage,
+                PlatformTrend7d = health.PlatformTrend7d ?? usage?.DailyTrend,
+                WebCurrentVersion = health.WebCurrentVersion ?? live?.WebCurrentVersion,
+                LatestMobileVersion = health.LatestMobileVersion ?? live?.LatestMobileVersion,
+                LatestDesktopVersion = health.LatestDesktopVersion ?? live?.LatestDesktopVersion,
+                OnlineWebVersions = health.OnlineWebVersions ?? live?.OnlineWebVersions,
+                OnlineAppVersions = health.OnlineAppVersions ?? live?.OnlineAppVersions,
+                OnlineDesktopVersions = health.OnlineDesktopVersions ?? live?.OnlineDesktopVersions,
+                OnlineUsers = health.OnlineUsers ?? live?.OnlineUsers,
+            };
+        }
+        catch
+        {
+            return health;
+        }
     }
 
     // --- Older-Server Graceful Synthesis ---
@@ -1245,14 +1310,26 @@ public sealed class AdminDashboardService
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
         var activityValues = new double[] { 1840, 2120, 2295, 2410, 2680, 2340, 2790 };
+        var webValues = new[] { 142, 168, 179, 185, 204, 174, 198 };
+        var mobileValues = new[] { 68, 84, 92, 97, 112, 95, 118 };
+        var desktopValues = new[] { 24, 31, 35, 38, 42, 33, 46 };
         var activity7d = new List<DashboardTrendPointDto>(7);
+        var platformTrend7d = new List<DashboardPlatformTrendPointDto>(7);
         for (var i = 0; i < 7; i++)
         {
             var d = today.AddDays(-(6 - i));
+            var dateStr = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var labelStr = d.ToString("MMM d", CultureInfo.InvariantCulture);
             activity7d.Add(new DashboardTrendPointDto(
-                Date: d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                Date: dateStr,
                 Label: d.ToString("ddd", CultureInfo.InvariantCulture),
                 Value: activityValues[i]));
+            platformTrend7d.Add(new DashboardPlatformTrendPointDto(
+                Date: dateStr,
+                Label: labelStr,
+                Web: webValues[i],
+                Mobile: mobileValues[i],
+                Desktop: desktopValues[i]));
         }
 
         return new DashboardEcosystemHealthDto(
@@ -1265,9 +1342,9 @@ public sealed class AdminDashboardService
             DiskUsedPercent: 46.2,
             PlatformUsage7d:
             [
-                new("Web Portal", 9512, 58.4),
-                new("Mobile App", 4544, 27.9),
-                new("Windows Desktop", 2231, 13.7),
+                new("Web", 198, 55.0),
+                new("Mobile", 118, 32.8),
+                new("Desktop", 44, 12.2),
             ],
             Activity7d: activity7d,
             ObservabilityTools:
@@ -1280,10 +1357,10 @@ public sealed class AdminDashboardService
             RecentAuditEvents:
             [
                 new("9041", "Posted Official Receipt", "Maria Cruz", "OR-2025-4418 · ₱15,600", "4 mins ago", "info"),
-                new("9040", "Published Final Grades", "Prof. Rafael Navarro", "CS 301 · BSCS-3A (36 students)", "19 mins ago", "success"),
-                new("9039", "Approved Enrollment Packet", "Roberto Lim", "2024-0411 · Miguel Santos", "34 mins ago", "info"),
-                new("9038", "Suspended Dormant Account", "Dr. Elena Reyes", "a.gomez@koakademy.edu", "1 hour ago", "warning"),
-                new("9037", "Completed Delta Sync Snapshot", "System Scheduler", "SAS · SY 2025-2026", "2 hours ago", "neutral"),
+                new("9040", "Published Final Grades", "Prof. Rafael Navarro", "CS 301 · BSCS-3A (36 students)", "19 mins ago", "info"),
+                new("9039", "Updated Grading Policy", "System Admin", "Excluded NSTP from GWA", "34 mins ago", "warning"),
+                new("9038", "Suspended Dormant Account", "Dr. Elena Reyes", "a.gomez@koakademy.edu", "1 hour ago", "danger"),
+                new("9037", "Completed Delta Sync Snapshot", "System Scheduler", "SAS · SY 2025-2026", "2 hours ago", "info"),
             ],
             FeatureToggles:
             [
@@ -1295,7 +1372,61 @@ public sealed class AdminDashboardService
                 new("maintenance_mode", "Maintenance Banner Mode", false),
             ],
             OpenTicketsCount: 6,
-            OverdueBorrowingsCount: 9);
+            OverdueBorrowingsCount: 9,
+            OnlineWeb: 182,
+            OnlineMobile: 87,
+            OnlineDesktop: 43,
+            OnlineBoth: 14,
+            OnlineWindowMinutes: 15,
+            PlatformTrend7d: platformTrend7d,
+            WebCurrentVersion: "1.42.0",
+            LatestMobileVersion: "0.6.2",
+            LatestDesktopVersion: "0.31.0",
+            OnlineWebVersions:
+            [
+                new("1.42.0", 176, 97, true),
+                new("Previous build", 6, 3, false),
+            ],
+            OnlineAppVersions:
+            [
+                new("0.6.2", 71, 82, true),
+                new("0.6.1", 16, 18, false),
+            ],
+            OnlineDesktopVersions:
+            [
+                new("0.31.0", 36, 84, true),
+                new("0.30.0", 7, 16, false),
+            ],
+            OnlineUsers:
+            [
+                new("1", "Maria Cruz", "m.cruz@koakademy.edu", "cashier", "Cashier", OnWeb: false, OnMobile: false, OnDesktop: true, DesktopPlatform: "windows", ActiveDesktopVersion: "0.31.0", DesktopVariant: "official", LastSeenLabel: "Active now"),
+                new("2", "Roberto Lim", "r.lim@koakademy.edu", "registrar", "Registrar", OnWeb: true, OnMobile: false, OnDesktop: true, DesktopPlatform: "windows", ActiveWebVersion: "1.42.0", ActiveDesktopVersion: "0.31.0", DesktopVariant: "official", LastSeenLabel: "Active now"),
+                new("3", "Prof. Rafael Navarro", "r.navarro@koakademy.edu", "faculty", "Faculty", OnWeb: true, OnMobile: true, OnDesktop: false, MobilePlatform: "android", ActiveWebVersion: "1.42.0", ActiveMobileVersion: "0.6.2", AppVariant: "official", LastSeenLabel: "1 min ago"),
+                new("4", "Miguel Santos", "m.santos@koakademy.edu", "student", "Student", OnWeb: false, OnMobile: true, OnDesktop: false, MobilePlatform: "ios", ActiveMobileVersion: "0.6.2", AppVariant: "whitelabel", LastSeenLabel: "2 mins ago"),
+                new("5", "Dr. Elena Reyes", "e.reyes@koakademy.edu", "admin", "Administrator", OnWeb: false, OnMobile: false, OnDesktop: true, DesktopPlatform: "windows", ActiveDesktopVersion: "0.30.0", DesktopVariant: "official", LastSeenLabel: "3 mins ago"),
+                new("6", "Alicia Mercado", "a.mercado@koakademy.edu", "student", "Student", OnWeb: true, OnMobile: false, OnDesktop: false, ActiveWebVersion: "1.42.0", LastSeenLabel: "5 mins ago"),
+            ],
+            Runtime: new DashboardRuntimeInfoDto(
+                PhpVersion: "8.4.5",
+                LaravelVersion: "12.9.0",
+                Environment: "production",
+                DbDriver: "mysql",
+                CacheDriver: "redis",
+                QueueDriver: "redis",
+                SessionDriver: "redis",
+                BroadcastDriver: "reverb",
+                MemoryMb: 42,
+                DiskTotalGb: 240.0,
+                DiskUsedGb: 110.9,
+                DiskFreeGb: 129.1,
+                RefreshedAt: DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture)),
+            SecurityPosture: new DashboardSecurityPostureDto(
+                TotalUsers: 1842,
+                ActiveTokensCount: 286,
+                MfaEnabledUsers: 1326,
+                MfaAdoptionPercent: 72,
+                SuspendedUsers: 11),
+            RecentFailedJobs: []);
     }
 
     // --- Shared HTTP & Helper Utilities ---

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Security;
 
 namespace KoAkademyDesktop.Services.Notifications;
 
@@ -23,6 +24,7 @@ public enum RealtimeConnectionState
 public sealed class RealtimeNotificationStreamClient
 {
     private const int MaxIncomingMessageBytes = 256 * 1024;
+    private const string OnlinePresenceChannel = "presence-online-users";
     private static readonly TimeSpan DefaultPingInterval = TimeSpan.FromSeconds(30);
 
     private readonly IHttpClientFactory _httpClientFactory;
@@ -115,6 +117,21 @@ public sealed class RealtimeNotificationStreamClient
                             if (!subscribed)
                             {
                                 break;
+                            }
+
+                            // Best-effort join of Laravel Reverb's global online presence channel
+                            // so Desktop users appear immediately alongside Web users.
+                            if (!string.Equals(config.Channel?.Trim(), OnlinePresenceChannel, StringComparison.OrdinalIgnoreCase))
+                            {
+                                await TrySubscribeOptionalChannelAsync(
+                                    ws,
+                                    sendGate,
+                                    serverBaseUrl,
+                                    bearerToken,
+                                    config.AuthEndpoint,
+                                    socketId,
+                                    OnlinePresenceChannel,
+                                    ct);
                             }
                         }
                     }
@@ -247,6 +264,40 @@ public sealed class RealtimeNotificationStreamClient
         return true;
     }
 
+    private async Task TrySubscribeOptionalChannelAsync(
+        ClientWebSocket ws,
+        SemaphoreSlim sendGate,
+        string serverBaseUrl,
+        string bearerToken,
+        string? authEndpoint,
+        string socketId,
+        string channelName,
+        CancellationToken ct)
+    {
+        try
+        {
+            var auth = await AuthorizeChannelAsync(
+                serverBaseUrl,
+                bearerToken,
+                authEndpoint,
+                socketId,
+                channelName,
+                ct);
+
+            if (string.IsNullOrWhiteSpace(auth.AuthToken))
+            {
+                return;
+            }
+
+            var payload = BuildSubscribePayload(channelName, auth.AuthToken, auth.ChannelData);
+            await SendTextAsync(ws, sendGate, payload, ct);
+        }
+        catch
+        {
+            // Presence channel membership is best-effort; never interrupt notifications.
+        }
+    }
+
     private async Task<(string? AuthToken, string? ChannelData)> AuthorizeChannelAsync(
         string serverBaseUrl,
         string bearerToken,
@@ -270,6 +321,8 @@ public sealed class RealtimeNotificationStreamClient
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
             request.Headers.Add("X-KoAkademy-Client", "windows-desktop");
+            request.Headers.Add("X-KoAkademy-App-Version", SecureApiDelegatingHandler.ClientAppVersion);
+            request.Headers.Add("X-KoAkademy-App-Variant", SecureApiDelegatingHandler.ClientAppVariant);
 
             var bodyJson = BuildAuthRequestPayload(socketId, channelName);
             request.Content = new StringContent(bodyJson, Encoding.UTF8, "application/json");
