@@ -63,6 +63,9 @@ public sealed partial class ClassDetailPage : Page
         _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         DossierTimetableControl.BlockClicked += DossierTimetableControl_BlockClicked;
+        DossierDetailsEditor.SaveRequested += DossierDetailsEditor_SaveRequested;
+        DossierDetailsEditor.SavedSuccessfully += DossierDetailsEditor_SavedSuccessfully;
+        DossierDetailsEditor.Cancelled += CloseEditClassDrawer;
 
         Loaded += ClassDetailPage_Loaded;
         ActualThemeChanged += (_, _) =>
@@ -88,6 +91,7 @@ public sealed partial class ClassDetailPage : Page
             int.TryParse(args.ClassId, out var classId);
             if (_classId != classId)
             {
+                CloseEditClassDrawer();
                 _bundle = null;
                 _selectedRoomTabKey = null;
                 _roomTimetableTabs = [];
@@ -129,6 +133,7 @@ public sealed partial class ClassDetailPage : Page
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
+        CloseEditClassDrawer();
         _dossierLoad.Invalidate();
         base.OnNavigatedFrom(e);
     }
@@ -164,6 +169,7 @@ public sealed partial class ClassDetailPage : Page
             // leaves the previous section intact, including its roster and action target.
             if (_classId != requestedClassId)
             {
+                CloseEditClassDrawer();
                 _selectedRoomTabKey = null;
             }
             _classId = requestedClassId;
@@ -188,10 +194,13 @@ public sealed partial class ClassDetailPage : Page
         TopProgressBar.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
         DossierBody.Visibility = !loading && _bundle is not null ? Visibility.Visible : Visibility.Collapsed;
         SiblingSwitcherPanel.Visibility = !loading && _bundle is not null ? Visibility.Visible : Visibility.Collapsed;
-        EnrollStudentHeaderBtn.IsEnabled = !loading && _bundle is not null;
-        PublishGradesHeaderBtn.IsEnabled = !loading && _bundle is not null;
-        ExportCsvHeaderBtn.IsEnabled = !loading && _bundle is not null;
-        OpenWebPortalBtn.IsEnabled = !loading && _bundle is not null;
+        var hasData = !loading && _bundle is not null;
+        EditClassHeaderBtn.IsEnabled = hasData;
+        VisualStateManager.GoToState(EditClassHeaderBtn, hasData ? "Normal" : "Disabled", false);
+        PublishGradesHeaderBtn.IsEnabled = hasData;
+        MoreActionsHeaderBtn.IsEnabled = hasData;
+        HeaderFacultyChipBtn.IsEnabled = hasData;
+        HeaderCapacityChipBtn.IsEnabled = hasData;
         RefreshDossierBtn.IsEnabled = !loading;
     }
 
@@ -212,11 +221,12 @@ public sealed partial class ClassDetailPage : Page
         var term = !string.IsNullOrWhiteSpace(d.SchoolYear)
             ? $"SY {d.SchoolYear} · Sem {d.Semester}"
             : _session.ActiveTermDisplay;
-        ClassSubtitleText.Text = $"{d.SubjectTitle} · {term}";
+        var programsPart = !string.IsNullOrWhiteSpace(d.AssociatedCourses) ? $" · {d.AssociatedCourses}" : string.Empty;
+        ClassSubtitleText.Text = $"{d.SubjectTitle}{programsPart} · {term}";
         HeaderFacultyText.Text = string.IsNullOrWhiteSpace(d.FacultyName) ? "Unassigned" : d.FacultyName;
         HeaderCapacityText.Text = $"{activeCount} / {(cap > 0 ? cap.ToString() : "∞")}";
 
-        OpenWebPortalBtn.Visibility = _classService.GetWebPortalUrl($"/administrators/classes/{d.Id}") is not null
+        OpenWebPortalMenuItem.Visibility = _classService.GetWebPortalUrl($"/administrators/classes/{d.Id}") is not null
             ? Visibility.Visible
             : Visibility.Collapsed;
 
@@ -302,8 +312,8 @@ public sealed partial class ClassDetailPage : Page
 
         // Dynamic Tab Badges
         TabRoster.Text = $"Roster ({activeEnrollments.Count})";
-        TabGrades.Text = $"Grades & Verify ({verified}/{activeEnrollments.Count})";
-        TabPosts.Text = _bundle.Posts.Count > 0 ? $"Class Posts ({_bundle.Posts.Count})" : "Class Posts";
+        TabGrades.Text = $"Grades ({verified}/{activeEnrollments.Count})";
+        TabPosts.Text = _bundle.Posts.Count > 0 ? $"Posts ({_bundle.Posts.Count})" : "Posts";
 
         // Right Operational Rail
         RailFacultyNameText.Text = string.IsNullOrWhiteSpace(d.FacultyName) ? "Unassigned" : d.FacultyName;
@@ -317,6 +327,21 @@ public sealed partial class ClassDetailPage : Page
         {
             RailRoomNameText.Text = string.IsNullOrWhiteSpace(d.RoomName) ? "Room TBA" : d.RoomName;
             RailBuildingText.Text = string.IsNullOrWhiteSpace(d.Building) ? (d.DeliveryMode ?? "Main Campus") : d.Building;
+        }
+
+        if (!string.IsNullOrWhiteSpace(d.AssociatedCourses))
+        {
+            RailProgramsLabel.Text = string.Equals(d.Classification, "shs", StringComparison.OrdinalIgnoreCase)
+                ? "SHS Track & Strand"
+                : "Associated Programs";
+            RailProgramsText.Text = d.AssociatedCourses;
+            RailProgramsDivider.Visibility = Visibility.Visible;
+            RailProgramsSection.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            RailProgramsDivider.Visibility = Visibility.Collapsed;
+            RailProgramsSection.Visibility = Visibility.Collapsed;
         }
 
         RenderRailSchedules();
@@ -365,7 +390,7 @@ public sealed partial class ClassDetailPage : Page
             var btn = new Button
             {
                 Height = 26,
-                Padding = new Thickness(9, 0, 9, 0),
+                Padding = new Thickness(7, 0, 7, 0),
                 FontSize = 11.5,
                 Content = $"{label} ({cnt})",
                 Background = BrushOf(_rosterStatusFilter == key ? "KoBrandAccentSoftBrush" : "KoSurfaceCardBrush"),
@@ -391,7 +416,7 @@ public sealed partial class ClassDetailPage : Page
             RosterRowsPanel.Children.Add(new TextBlock
             {
                 Text = _bundle.Enrollments.Count == 0
-                    ? "No students enrolled in this class yet. Click 'Enroll Student' to add students."
+                    ? "No students enrolled in this class yet."
                     : "No enrolled students match your filter.",
                 Margin = new Thickness(16, 28, 16, 28),
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -711,6 +736,7 @@ public sealed partial class ClassDetailPage : Page
             _timetableSlotLookup = [];
             DossierTimetableControl.RoomContextLabel = null;
             DossierTimetableControl.SetSubjects(Array.Empty<TimetableSubjectInput>());
+            RenderScheduleAuditHistory();
             return;
         }
 
@@ -775,6 +801,93 @@ public sealed partial class ClassDetailPage : Page
         }
 
         RenderActiveRoomTimetable();
+        RenderScheduleAuditHistory();
+    }
+
+    private void RenderScheduleAuditHistory()
+    {
+        ScheduleAuditListPanel.Children.Clear();
+        var entries = _bundle?.Detail.ScheduleAuditHistory ?? [];
+        ScheduleAuditCountText.Text = entries.Count == 1 ? "1 entry" : $"{entries.Count} entries";
+
+        if (entries.Count == 0)
+        {
+            ScheduleAuditListPanel.Children.Add(new TextBlock
+            {
+                Text = "All class and schedule edits are automatically recorded in the institution audit trail.",
+                FontSize = 11.5,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                TextWrapping = TextWrapping.Wrap,
+            });
+            return;
+        }
+
+        foreach (var entry in entries)
+        {
+            var evt = (entry.Event ?? "updated").Trim().ToLowerInvariant();
+            var (bgKey, fgKey) = evt switch
+            {
+                "created" => ("KoSuccessSoftBrush", "KoSuccessBrush"),
+                "deleted" => ("KoDangerSoftBrush", "KoDangerBrush"),
+                _ => ("KoInfoSoftBrush", "KoInfoBrush"),
+            };
+
+            var topRow = new Grid { ColumnSpacing = 8 };
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var pill = CreatePill(CultureInfo.InvariantCulture.TextInfo.ToTitleCase(evt), bgKey, fgKey);
+            Grid.SetColumn(pill, 0);
+            topRow.Children.Add(pill);
+
+            var actorText = new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(entry.Actor) ? "System" : entry.Actor,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            Grid.SetColumn(actorText, 1);
+            topRow.Children.Add(actorText);
+
+            var timeText = new TextBlock
+            {
+                Text = !string.IsNullOrWhiteSpace(entry.CreatedAtDisplay) ? entry.CreatedAtDisplay : (entry.CreatedAt ?? string.Empty),
+                FontSize = 10.5,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(timeText, 2);
+            topRow.Children.Add(timeText);
+
+            var itemCard = new Border
+            {
+                Padding = new Thickness(10, 8, 10, 8),
+                Background = BrushOf("KoSurfaceSubtleBrush"),
+                BorderBrush = BrushOf("KoHairlineBorderBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Child = new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        topRow,
+                        new TextBlock
+                        {
+                            Text = entry.Description,
+                            FontSize = 11.5,
+                            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                    },
+                },
+            };
+
+            ScheduleAuditListPanel.Children.Add(itemCard);
+        }
     }
 
     private ClassRoomTimetableTab? GetActiveRoomTimetableTab() =>
@@ -1667,6 +1780,50 @@ public sealed partial class ClassDetailPage : Page
         _ = LoadDossierAsync(forceRefresh: true, forceRefreshWorkspace: true);
     }
 
+    private void AccelEscape_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (EditClassDrawer.Visibility == Visibility.Visible)
+        {
+            CloseEditClassDrawer();
+            args.Handled = true;
+        }
+    }
+
+    private void EditClassDetailsBtn_Click(object sender, RoutedEventArgs e) => OpenEditClassDrawer();
+
+    private void CloseEditDrawerBtn_Click(object sender, RoutedEventArgs e) => CloseEditClassDrawer();
+
+    private void EditDrawerBackdrop_Tapped(object sender, TappedRoutedEventArgs e) => CloseEditClassDrawer();
+
+    private void OpenEditClassDrawer()
+    {
+        if (_bundle is null || _dossierLoad.IsPending) return;
+
+        var d = _bundle.Detail;
+        EditDrawerTitleText.Text = $"{d.SubjectCode} — Section {d.Section}";
+        var snapshot = ClassDetailsEditorHelper.FromDossierBundle(_bundle);
+        DossierDetailsEditor.Bind(snapshot, _bundle.AvailableFaculty ?? [], _bundle.AvailableRooms, _bundle.FormOptions);
+        EditDrawerBackdrop.Visibility = Visibility.Visible;
+        EditClassDrawer.Visibility = Visibility.Visible;
+        DossierDetailsEditor.FocusPrimaryField();
+    }
+
+    private void CloseEditClassDrawer()
+    {
+        EditDrawerBackdrop.Visibility = Visibility.Collapsed;
+        EditClassDrawer.Visibility = Visibility.Collapsed;
+    }
+
+    private Task<ApiResult<string>> DossierDetailsEditor_SaveRequested(int classId, UpdateClassDetailsRequest request) =>
+        _classService.UpdateClassDetailsAsync(classId, request);
+
+    private void DossierDetailsEditor_SavedSuccessfully(string message)
+    {
+        CloseEditClassDrawer();
+        ShowFeedback(message, InfoBarSeverity.Success);
+        _ = LoadDossierAsync(forceRefresh: true, forceRefreshWorkspace: true);
+    }
+
     private async void RefreshBtn_Click(object sender, RoutedEventArgs e) => await LoadDossierAsync(forceRefresh: true, forceRefreshWorkspace: true);
 
     private async void OpenWebPortalBtn_Click(object sender, RoutedEventArgs e)
@@ -2226,108 +2383,6 @@ public sealed partial class ClassDetailPage : Page
         });
     }
 
-    private async void EnrollStudentBtn_Click(object sender, RoutedEventArgs e)
-    {
-        var classId = _classId;
-        if (XamlRoot is null || !IsShowingClass(classId)) return;
-
-        var dlgErrBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = true, IsOpen = false };
-        var searchBox = new AutoSuggestBox { PlaceholderText = "Search student name or ID...", QueryIcon = new SymbolIcon(Symbol.Find) };
-        var resultsPanel = new StackPanel { Spacing = 6 };
-        var status = new TextBlock { FontSize = 11.5, Foreground = BrushOf("TextFillColorSecondaryBrush"), Text = "Type at least 2 characters to search." };
-        ContentDialog? dlg = null;
-        CancellationTokenSource? searchCts = null;
-
-        searchBox.TextChanged += async (s, a) =>
-        {
-            if (a.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-            searchCts?.Cancel();
-            var q = s.Text.Trim();
-            if (q.Length < 2)
-            {
-                resultsPanel.Children.Clear();
-                status.Text = "Type at least 2 characters to search.";
-                return;
-            }
-
-            searchCts = new CancellationTokenSource();
-            var token = searchCts.Token;
-            status.Text = "Searching students...";
-            try
-            {
-                await Task.Delay(180, token);
-                var res = await _classService.SearchStudentsAsync(q, token);
-                if (token.IsCancellationRequested) return;
-
-                resultsPanel.Children.Clear();
-                if (!res.IsSuccess)
-                {
-                    status.Text = res.ErrorMessage ?? "Student search failed.";
-                    return;
-                }
-                if (res.Data is null || res.Data.Count == 0)
-                {
-                    status.Text = "No matching students found.";
-                    return;
-                }
-                status.Text = $"{res.Data.Count} student(s) found — click to enroll:";
-                foreach (var stu in res.Data.Take(10))
-                {
-                    var btn = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Content = $"{stu.FullName} ({stu.StudentId}) · {stu.Program}" };
-                    var captured = stu;
-                    btn.Click += async (_, _) =>
-                    {
-                        if (!IsShowingClass(classId)) return;
-                        if (!int.TryParse(captured.Id, out var sid))
-                        {
-                            dlgErrBar.Message = $"Cannot enroll {captured.FullName}: invalid student ID.";
-                            dlgErrBar.IsOpen = true;
-                            return;
-                        }
-
-                        dlgErrBar.IsOpen = false;
-                        await ActionModalHelper.RunButtonBusyAsync(btn, "Enrolling...", async () =>
-                        {
-                            var r = await _classService.EnrollStudentAsync(classId, sid);
-                            if (r.IsSuccess)
-                            {
-                                dlg?.Hide();
-                                ShowFeedback($"Enrolled {captured.FullName} into this class.", InfoBarSeverity.Success);
-                                await LoadDossierAsync(forceRefresh: true);
-                            }
-                            else
-                            {
-                                dlgErrBar.Message = r.ErrorMessage ?? "Enrollment failed.";
-                                dlgErrBar.IsOpen = true;
-                                _feedback.ShowError("Enrollment Failed", dlgErrBar.Message);
-                            }
-                        });
-                    };
-                    resultsPanel.Children.Add(btn);
-                }
-            }
-            catch (TaskCanceledException)
-            {
-            }
-        };
-
-        dlg = new ContentDialog
-        {
-            Title = "Enroll Student into Class",
-            Content = new StackPanel
-            {
-                Spacing = 10,
-                MinWidth = 420,
-                Children = { dlgErrBar, searchBox, status, new ScrollViewer { MaxHeight = 280, Content = resultsPanel } },
-            },
-            CloseButtonText = "Close",
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme,
-        };
-        await dlg.ShowAsync();
-        searchCts?.Cancel();
-    }
-
     private async void AddScheduleSlotBtn_Click(object sender, RoutedEventArgs e) =>
         await OpenScheduleSlotEditorAsync();
 
@@ -2643,5 +2698,18 @@ public sealed partial class ClassDetailPage : Page
 
     internal bool OpenFirstMutedBlockQuickActionsForPreview() =>
         DossierTimetableControl.TriggerFirstMutedBlockClickForPreview();
+
+    internal void OpenEditDrawerForPreview() => OpenEditClassDrawer();
+
+    internal void CloseEditDrawerForPreview() => CloseEditClassDrawer();
+
+    internal void ShowExpandedScheduleAuditForPreview()
+    {
+        CloseEditClassDrawer();
+        SelectTabByTag("schedule");
+        ScheduleAuditExpander.IsExpanded = true;
+        DossierBody.UpdateLayout();
+        DossierBody.ChangeView(null, DossierBody.ScrollableHeight, null, disableAnimation: true);
+    }
 #endif
 }

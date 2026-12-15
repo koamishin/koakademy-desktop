@@ -18,6 +18,7 @@
     <Compile Include="../../Services/Scheduling/ClassDossierSchedule.cs" Link="ClassDossierSchedule.cs" />
     <Compile Include="../../Services/Scheduling/ClassDossierRoomTimetable.cs" Link="ClassDossierRoomTimetable.cs" />
     <Compile Include="../../Services/Scheduling/ScheduleConflictEngine.cs" Link="ScheduleConflictEngine.cs" />
+    <Compile Include="../../Services/Academics/ClassDetailsEditorModel.cs" Link="ClassDetailsEditorModel.cs" />
   </ItemGroup>
   <Import Project="../../build/BrandConfig.targets" />
 </Project>

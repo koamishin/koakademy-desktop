@@ -124,12 +124,33 @@ public sealed record ClassItemDto(
     [property: JsonPropertyName("room_name")] string RoomName,
     [property: JsonPropertyName("schedule_summary")] string ScheduleSummary,
     [property: JsonPropertyName("enrolled_count")] int EnrolledCount,
-    [property: JsonPropertyName("capacity")] int Capacity)
+    [property: JsonPropertyName("capacity")] int Capacity,
+    [property: JsonPropertyName("faculty_id")] string? FacultyId = null,
+    [property: JsonPropertyName("room_id")] string? RoomId = null,
+    [property: JsonPropertyName("delivery_mode_raw")] string? DeliveryModeRaw = null,
+    [property: JsonPropertyName("classification")] string? Classification = null,
+    [property: JsonPropertyName("academic_year")] string? AcademicYear = null,
+    [property: JsonPropertyName("grade_level")] string? GradeLevel = null,
+    [property: JsonPropertyName("course_codes")] List<int>? CourseCodes = null,
+    [property: JsonPropertyName("subject_id")] int? SubjectId = null,
+    [property: JsonPropertyName("subject_ids")] List<int>? SubjectIds = null,
+    [property: JsonPropertyName("shs_track_id")] int? ShsTrackId = null,
+    [property: JsonPropertyName("shs_strand_id")] int? ShsStrandId = null,
+    [property: JsonPropertyName("associated_courses")] string? AssociatedCourses = null)
 {
     public double FillPercent => Capacity > 0 ? Math.Clamp((double)EnrolledCount / Capacity * 100.0, 0, 100) : 0;
     public string CapacityLabel => $"{EnrolledCount} / {Capacity}";
     public string Subtitle => $"{Section} · {FacultyName} · {RoomName}";
 }
+
+public sealed record ClassScheduleAuditEntryDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("source")] string Source,
+    [property: JsonPropertyName("event")] string Event,
+    [property: JsonPropertyName("description")] string Description,
+    [property: JsonPropertyName("actor")] string Actor,
+    [property: JsonPropertyName("created_at")] string? CreatedAt = null,
+    [property: JsonPropertyName("created_at_display")] string? CreatedAtDisplay = null);
 
 public sealed record ClassDetailEnvelope(
     [property: JsonPropertyName("data")] ClassDetailDto? Data);
@@ -151,7 +172,20 @@ public sealed record ClassDetailDto(
     [property: JsonPropertyName("fill_percent")] int FillPercent = 0,
     [property: JsonPropertyName("schedule_summary")] string? ScheduleSummary = null,
     [property: JsonPropertyName("schedules")] List<ClassScheduleSlotItemDto>? Schedules = null,
-    [property: JsonPropertyName("roster")] List<ClassRosterStudentDto>? Roster = null);
+    [property: JsonPropertyName("roster")] List<ClassRosterStudentDto>? Roster = null,
+    [property: JsonPropertyName("faculty_id")] string? FacultyId = null,
+    [property: JsonPropertyName("room_id")] string? RoomId = null,
+    [property: JsonPropertyName("delivery_mode_raw")] string? DeliveryModeRaw = null,
+    [property: JsonPropertyName("classification")] string? Classification = null,
+    [property: JsonPropertyName("academic_year")] string? AcademicYear = null,
+    [property: JsonPropertyName("grade_level")] string? GradeLevel = null,
+    [property: JsonPropertyName("course_codes")] List<int>? CourseCodes = null,
+    [property: JsonPropertyName("subject_id")] int? SubjectId = null,
+    [property: JsonPropertyName("subject_ids")] List<int>? SubjectIds = null,
+    [property: JsonPropertyName("shs_track_id")] int? ShsTrackId = null,
+    [property: JsonPropertyName("shs_strand_id")] int? ShsStrandId = null,
+    [property: JsonPropertyName("associated_courses")] string? AssociatedCourses = null,
+    [property: JsonPropertyName("schedule_audit_history")] List<ClassScheduleAuditEntryDto>? ScheduleAuditHistory = null);
 
 public sealed record ClassScheduleSlotItemDto(
     [property: JsonPropertyName("id")] string Id,
@@ -355,6 +389,7 @@ public sealed record NotificationListEnvelope(
 [JsonSerializable(typeof(ClassDetailDto))]
 [JsonSerializable(typeof(ClassScheduleSlotItemDto))]
 [JsonSerializable(typeof(ClassRosterStudentDto))]
+[JsonSerializable(typeof(ClassScheduleAuditEntryDto))]
 [JsonSerializable(typeof(ListEnvelope<FacultyItemDto>))]
 [JsonSerializable(typeof(ListEnvelope<ManagedUserItemDto>))]
 [JsonSerializable(typeof(List<StudentItemDto>))]

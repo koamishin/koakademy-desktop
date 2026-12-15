@@ -23,8 +23,10 @@ public sealed class ClassManagementService
 
     private static readonly ConcurrentDictionary<string, (ClassesWorkspaceSnapshot Data, DateTimeOffset ExpiresAt)> WorkspaceCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (List<ClassEnrollmentResourceDto> Data, DateTimeOffset ExpiresAt)> EnrollmentsCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (ClassFormOptionsDto Data, DateTimeOffset ExpiresAt)> FormOptionsCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan WorkspaceTtl = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan EnrollmentsTtl = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan FormOptionsTtl = TimeSpan.FromMinutes(5);
 
     private static readonly Dictionary<string, string> DayShortMap = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -56,6 +58,8 @@ public sealed class ClassManagementService
     private static List<FacultyItemDto>? _previewFaculty;
     private static Dictionary<int, List<ClassEnrollmentResourceDto>>? _previewEnrollments;
     private static Dictionary<int, List<ClassPostItemDto>>? _previewPosts;
+    private static ClassFormOptionsDto? _previewFormOptions;
+    private static Dictionary<int, List<ClassScheduleAuditEntryDto>>? _previewAuditHistory;
     private static int _previewNextScheduleId = 900;
     private static int _previewNextEnrollmentId = 5000;
     private static int _previewNextPostId = 700;
@@ -101,7 +105,7 @@ public sealed class ClassManagementService
             EnsurePreviewSeeded();
             lock (PreviewLock)
             {
-                snapshot = BuildWorkspaceSnapshot(_previewClasses!, _previewRooms!, _previewSchedules!, _previewFaculty!);
+                snapshot = BuildWorkspaceSnapshot(_previewClasses!, _previewRooms!, _previewSchedules!, _previewFaculty!, _previewFormOptions);
             }
             return true;
         }
@@ -149,7 +153,7 @@ public sealed class ClassManagementService
             EnsurePreviewSeeded();
             lock (PreviewLock)
             {
-                var snap = BuildWorkspaceSnapshot(_previewClasses!, _previewRooms!, _previewSchedules!, _previewFaculty!);
+                var snap = BuildWorkspaceSnapshot(_previewClasses!, _previewRooms!, _previewSchedules!, _previewFaculty!, _previewFormOptions);
                 return ApiResult<ClassesWorkspaceSnapshot>.Success(snap);
             }
         }
@@ -165,12 +169,14 @@ public sealed class ClassManagementService
         var classesTask = FetchAllClassesAsync(ct);
         var roomSchedulesTask = SendGetAsync("/api/v1/admin/records/room-schedules?term=current", ClassManagementJsonContext.Default.RoomSchedulesEnvelope, ct);
         var facultyTask = SendGetAsync("/api/v1/admin/records/faculty?per_page=100", AdminWorkspaceJsonContext.Default.ListEnvelopeFacultyItemDto, ct);
+        var formOptionsTask = GetClassFormOptionsAsync(forceRefresh: forceRefresh, ct: ct);
 
-        await Task.WhenAll(classesTask, roomSchedulesTask, facultyTask);
+        await Task.WhenAll(classesTask, roomSchedulesTask, facultyTask, formOptionsTask);
 
         var classesRes = await classesTask;
         var rsRes = await roomSchedulesTask;
         var facRes = await facultyTask;
+        var formOptionsRes = await formOptionsTask;
 
         if (ct.IsCancellationRequested || scopeKey != WorkspaceScopeKey)
         {
@@ -223,8 +229,9 @@ public sealed class ClassManagementService
         var rooms = scheduleData?.Rooms ?? [];
         var schedules = scheduleData?.TermScope == "current" ? scheduleData.Schedules ?? [] : [];
         var faculty = facRes.IsSuccess ? (facRes.Data?.Data ?? []) : [];
+        var formOptions = formOptionsRes.IsSuccess ? formOptionsRes.Data : null;
 
-        var snapshot = await Task.Run(() => BuildWorkspaceSnapshot(classes, rooms, schedules, faculty), ct).ConfigureAwait(false);
+        var snapshot = await Task.Run(() => BuildWorkspaceSnapshot(classes, rooms, schedules, faculty, formOptions), ct).ConfigureAwait(false);
 
         if (WorkspaceCache.Count > 16)
         {
@@ -294,6 +301,39 @@ public sealed class ClassManagementService
         return ApiResult<List<ClassItemDto>>.Success(combined);
     }
 
+    public async Task<ApiResult<ClassFormOptionsDto>> GetClassFormOptionsAsync(
+        bool forceRefresh = false,
+        CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            EnsurePreviewSeeded();
+            lock (PreviewLock)
+            {
+                return ApiResult<ClassFormOptionsDto>.Success(_previewFormOptions ?? ClassFormOptionsDto.Empty);
+            }
+        }
+
+        var cacheKey = ScopeKey;
+        if (!forceRefresh && FormOptionsCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            return ApiResult<ClassFormOptionsDto>.Success(cached.Data);
+        }
+
+        var res = await SendGetAsync(
+            "/api/v1/admin/records/classes-form-options",
+            ClassManagementJsonContext.Default.ClassFormOptionsEnvelope,
+            ct);
+
+        if (res.IsSuccess && res.Data?.Data is { } options)
+        {
+            FormOptionsCache[cacheKey] = (options, DateTimeOffset.UtcNow.Add(FormOptionsTtl));
+            return ApiResult<ClassFormOptionsDto>.Success(options);
+        }
+
+        return ApiResult<ClassFormOptionsDto>.Success(ClassFormOptionsDto.Empty);
+    }
+
     // ───────────────────────────────────────────────────────────────────────
     // Pure Enricher & Live Conflict Engine (Testable Without Network)
     // ───────────────────────────────────────────────────────────────────────
@@ -302,7 +342,8 @@ public sealed class ClassManagementService
         IReadOnlyList<ClassItemDto> classes,
         IReadOnlyList<ClassRoomDto> rooms,
         IReadOnlyList<CampusScheduleSlotDto> campusSchedules,
-        IReadOnlyList<FacultyItemDto> faculty)
+        IReadOnlyList<FacultyItemDto> faculty,
+        ClassFormOptionsDto? formOptions = null)
     {
         var roomById = rooms
             .Where(r => !string.IsNullOrWhiteSpace(r.Id))
@@ -508,7 +549,8 @@ public sealed class ClassManagementService
             NoScheduleCount: noSchedule,
             OverCapacityCount: overCap,
             ConflictCount: conflicts,
-            WaitlistedTotal: 0);
+            WaitlistedTotal: 0,
+            FormOptions: formOptions);
     }
 
     public static List<ClassScheduleChip> BuildCompactScheduleChips(
@@ -609,6 +651,12 @@ public sealed class ClassManagementService
 
     private static string InferClassification(ClassItemDto cls)
     {
+        if (!string.IsNullOrWhiteSpace(cls.Classification))
+        {
+            return string.Equals(cls.Classification.Trim(), "shs", StringComparison.OrdinalIgnoreCase)
+                ? "shs"
+                : "college";
+        }
         var probe = $"{cls.Section} {cls.SubjectCode} {cls.SubjectTitle}";
         if (probe.Contains("SHS", StringComparison.OrdinalIgnoreCase)
             || probe.Contains("Grade 11", StringComparison.OrdinalIgnoreCase)
@@ -723,10 +771,13 @@ public sealed class ClassManagementService
             EnsurePreviewSeeded();
             lock (PreviewLock)
             {
-                var snap = BuildWorkspaceSnapshot(_previewClasses!, _previewRooms!, _previewSchedules!, _previewFaculty!);
+                var snap = BuildWorkspaceSnapshot(_previewClasses!, _previewRooms!, _previewSchedules!, _previewFaculty!, _previewFormOptions);
                 var row = snap.Classes.FirstOrDefault(c => c.NumericId == classId) ?? snap.Classes.First();
                 var pEnrollments = _previewEnrollments!.TryGetValue(row.NumericId, out var er) ? er.ToList() : [];
                 var pPosts = _previewPosts!.TryGetValue(row.NumericId, out var pr) ? pr.ToList() : [];
+                var pAudit = _previewAuditHistory is not null && _previewAuditHistory.TryGetValue(row.NumericId, out var ar)
+                    ? ar.ToList()
+                    : [];
                 var pDetail = new ClassDetailDto(
                     Id: row.Id,
                     SubjectCode: row.SubjectCode,
@@ -742,7 +793,20 @@ public sealed class ClassManagementService
                     EnrolledCount: pEnrollments.Count(e => e.IsActive),
                     Capacity: row.Capacity,
                     FillPercent: (int)Math.Round(row.FillPercent),
-                    ScheduleSummary: row.Base.ScheduleSummary);
+                    ScheduleSummary: row.Base.ScheduleSummary,
+                    FacultyId: row.Base.FacultyId,
+                    RoomId: row.Base.RoomId,
+                    DeliveryModeRaw: row.Base.DeliveryModeRaw,
+                    Classification: row.Base.Classification ?? row.Classification,
+                    AcademicYear: row.Base.AcademicYear,
+                    GradeLevel: row.Base.GradeLevel,
+                    CourseCodes: row.Base.CourseCodes,
+                    SubjectId: row.Base.SubjectId,
+                    SubjectIds: row.Base.SubjectIds,
+                    ShsTrackId: row.Base.ShsTrackId,
+                    ShsStrandId: row.Base.ShsStrandId,
+                    AssociatedCourses: row.Base.AssociatedCourses,
+                    ScheduleAuditHistory: pAudit);
                 var pSiblings = snap.Classes.Where(c => string.Equals(c.SubjectCode, row.SubjectCode, StringComparison.OrdinalIgnoreCase)).ToList();
                 var pStats = ComputeLocalGradeStatistics(row.NumericId, row.Section, pEnrollments);
 
@@ -758,7 +822,9 @@ public sealed class ClassManagementService
                     AllCampusSchedules: snap.CampusSchedules,
                     HasConflict: row.HasAnyConflict,
                     ConflictSummary: row.ConflictSummary,
-                    ScheduledHours: row.ScheduledHours));
+                    ScheduledHours: row.ScheduledHours,
+                    AvailableFaculty: snap.Faculty,
+                    FormOptions: snap.FormOptions));
             }
         }
 
@@ -849,7 +915,9 @@ public sealed class ClassManagementService
             AllCampusSchedules: campusSchedules,
             HasConflict: enrichedRow?.HasAnyConflict ?? false,
             ConflictSummary: enrichedRow?.ConflictSummary,
-            ScheduledHours: ClassDossierSchedule.WeeklyHours(schedules)));
+            ScheduledHours: ClassDossierSchedule.WeeklyHours(schedules),
+            AvailableFaculty: snapData?.Faculty ?? [],
+            FormOptions: snapData?.FormOptions ?? ClassFormOptionsDto.Empty));
     }
 
     private async Task<List<CampusScheduleSlotDto>> FetchRoomSchedulesForRoomsAsync(
@@ -1409,6 +1477,8 @@ public sealed class ClassManagementService
 
                 _previewSchedules!.Add(slot);
                 SyncPreviewScheduleSummaries();
+                AppendPreviewAuditEntry(request.ClassId, "schedule", "created",
+                    $"Class schedule for {slot.SubjectCode} - {slot.Section} ({slot.Day} {slot.TimeRange}) was created");
                 return ApiResult<CampusScheduleSlotDto>.Success(slot);
             }
         }
@@ -1471,6 +1541,8 @@ public sealed class ClassManagementService
                     };
                     _previewSchedules[idx] = updated;
                     SyncPreviewScheduleSummaries();
+                    AppendPreviewAuditEntry(classId, "schedule", "updated",
+                        $"Class schedule for {updated.SubjectCode} - {updated.Section} ({updated.Day} {updated.TimeRange}) was updated");
                     return ApiResult<CampusScheduleSlotDto>.Success(updated);
                 }
                 return ApiResult<CampusScheduleSlotDto>.Failure("Schedule slot not found.");
@@ -1501,8 +1573,14 @@ public sealed class ClassManagementService
             EnsurePreviewSeeded();
             lock (PreviewLock)
             {
+                var removedSlot = _previewSchedules!.FirstOrDefault(s => s.Id == scheduleId.ToString());
                 _previewSchedules!.RemoveAll(s => s.Id == scheduleId.ToString());
                 SyncPreviewScheduleSummaries();
+                if (removedSlot is not null)
+                {
+                    AppendPreviewAuditEntry(classId, "schedule", "deleted",
+                        $"Class schedule for {removedSlot.SubjectCode} - {removedSlot.Section} ({removedSlot.Day} {removedSlot.TimeRange}) was deleted");
+                }
                 return ApiResult<string>.Success("Schedule slot removed.");
             }
         }
@@ -1598,6 +1676,156 @@ public sealed class ClassManagementService
         }
 
         return await SendSimpleAsync(HttpMethod.Delete, $"/api/class-posts/{postId}", ct);
+    }
+
+    public async Task<ApiResult<string>> UpdateClassDetailsAsync(
+        int classId,
+        UpdateClassDetailsRequest request,
+        CancellationToken ct = default)
+    {
+        if (IsOfflinePreview)
+        {
+            EnsurePreviewSeeded();
+            lock (PreviewLock)
+            {
+                var idx = _previewClasses!.FindIndex(c => c.Id == classId.ToString(CultureInfo.InvariantCulture));
+                if (idx < 0)
+                {
+                    return ApiResult<string>.Failure("Class not found.");
+                }
+
+                var current = _previewClasses[idx];
+                var fac = !string.IsNullOrWhiteSpace(request.FacultyId)
+                    ? _previewFaculty!.FirstOrDefault(f => string.Equals(f.Id, request.FacultyId, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                var isOnline = Services.Academics.ClassDetailsEditorHelper.IsOnlineDelivery(request.DeliveryMode);
+                var room = !isOnline && request.RoomId.HasValue
+                    ? _previewRooms!.FirstOrDefault(r => string.Equals(r.Id, request.RoomId.Value.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase))
+                    : null;
+
+                var updatedCode = string.IsNullOrWhiteSpace(request.SubjectCode) ? current.SubjectCode : request.SubjectCode.Trim();
+                var updatedSection = string.IsNullOrWhiteSpace(request.Section) ? current.Section : request.Section.Trim();
+                var updatedFacultyName = fac?.FullName ?? "TBA";
+                var updatedRoomName = isOnline ? "Online" : (room?.Name ?? "TBA");
+                var updatedCapacity = request.MaximumSlots is > 0 ? request.MaximumSlots.Value : current.Capacity;
+                var updatedClassification = string.Equals(request.Classification, "shs", StringComparison.OrdinalIgnoreCase)
+                    ? "shs"
+                    : (request.Classification ?? current.Classification ?? "college");
+
+                var updatedCourses = updatedClassification == "shs"
+                    ? new List<int>()
+                    : (request.CourseCodes ?? current.CourseCodes ?? []);
+                var updatedSubjectIds = updatedClassification == "shs"
+                    ? new List<int>()
+                    : (request.SubjectIds ?? current.SubjectIds ?? []);
+                var updatedSubjectId = updatedClassification == "shs"
+                    ? null
+                    : (request.SubjectId ?? (updatedSubjectIds.Count > 0 ? updatedSubjectIds[0] : current.SubjectId));
+                var updatedTrackId = updatedClassification == "shs" ? request.ShsTrackId : null;
+                var updatedStrandId = updatedClassification == "shs" ? request.ShsStrandId : null;
+
+                var updatedTitle = current.SubjectTitle;
+                if (updatedClassification == "college" && updatedSubjectId.HasValue && _previewFormOptions?.Subjects is { } pSubs)
+                {
+                    var matchedSub = pSubs.FirstOrDefault(s => s.Id == updatedSubjectId.Value);
+                    if (matchedSub is not null) updatedTitle = matchedSub.Title;
+                }
+                else if (updatedClassification == "shs" && _previewFormOptions?.ShsSubjects is { } pShsSubs)
+                {
+                    var matchedShs = pShsSubs.FirstOrDefault(s => string.Equals(s.Code, updatedCode, StringComparison.OrdinalIgnoreCase));
+                    if (matchedShs is not null) updatedTitle = matchedShs.Title;
+                }
+
+                string? updatedAssocLabel = current.AssociatedCourses;
+                if (updatedClassification == "college" && _previewFormOptions?.Courses is { } pCourses)
+                {
+                    updatedAssocLabel = string.Join(", ", pCourses
+                        .Where(c => updatedCourses.Contains(c.Id))
+                        .Select(c => c.DisplayLabel));
+                }
+                else if (updatedClassification == "shs")
+                {
+                    var trName = _previewFormOptions?.ShsTracks?.FirstOrDefault(t => t.Id == updatedTrackId)?.Name;
+                    var stName = _previewFormOptions?.ShsStrands?.FirstOrDefault(s => s.Id == updatedStrandId)?.Name;
+                    updatedAssocLabel = !string.IsNullOrWhiteSpace(trName) && !string.IsNullOrWhiteSpace(stName)
+                        ? $"{trName} - {stName}"
+                        : (trName ?? string.Empty);
+                }
+
+                _previewClasses[idx] = current with
+                {
+                    SubjectCode = updatedCode,
+                    SubjectTitle = updatedTitle,
+                    Section = updatedSection,
+                    FacultyId = fac?.Id,
+                    FacultyName = updatedFacultyName,
+                    RoomId = room?.Id,
+                    RoomName = updatedRoomName,
+                    DeliveryModeRaw = Services.Academics.ClassDetailsEditorHelper.NormalizeDeliveryModeRaw(request.DeliveryMode),
+                    Classification = updatedClassification,
+                    AcademicYear = updatedClassification == "college" ? (request.AcademicYear ?? current.AcademicYear) : null,
+                    GradeLevel = updatedClassification == "shs" ? (request.GradeLevel ?? current.GradeLevel) : null,
+                    CourseCodes = updatedCourses,
+                    SubjectId = updatedSubjectId,
+                    SubjectIds = updatedSubjectIds,
+                    ShsTrackId = updatedTrackId,
+                    ShsStrandId = updatedStrandId,
+                    AssociatedCourses = updatedAssocLabel,
+                    Capacity = updatedCapacity,
+                };
+
+                AppendPreviewAuditEntry(classId, "class", "updated", $"Class {updatedCode} - {updatedSection} details updated");
+
+                for (var s = 0; s < _previewSchedules!.Count; s++)
+                {
+                    var slot = _previewSchedules[s];
+                    if (slot.ClassId == current.Id)
+                    {
+                        _previewSchedules[s] = slot with
+                        {
+                            SubjectCode = updatedCode,
+                            Section = updatedSection,
+                            FacultyId = fac?.Id ?? string.Empty,
+                            FacultyName = updatedFacultyName,
+                            Capacity = updatedCapacity,
+                        };
+                    }
+                }
+
+                return ApiResult<string>.Success("Class details updated.");
+            }
+        }
+
+        // Prefer the dedicated v1 admin records endpoint when available, falling back seamlessly
+        // to the live Rupadana PUT /api/classes/{id} endpoint on existing servers.
+        var res = await SendMutationAsync(
+            HttpMethod.Patch,
+            $"/api/v1/admin/records/classes/{classId}",
+            request,
+            ClassManagementJsonContext.Default.UpdateClassDetailsRequest,
+            ct);
+
+        if (!res.IsSuccess && res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+        {
+            res = await SendMutationAsync(
+                HttpMethod.Put,
+                $"/api/classes/{classId}",
+                request,
+                ClassManagementJsonContext.Default.UpdateClassDetailsRequest,
+                ct);
+        }
+
+        if (res.IsSuccess)
+        {
+            InvalidateCaches(classId);
+            return ApiResult<string>.Success(
+                string.IsNullOrWhiteSpace(res.Data) || res.Data.Contains("Successfully Update Resource", StringComparison.OrdinalIgnoreCase)
+                    ? "Class details updated."
+                    : res.Data,
+                res.StatusCode ?? HttpStatusCode.OK);
+        }
+
+        return res;
     }
 
     public async Task<ApiResult<string>> UpdateFacultyStatusAsync(string facultyId, string status, CancellationToken ct = default)
@@ -1881,16 +2109,78 @@ public sealed class ClassManagementService
                 new("304", "FAC-008", "Dr. Marco Aquino", "m.aquino@school.edu", "Computer Science", "Department Chair", "active", 1),
             ];
 
+            _previewFormOptions = new ClassFormOptionsDto(
+                Courses:
+                [
+                    new(1, "BSCS", "Bachelor of Science in Computer Science", "2024", "BSCS (2024)"),
+                    new(2, "BSIT", "Bachelor of Science in Information Technology", "2024", "BSIT (2024)"),
+                    new(3, "BSA", "Bachelor of Science in Accountancy", "2024", "BSA (2024)"),
+                    new(4, "BSHM", "Bachelor of Science in Hospitality Management", "2024", "BSHM (2024)"),
+                ],
+                Subjects:
+                [
+                    new(101, "CS 301", "Software Engineering", 1, "BSCS", 3, "1", 3, "CS 301 - Software Engineering (BSCS 2024)"),
+                    new(102, "CS 402", "Artificial Intelligence", 1, "BSCS", 4, "1", 3, "CS 402 - Artificial Intelligence (BSCS 2024)"),
+                    new(103, "GE 104", "Ethics & Civic Responsibility", 1, "BSCS", 1, "1", 3, "GE 104 - Ethics & Civic Responsibility (BSCS 2024)"),
+                    new(104, "IT 102", "Computer Programming 1", 2, "BSIT", 1, "1", 3, "IT 102 - Computer Programming 1 (BSIT 2024)"),
+                    new(105, "IT 301", "Systems Integration & Architecture", 2, "BSIT", 3, "1", 3, "IT 301 - Systems Integration & Architecture (BSIT 2024)"),
+                    new(106, "GE 104", "Ethics & Civic Responsibility", 2, "BSIT", 1, "1", 3, "GE 104 - Ethics & Civic Responsibility (BSIT 2024)"),
+                    new(107, "ACC 201", "Intermediate Accounting", 3, "BSA", 2, "1", 3, "ACC 201 - Intermediate Accounting (BSA 2024)"),
+                    new(108, "HM 202", "Culinary Operations & Safety", 4, "BSHM", 2, "1", 3, "HM 202 - Culinary Operations & Safety (BSHM 2024)"),
+                ],
+                ShsTracks:
+                [
+                    new(1, "Academic Track"),
+                    new(2, "Technical-Vocational-Livelihood (TVL)"),
+                ],
+                ShsStrands:
+                [
+                    new(11, 1, "STEM"),
+                    new(12, 1, "ABM"),
+                    new(13, 2, "ICT"),
+                ],
+                ShsSubjects:
+                [
+                    new(501, 11, "STEM 111", "Pre-Calculus", "11", "STEM 111 - Pre-Calculus (Grade 11)"),
+                    new(502, 11, "STEM 112", "General Physics 1", "12", "STEM 112 - General Physics 1 (Grade 12)"),
+                    new(503, 12, "ABM 111", "Business Mathematics", "11", "ABM 111 - Business Mathematics (Grade 11)"),
+                    new(504, 13, "ICT 111", "Computer Systems Servicing", "11", "ICT 111 - Computer Systems Servicing (Grade 11)"),
+                ]);
+
             _previewClasses =
             [
-                new("201", "CS 301", "Software Engineering", "BSCS-3A", "Prof. Rafael Navarro", "Lab 204", "Mon/Wed 9:00 AM–10:30 AM · Fri 1:00 PM–3:00 PM", 4, 40),
-                new("202", "CS 301", "Software Engineering", "BSCS-3B", "Dr. Marco Aquino", "Lab 102", "Tue/Thu 9:00 AM–10:30 AM", 2, 40),
-                new("203", "IT 102", "Computer Programming 1", "BSIT-1B", "Prof. Andrea Bautista", "Lab 102", "Tue/Thu 1:00 PM–2:30 PM", 38, 35),
-                new("204", "ACC 201", "Intermediate Accounting", "BSA-2A", "Prof. Liza Soriano", "Room 305", "Mon/Wed 1:30 PM–3:00 PM", 28, 40),
-                new("205", "CS 402", "Artificial Intelligence", "BSCS-4A", "TBA", "Lab 204", "Mon 9:30 AM–11:00 AM · Thu 10:00 AM–12:00 PM", 22, 30),
-                new("206", "STEM 111", "Pre-Calculus", "SHS-STEM-11A", "Prof. Andrea Bautista", "Room 201", "Schedule TBA", 31, 35),
-                new("207", "GE 104", "Ethics & Civic Responsibility", "BSCS-1A", "Prof. Liza Soriano", "Online", "Fri 10:00 AM–1:00 PM", 35, 45),
+                new("201", "CS 301", "Software Engineering", "BSCS-3A", "Prof. Rafael Navarro", "Lab 204", "Mon/Wed 9:00 AM–10:30 AM · Fri 1:00 PM–3:00 PM", 4, 40,
+                    FacultyId: "301", RoomId: "10", DeliveryModeRaw: "face_to_face", Classification: "college", AcademicYear: "3",
+                    CourseCodes: [1, 2], SubjectId: 101, SubjectIds: [101], AssociatedCourses: "BSCS (2024), BSIT (2024)"),
+                new("202", "CS 301", "Software Engineering", "BSCS-3B", "Dr. Marco Aquino", "Lab 102", "Tue/Thu 9:00 AM–10:30 AM", 2, 40,
+                    FacultyId: "304", RoomId: "11", DeliveryModeRaw: "face_to_face", Classification: "college", AcademicYear: "3",
+                    CourseCodes: [1], SubjectId: 101, SubjectIds: [101], AssociatedCourses: "BSCS (2024)"),
+                new("203", "IT 102", "Computer Programming 1", "BSIT-1B", "Prof. Andrea Bautista", "Lab 102", "Tue/Thu 1:00 PM–2:30 PM", 38, 35,
+                    FacultyId: "302", RoomId: "11", DeliveryModeRaw: "face_to_face", Classification: "college", AcademicYear: "1",
+                    CourseCodes: [2], SubjectId: 104, SubjectIds: [104], AssociatedCourses: "BSIT (2024)"),
+                new("204", "ACC 201", "Intermediate Accounting", "BSA-2A", "Prof. Liza Soriano", "Room 305", "Mon/Wed 1:30 PM–3:00 PM", 28, 40,
+                    FacultyId: "303", RoomId: "12", DeliveryModeRaw: "face_to_face", Classification: "college", AcademicYear: "2",
+                    CourseCodes: [3], SubjectId: 107, SubjectIds: [107], AssociatedCourses: "BSA (2024)"),
+                new("205", "CS 402", "Artificial Intelligence", "BSCS-4A", "TBA", "Lab 204", "Mon 9:30 AM–11:00 AM · Thu 10:00 AM–12:00 PM", 22, 30,
+                    FacultyId: null, RoomId: "10", DeliveryModeRaw: "face_to_face", Classification: "college", AcademicYear: "4",
+                    CourseCodes: [1], SubjectId: 102, SubjectIds: [102], AssociatedCourses: "BSCS (2024)"),
+                new("206", "STEM 111", "Pre-Calculus", "SHS-STEM-11A", "Prof. Andrea Bautista", "Room 201", "Schedule TBA", 31, 35,
+                    FacultyId: "302", RoomId: "13", DeliveryModeRaw: "face_to_face", Classification: "shs", GradeLevel: "Grade 11",
+                    ShsTrackId: 1, ShsStrandId: 11, AssociatedCourses: "Academic Track - STEM"),
+                new("207", "GE 104", "Ethics & Civic Responsibility", "BSCS-1A", "Prof. Liza Soriano", "Online", "Fri 10:00 AM–1:00 PM", 35, 45,
+                    FacultyId: "303", RoomId: null, DeliveryModeRaw: "online_synchronous", Classification: "college", AcademicYear: "1",
+                    CourseCodes: [1, 2], SubjectId: 103, SubjectIds: [103, 106], AssociatedCourses: "BSCS (2024), BSIT (2024)"),
             ];
+
+            _previewAuditHistory = new Dictionary<int, List<ClassScheduleAuditEntryDto>>
+            {
+                [201] =
+                [
+                    new("act-101", "schedule", "updated", "Class schedule for CS 301 - BSCS-3A (Friday 1:00 PM-3:00 PM) was updated", "Dr. Elena Reyes", null, "Dec 14, 2026 · 2:15 PM"),
+                    new("act-102", "schedule", "created", "Class schedule for CS 301 - BSCS-3A (Wednesday 9:00 AM-10:30 AM) was created", "Dr. Elena Reyes", null, "Dec 12, 2026 · 10:40 AM"),
+                    new("act-103", "class", "updated", "Class CS 301 - BSCS-3A was updated (Programs: BSCS (2024), BSIT (2024))", "Dr. Elena Reyes", null, "Dec 10, 2026 · 9:05 AM"),
+                ],
+            };
 
             _previewSchedules =
             [
@@ -1985,6 +2275,24 @@ public sealed class ClassManagementService
                 _previewClasses[i] = c with { EnrolledCount = rows.Count(r => r.IsActive) };
             }
         }
+    }
+
+    private static void AppendPreviewAuditEntry(int classId, string source, string evt, string description)
+    {
+        _previewAuditHistory ??= [];
+        if (!_previewAuditHistory.TryGetValue(classId, out var list))
+        {
+            list = [];
+            _previewAuditHistory[classId] = list;
+        }
+        list.Insert(0, new ClassScheduleAuditEntryDto(
+            Id: $"preview-{Guid.NewGuid():N}",
+            Source: source,
+            Event: evt,
+            Description: description,
+            Actor: "Dr. Elena Reyes",
+            CreatedAt: DateTimeOffset.Now.ToString("O"),
+            CreatedAtDisplay: DateTime.Now.ToString("MMM d, yyyy · h:mm tt", CultureInfo.InvariantCulture)));
     }
 
     private static void SyncPreviewScheduleSummaries()

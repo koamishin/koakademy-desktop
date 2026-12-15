@@ -3,6 +3,7 @@
     x:Class="KoAkademyDesktop.Views.Academics.ClassDetailPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:academicsControls="using:KoAkademyDesktop.Views.Academics.Controls"
     xmlns:common="using:KoAkademyDesktop.Views.Common"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:enrollControls="using:KoAkademyDesktop.Views.Enrollments.Controls"
@@ -11,6 +12,7 @@
 
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="F5" Invoked="AccelRefresh_Invoked" />
+        <KeyboardAccelerator Key="Escape" Invoked="AccelEscape_Invoked" />
     </Page.KeyboardAccelerators>
 
     <Grid Background="{ThemeResource KoWorkspaceSurfaceBrush}" RowSpacing="0">
@@ -57,15 +59,15 @@
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <Button
-                            x:Name="EnrollStudentHeaderBtn"
-                            IsEnabled="False"
+                            x:Name="EditClassHeaderBtn"
                             Height="30"
-                            Padding="10,0"
-                            Click="EnrollStudentBtn_Click"
-                            Style="{StaticResource KoPrimaryButtonStyle}">
+                            Padding="11,0"
+                            Click="EditClassDetailsBtn_Click"
+                            Style="{StaticResource KoPrimaryButtonStyle}"
+                            ToolTipService.ToolTip="Edit class details (faculty, room, seats, delivery)">
                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                <FontIcon FontSize="11" Glyph="&#xE8FA;" />
-                                <TextBlock FontSize="11.5" Text="Enroll Student" />
+                                <FontIcon FontSize="11" Glyph="&#xE70F;" />
+                                <TextBlock FontSize="11.5" Text="Edit Class" />
                             </StackPanel>
                         </Button>
 
@@ -76,18 +78,34 @@
                             </StackPanel>
                         </Button>
 
-                        <Button x:Name="ExportCsvHeaderBtn" IsEnabled="False" Height="30" Padding="9,0" Click="ExportCsvBtn_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <FontIcon FontSize="11" Glyph="&#xE896;" />
-                                <TextBlock FontSize="11.5" Text="Export CSV" />
-                            </StackPanel>
-                        </Button>
-
-                        <Button x:Name="OpenWebPortalBtn" IsEnabled="False" Height="30" Padding="9,0" Click="OpenWebPortalBtn_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <FontIcon FontSize="11" Glyph="&#xE774;" />
-                                <TextBlock FontSize="11.5" Text="Web" />
-                            </StackPanel>
+                        <Button
+                            x:Name="MoreActionsHeaderBtn"
+                            IsEnabled="False"
+                            Width="30"
+                            Height="30"
+                            Padding="0"
+                            ToolTipService.ToolTip="More class actions">
+                            <Button.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                    <MenuFlyoutItem
+                                        x:Name="ExportCsvMenuItem"
+                                        Click="ExportCsvBtn_Click"
+                                        Text="Export Roster CSV">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon Glyph="&#xE896;" />
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem
+                                        x:Name="OpenWebPortalMenuItem"
+                                        Click="OpenWebPortalBtn_Click"
+                                        Text="Open in Web Portal">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon Glyph="&#xE774;" />
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                </MenuFlyout>
+                            </Button.Flyout>
+                            <FontIcon FontSize="12" Glyph="&#xE712;" />
                         </Button>
 
                         <Button x:Name="RefreshDossierBtn" Width="30" Height="30" Padding="0" Click="RefreshBtn_Click" ToolTipService.ToolTip="Refresh (F5)">
@@ -115,19 +133,37 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Border Padding="10,5" Background="{ThemeResource KoSurfaceSubtleBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="7">
+                            <Button
+                                x:Name="HeaderFacultyChipBtn"
+                                Padding="10,5"
+                                Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="7"
+                                Click="EditClassDetailsBtn_Click"
+                                ToolTipService.ToolTip="Click to edit assigned faculty and class details">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="FACULTY" VerticalAlignment="Center" />
                                     <TextBlock x:Name="HeaderFacultyText" FontSize="12" FontWeight="SemiBold" Text="TBA" VerticalAlignment="Center" />
+                                    <FontIcon FontSize="9.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE70F;" VerticalAlignment="Center" />
                                 </StackPanel>
-                            </Border>
+                            </Button>
 
-                            <Border Padding="10,5" Background="{ThemeResource KoSurfaceSubtleBrush}" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="1" CornerRadius="7">
+                            <Button
+                                x:Name="HeaderCapacityChipBtn"
+                                Padding="10,5"
+                                Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="7"
+                                Click="EditClassDetailsBtn_Click"
+                                ToolTipService.ToolTip="Click to edit section capacity and class details">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="CAPACITY" VerticalAlignment="Center" />
                                     <TextBlock x:Name="HeaderCapacityText" Style="{StaticResource KoMonoTextStyle}" FontSize="12" FontWeight="SemiBold" Text="0 / 0" VerticalAlignment="Center" />
+                                    <FontIcon FontSize="9.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE70F;" VerticalAlignment="Center" />
                                 </StackPanel>
-                            </Border>
+                            </Button>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -246,27 +282,27 @@
                                 <SelectorBar x:Name="DossierTabs" Margin="-10,0,0,0" SelectionChanged="DossierTabs_SelectionChanged">
                                     <SelectorBarItem x:Name="TabRoster" IsSelected="True" Tag="roster" Text="Roster">
                                         <SelectorBarItem.Icon>
-                                            <FontIcon Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE716;" />
+                                            <FontIcon Foreground="{ThemeResource KoIconNeutralBrush}" Glyph="&#xE716;" />
                                         </SelectorBarItem.Icon>
                                     </SelectorBarItem>
-                                    <SelectorBarItem x:Name="TabSchedule" Tag="schedule" Text="Schedule &amp; Timetable">
+                                    <SelectorBarItem x:Name="TabSchedule" Tag="schedule" Text="Schedule">
                                         <SelectorBarItem.Icon>
-                                            <FontIcon Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" />
+                                            <FontIcon Foreground="{ThemeResource KoIconNeutralBrush}" Glyph="&#xE787;" />
                                         </SelectorBarItem.Icon>
                                     </SelectorBarItem>
-                                    <SelectorBarItem x:Name="TabGrades" Tag="grades" Text="Grades &amp; Verify">
+                                    <SelectorBarItem x:Name="TabGrades" Tag="grades" Text="Grades">
                                         <SelectorBarItem.Icon>
-                                            <FontIcon Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE73E;" />
+                                            <FontIcon Foreground="{ThemeResource KoIconNeutralBrush}" Glyph="&#xE73E;" />
                                         </SelectorBarItem.Icon>
                                     </SelectorBarItem>
-                                    <SelectorBarItem x:Name="TabPosts" Tag="posts" Text="Class Posts">
+                                    <SelectorBarItem x:Name="TabPosts" Tag="posts" Text="Posts">
                                         <SelectorBarItem.Icon>
-                                            <FontIcon Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE8BD;" />
+                                            <FontIcon Foreground="{ThemeResource KoIconNeutralBrush}" Glyph="&#xE8BD;" />
                                         </SelectorBarItem.Icon>
                                     </SelectorBarItem>
-                                    <SelectorBarItem x:Name="TabAnalytics" Tag="analytics" Text="Grade Analytics">
+                                    <SelectorBarItem x:Name="TabAnalytics" Tag="analytics" Text="Analytics">
                                         <SelectorBarItem.Icon>
-                                            <FontIcon Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE9D2;" />
+                                            <FontIcon Foreground="{ThemeResource KoIconNeutralBrush}" Glyph="&#xE9D2;" />
                                         </SelectorBarItem.Icon>
                                     </SelectorBarItem>
                                 </SelectorBar>
@@ -286,8 +322,8 @@
                                             <AutoSuggestBox
                                                 x:Name="RosterSearchBox"
                                                 Grid.Column="1"
-                                                Width="220"
-                                                PlaceholderText="Search enrolled student..."
+                                                Width="185"
+                                                PlaceholderText="Search student..."
                                                 QueryIcon="Find"
                                                 TextChanged="RosterSearchBox_TextChanged" />
                                             <Button
@@ -429,6 +465,42 @@
                                             ClickHintText="Click any block for details &amp; quick actions" />
                                     </StackPanel>
                                 </Border>
+
+                                <!-- Schedule & Class Audit History (Verifies every change is auditable) -->
+                                <Expander
+                                    x:Name="ScheduleAuditExpander"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Stretch"
+                                    IsExpanded="False">
+                                    <Expander.Header>
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                <FontIcon FontSize="12" Foreground="{ThemeResource KoIconNeutralBrush}" Glyph="&#xE81C;" VerticalAlignment="Center" />
+                                                <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Schedule &amp; Class Audit History" VerticalAlignment="Center" />
+                                                <TextBlock
+                                                    x:Name="ScheduleAuditCountText"
+                                                    Style="{StaticResource KoMonoTextStyle}"
+                                                    FontSize="11"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Text="0 entries"
+                                                    VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <Border
+                                                Grid.Column="1"
+                                                Padding="7,1,7,2"
+                                                Background="{ThemeResource KoSuccessSoftBrush}"
+                                                CornerRadius="4"
+                                                VerticalAlignment="Center">
+                                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource KoSuccessBrush}" Text="Audited" />
+                                            </Border>
+                                        </Grid>
+                                    </Expander.Header>
+                                    <StackPanel x:Name="ScheduleAuditListPanel" Spacing="6" />
+                                </Expander>
                             </StackPanel>
 
                             <!-- TAB 3: GRADES & VERIFY -->
@@ -512,10 +584,13 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Instructor & Classroom Card -->
+                            <!-- Class Details Card -->
                             <Border Style="{StaticResource KoCardBorderStyle}" Padding="14">
                                 <StackPanel Spacing="8">
-                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10.5" Text="INSTRUCTOR &amp; CLASSROOM" />
+                                    <Grid>
+                                        <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10.5" Text="CLASS DETAILS" VerticalAlignment="Center" />
+                                        <Button HorizontalAlignment="Right" Height="25" Padding="8,0" Click="EditClassDetailsBtn_Click" Content="Edit" FontSize="11" />
+                                    </Grid>
                                     <StackPanel Spacing="2">
                                         <TextBlock FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Lead Faculty" />
                                         <TextBlock x:Name="RailFacultyNameText" FontSize="13" FontWeight="SemiBold" Text="TBA" />
@@ -527,6 +602,11 @@
                                         <TextBlock x:Name="RailRoomNameText" FontSize="13" FontWeight="SemiBold" Text="TBA" />
                                         <TextBlock x:Name="RailBuildingText" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" Text="" />
                                     </StackPanel>
+                                    <Border x:Name="RailProgramsDivider" Height="1" Background="{ThemeResource KoHairlineBorderBrush}" Visibility="Collapsed" />
+                                    <StackPanel x:Name="RailProgramsSection" Spacing="2" Visibility="Collapsed">
+                                        <TextBlock x:Name="RailProgramsLabel" FontSize="10.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Associated Programs" />
+                                        <TextBlock x:Name="RailProgramsText" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Text="" />
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 
@@ -534,10 +614,24 @@
                             <Border Style="{StaticResource KoCardBorderStyle}" Padding="14">
                                 <StackPanel Spacing="7">
                                     <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10.5" Text="QUICK ACTIONS" />
-                                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="EnrollStudentBtn_Click" Content="+ Enroll Student into Section" />
-                                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="AddScheduleSlotBtn_Click" Content="+ Add Weekly Schedule Slot" />
-                                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="NewPostBtn_Click" Content="+ Post Class Announcement" />
-                                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="PublishGradesBtn_Click" Content="Publish Grades to Student Portals" />
+                                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="EditClassDetailsBtn_Click">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconNeutralBrush}" Glyph="&#xE70F;" />
+                                            <TextBlock FontSize="12" Text="Edit Class Details" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="AddScheduleSlotBtn_Click">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconNeutralBrush}" Glyph="&#xE710;" />
+                                            <TextBlock FontSize="12" Text="Add Weekly Schedule Slot" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="NewPostBtn_Click">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconNeutralBrush}" Glyph="&#xE8BD;" />
+                                            <TextBlock FontSize="12" Text="Post Class Announcement" />
+                                        </StackPanel>
+                                    </Button>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -545,5 +639,74 @@
                 </StackPanel>
             </ScrollViewer>
         </Grid>
+
+        <!-- 3. Slide-In Edit Class Details Drawer (Light-Dismiss Backdrop + 420px Fluent 2 Pane) -->
+        <Border
+            x:Name="EditDrawerBackdrop"
+            Grid.Row="0"
+            Grid.RowSpan="2"
+            Canvas.ZIndex="40"
+            Background="#66000000"
+            Visibility="Collapsed"
+            Tapped="EditDrawerBackdrop_Tapped" />
+
+        <Border
+            x:Name="EditClassDrawer"
+            Grid.Row="0"
+            Grid.RowSpan="2"
+            Canvas.ZIndex="45"
+            Width="420"
+            HorizontalAlignment="Right"
+            Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
+            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+            BorderThickness="1,0,0,0"
+            Visibility="Collapsed">
+            <Grid RowSpacing="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Border
+                    Grid.Row="0"
+                    Padding="18,12,14,12"
+                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                    BorderThickness="0,0,0,1">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10" Text="EDIT CLASS DETAILS" />
+                            <TextBlock
+                                x:Name="EditDrawerTitleText"
+                                FontSize="14.5"
+                                FontWeight="SemiBold"
+                                TextTrimming="CharacterEllipsis"
+                                Text="Class Section" />
+                        </StackPanel>
+                        <Button
+                            x:Name="CloseEditDrawerBtn"
+                            Grid.Column="1"
+                            Width="28"
+                            Height="28"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Click="CloseEditDrawerBtn_Click"
+                            ToolTipService.ToolTip="Close (Esc)">
+                            <FontIcon FontSize="10.5" Glyph="&#xE711;" />
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="1" Padding="18,14,18,16">
+                    <academicsControls:ClassDetailsEditorControl
+                        x:Name="DossierDetailsEditor"
+                        ShowCancelButton="True" />
+                </Grid>
+            </Grid>
+        </Border>
     </Grid>
 </Page>

@@ -38,7 +38,6 @@ public sealed partial class AcademicsPage : Page
     private bool _isFacultyMode;
     private bool _isPlannerOpen;
     private string _viewMode = "ledger";          // "ledger" | "cards" | "studio"
-    private string _density = "compact";          // "compact" | "comfortable"
     private int _currentPage = 1;
     private int _pageSize = 20;
     private string _sortKey = "id:desc";
@@ -66,8 +65,8 @@ public sealed partial class AcademicsPage : Page
     private readonly Dictionary<int, string> _inlineRosterSearch = [];
 
     private int? _activeStudioClassId;
-    private string _studioMode = "enroll";        // "enroll" | "schedule"
-    private string _enrollSubMode = "search";     // "search" | "batch"
+    private string _studioMode = "details";       // "details" | "schedule"
+    private bool _suppressInspectorTabEvent;
     private int? _editingScheduleId;
 
     // Section Rebalancer Studio State
@@ -78,7 +77,6 @@ public sealed partial class AcademicsPage : Page
     // Async / Event Guards
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _searchDebounceCts;
-    private CancellationTokenSource? _candidateSearchCts;
     private bool _suppressFilterEvents;
     private string? _pendingInitialQuery;
     private string? _pendingOpenClassId;
@@ -99,6 +97,8 @@ public sealed partial class AcademicsPage : Page
         SizeChanged += AcademicsPage_SizeChanged;
         KeyDown += AcademicsPage_KeyDown;
         CampusTimetableControl.SubjectClicked += CampusTimetableControl_SubjectClicked;
+        QuickDetailsEditor.SaveRequested += QuickDetailsEditor_SaveRequested;
+        QuickDetailsEditor.SavedSuccessfully += QuickDetailsEditor_SavedSuccessfully;
     }
 
     private void AcademicsPage_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -110,21 +110,7 @@ public sealed partial class AcademicsPage : Page
     {
         if (width <= 0) return;
 
-        // Match KoAkademy web: shortcut hint pill only on wide viewports
-        if (!_isFacultyMode && !_isPlannerOpen)
-        {
-            ShortcutHintPill.Visibility = width >= 1340 ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        // Stack Triage pills cleanly onto Row 1 when width < 1180 so seats & triage never collide
-        var stackTriage = width < 1180;
-        Grid.SetRow(TriagePillsStrip, stackTriage ? 1 : 0);
-        Grid.SetColumn(TriagePillsStrip, stackTriage ? 0 : 1);
-        Grid.SetColumnSpan(TriagePillsStrip, stackTriage ? 2 : 1);
-        TriagePillsStrip.HorizontalAlignment = stackTriage ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-        TriageEyebrowText.Visibility = width >= 1220 || stackTriage ? Visibility.Visible : Visibility.Collapsed;
-
-        // Dock Dual-Mode Studio side-by-side on wide windows; slide-over overlay on narrower windows
+        // Dock Quick Edit Inspector side-by-side on wide windows; slide-over overlay on narrower windows
         ApplyStudioDockLayout(width);
     }
 
@@ -138,12 +124,12 @@ public sealed partial class AcademicsPage : Page
             return;
         }
 
-        var dockSideBySide = width >= 1280;
+        var dockSideBySide = width >= 1220;
         if (dockSideBySide)
         {
             Grid.SetColumn(DualModeStudioPane, 1);
             Grid.SetColumnSpan(DualModeStudioPane, 1);
-            StudioColumnDef.Width = new GridLength(415);
+            StudioColumnDef.Width = new GridLength(420);
             StudioOverlayBackdrop.Visibility = Visibility.Collapsed;
         }
         else
@@ -228,7 +214,6 @@ public sealed partial class AcademicsPage : Page
     {
         _loadCts?.Cancel();
         _searchDebounceCts?.Cancel();
-        _candidateSearchCts?.Cancel();
         _session.ContextChanged -= Session_ContextChanged;
     }
 
@@ -239,6 +224,7 @@ public sealed partial class AcademicsPage : Page
             return;
         }
 
+        UpdateTriageButtonHighlights();
         RenderCurrentView();
         if (_activeStudioClassId.HasValue)
         {
@@ -270,9 +256,38 @@ public sealed partial class AcademicsPage : Page
         TermBadgeText.Text = string.IsNullOrWhiteSpace(_session.ActiveTermDisplay)
             ? "Current Term"
             : _session.ActiveTermDisplay;
-        SubtitleText.Text = _isFacultyMode
-            ? $"{_session.ActiveSchoolDisplay} · Teaching faculty directory, active status, and assigned class loads."
-            : "Manage enrollees, inline grades, room schedules, conflict fixes, and parallel sections in one workspace.";
+
+        if (_isFacultyMode)
+        {
+            var facCount = _snapshot?.Faculty.Count ?? 0;
+            SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {facCount:N0} teaching faculty";
+            return;
+        }
+
+        if (_isPlannerOpen)
+        {
+            var roomCount = _snapshot?.Rooms.Count ?? 0;
+            SubtitleText.Text = $"Campus room schedules across {roomCount:N0} room(s) · Click any block to open its class.";
+            return;
+        }
+
+        if (_snapshot is { } snap)
+        {
+            var fillPct = snap.TotalCapacity > 0
+                ? Math.Round(Math.Clamp((double)snap.TotalEnrolled / snap.TotalCapacity * 100.0, 0, 100))
+                : 0;
+            var parts = new List<string> { $"{snap.TotalClasses:N0} {(snap.TotalClasses == 1 ? "class" : "classes")}" };
+            if (snap.CollegeCount > 0 && snap.ShsCount > 0)
+            {
+                parts.Add($"{snap.CollegeCount:N0} College · {snap.ShsCount:N0} SHS");
+            }
+            parts.Add($"{snap.TotalEnrolled:N0} / {snap.TotalCapacity:N0} seats ({fillPct:0}%)");
+            SubtitleText.Text = string.Join(" · ", parts);
+        }
+        else
+        {
+            SubtitleText.Text = "Click Edit on any class for fast side-by-side editing, or click a class name to open its full dossier.";
+        }
     }
 
     private void SetLocalBannerOnly(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
@@ -333,7 +348,7 @@ public sealed partial class AcademicsPage : Page
         {
             case VirtualKey.E:
                 if (_viewMode != "ledger") SetViewMode("ledger");
-                OpenStudio(_activeStudioClassId ?? _pageClasses[0].NumericId, "enroll");
+                OpenStudio(_activeStudioClassId ?? _pageClasses[0].NumericId, "details");
                 e.Handled = true;
                 break;
 
@@ -507,22 +522,23 @@ public sealed partial class AcademicsPage : Page
 
     private void UpdateKpiAndTriageRibbon(ClassesWorkspaceSnapshot snap)
     {
-        TotalOfferingsText.Text = snap.TotalClasses.ToString("N0");
-        CollegeCountText.Text = $"{snap.CollegeCount:N0} College";
-        ShsCountText.Text = $"{snap.ShsCount:N0} SHS";
-
-        var fillPct = snap.TotalCapacity > 0
-            ? Math.Clamp((double)snap.TotalEnrolled / snap.TotalCapacity * 100.0, 0, 100)
-            : 0;
-        GlobalFillBar.Width = Math.Round(64.0 * fillPct / 100.0);
-        GlobalSeatsText.Text = $"{snap.TotalEnrolled:N0} / {snap.TotalCapacity:N0} seats";
-        GlobalFillPercentText.Text = $"{Math.Round(fillPct)}%";
+        UpdateHeaderContext();
 
         TriageNeedsFacultyCount.Text = snap.NeedsFacultyCount.ToString("N0");
         TriageNoScheduleCount.Text = snap.NoScheduleCount.ToString("N0");
         TriageOverCapCount.Text = snap.OverCapacityCount.ToString("N0");
         TriageConflictsCount.Text = snap.ConflictCount.ToString("N0");
-        TriageConflictsBtn.Visibility = snap.ConflictCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        TriageNeedsFacultyBtn.Visibility = snap.NeedsFacultyCount > 0 || _filterNeedsFaculty ? Visibility.Visible : Visibility.Collapsed;
+        TriageNoScheduleBtn.Visibility = snap.NoScheduleCount > 0 || _filterNoSchedule ? Visibility.Visible : Visibility.Collapsed;
+        TriageOverCapBtn.Visibility = snap.OverCapacityCount > 0 || _filterOverCapacity ? Visibility.Visible : Visibility.Collapsed;
+        TriageConflictsBtn.Visibility = snap.ConflictCount > 0 || _filterConflicts ? Visibility.Visible : Visibility.Collapsed;
+
+        var anyIssueVisible = TriageNeedsFacultyBtn.Visibility == Visibility.Visible
+            || TriageNoScheduleBtn.Visibility == Visibility.Visible
+            || TriageOverCapBtn.Visibility == Visibility.Visible
+            || TriageConflictsBtn.Visibility == Visibility.Visible;
+        TriageStrip.Visibility = anyIssueVisible && _viewMode != "studio" ? Visibility.Visible : Visibility.Collapsed;
 
         UpdateTriageButtonHighlights();
     }
@@ -631,21 +647,23 @@ public sealed partial class AcademicsPage : Page
         var skip = (_currentPage - 1) * _pageSize;
         _pageClasses = _filteredClasses.Skip(skip).Take(_pageSize).ToList();
 
-        // Update counts, active filters badge & pagination UI
-        FilteredCountText.Text = _filteredClasses.Count.ToString("N0");
+        // Update active filters badge & pagination UI
+        var filterCount = 0;
+        if (_filterClassification != "all") filterCount++;
+        if (_filterDelivery != "all") filterCount++;
+        if (_filterFaculty != "all") filterCount++;
+        if (_filterRoom != "all") filterCount++;
+        if (_filterDay != "all") filterCount++;
+        if (_filterSeatStatus != "all") filterCount++;
+        if (_sortKey != "id:desc") filterCount++;
 
-        var advancedCount = 0;
-        if (_filterFaculty != "all") advancedCount++;
-        if (_filterRoom != "all") advancedCount++;
-        if (_filterDay != "all") advancedCount++;
-        if (_filterSeatStatus != "all") advancedCount++;
-        if (_filterNeedsFaculty) advancedCount++;
-        if (_filterNoSchedule) advancedCount++;
-        if (_filterOverCapacity) advancedCount++;
-        if (_filterConflicts) advancedCount++;
-
-        ToggleFiltersText.Text = advancedCount > 0 ? $"Filters ({advancedCount})" : "Filters";
-        var anyFilter = advancedCount > 0 || _filterClassification != "all" || _filterDelivery != "all" || !string.IsNullOrWhiteSpace(_searchText);
+        ToggleFiltersText.Text = filterCount > 0 ? $"Filters ({filterCount})" : "Filters";
+        var anyFilter = filterCount > 0
+            || _filterNeedsFaculty
+            || _filterNoSchedule
+            || _filterOverCapacity
+            || _filterConflicts
+            || !string.IsNullOrWhiteSpace(_searchText);
         ResetFiltersBtn.Visibility = anyFilter ? Visibility.Visible : Visibility.Collapsed;
 
         var from = _filteredClasses.Count == 0 ? 0 : skip + 1;
@@ -671,8 +689,16 @@ public sealed partial class AcademicsPage : Page
         CardsContainerScroll.Visibility = !isEmpty && _viewMode == "cards" ? Visibility.Visible : Visibility.Collapsed;
         SectionStudioScroll.Visibility = !isEmpty && _viewMode == "studio" ? Visibility.Visible : Visibility.Collapsed;
         PaginationBar.Visibility = _viewMode != "studio" ? Visibility.Visible : Visibility.Collapsed;
-        DensityToggleGroup.Visibility = _viewMode == "ledger" ? Visibility.Visible : Visibility.Collapsed;
-        ClassStudioToggleButton.Visibility = _viewMode == "ledger" ? Visibility.Visible : Visibility.Collapsed;
+        ExitSectionStudioBtn.Visibility = _viewMode == "studio" ? Visibility.Visible : Visibility.Collapsed;
+        ViewModeSwitcherHost.Visibility = _viewMode != "studio" ? Visibility.Visible : Visibility.Collapsed;
+        if (_snapshot is not null)
+        {
+            var anyIssueVisible = TriageNeedsFacultyBtn.Visibility == Visibility.Visible
+                || TriageNoScheduleBtn.Visibility == Visibility.Visible
+                || TriageOverCapBtn.Visibility == Visibility.Visible
+                || TriageConflictsBtn.Visibility == Visibility.Visible;
+            TriageStrip.Visibility = anyIssueVisible && _viewMode != "studio" ? Visibility.Visible : Visibility.Collapsed;
+        }
 
         if (isEmpty) return;
 
@@ -697,7 +723,7 @@ public sealed partial class AcademicsPage : Page
     private void RenderLedgerRows()
     {
         LedgerRowsPanel.Children.Clear();
-        var padY = _density == "compact" ? 8 : 13;
+        const int padY = 10;
 
         foreach (var cls in _pageClasses)
         {
@@ -717,20 +743,20 @@ public sealed partial class AcademicsPage : Page
 
             var rowBorder = new Border
             {
-                Padding = new Thickness(18, padY, 18, padY),
+                Padding = new Thickness(20, padY, 20, padY),
                 Background = rowBg,
                 BorderBrush = BrushOf("KoHairlineBorderBrush"),
                 BorderThickness = new Thickness(0, 0, 0, 1),
             };
 
-            var grid = new Grid { ColumnSpacing = 10 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+            var grid = new Grid { ColumnSpacing = 12 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.65, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.75, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.35, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(138) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(168) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(126) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
 
             // Col 0: Selection Checkbox
             var cb = new CheckBox
@@ -783,7 +809,7 @@ public sealed partial class AcademicsPage : Page
             var strip = new Border
             {
                 Width = 3,
-                Height = _density == "compact" ? 32 : 38,
+                Height = 36,
                 CornerRadius = new CornerRadius(2),
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = BrushOf(cls.HasAnyConflict ? "KoDangerBrush" : accentKey),
@@ -806,10 +832,10 @@ public sealed partial class AcademicsPage : Page
             titleLink.Click += (_, _) => OpenClassDossierTab(capturedCls);
             topLine.Children.Add(titleLink);
 
-            topLine.Children.Add(CreateTagPill(
-                cls.DeliveryMode,
-                cls.IsOnline ? "KoInfoSoftBrush" : "KoSurfaceSubtleBrush",
-                cls.IsOnline ? "KoInfoBrush" : "TextFillColorSecondaryBrush"));
+            if (cls.IsOnline || string.Equals(cls.DeliveryMode, "Hybrid", StringComparison.OrdinalIgnoreCase))
+            {
+                topLine.Children.Add(CreateTagPill(cls.DeliveryMode, "KoInfoSoftBrush", "KoInfoBrush"));
+            }
 
             if (cls.Classification == "shs")
             {
@@ -954,7 +980,7 @@ public sealed partial class AcademicsPage : Page
             Grid.SetColumn(capStack, 5);
             grid.Children.Add(capStack);
 
-            // Col 6: Actions (Enroll + Schedule + Overflow Menu)
+            // Col 6: Actions (Quick Edit + Overflow Menu)
             var actionsPanel = BuildRowActionsPanel(cls);
             Grid.SetColumn(actionsPanel, 6);
             grid.Children.Add(actionsPanel);
@@ -977,32 +1003,36 @@ public sealed partial class AcademicsPage : Page
         var panel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 4,
+            Spacing = 5,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        var enrollBtn = new Button
-        {
-            Width = 30,
-            Height = 28,
-            Padding = new Thickness(0),
-            Content = SemanticIconHelper.CreateIcon("\uE8FA", SemanticIconTone.Emerald, 11.5),
-        };
-        ToolTipService.SetToolTip(enrollBtn, "Quick Enroll Student (E)");
-        AutomationProperties.SetName(enrollBtn, $"Enroll into {cls.RecordTitle}");
-        enrollBtn.Click += (_, _) => OpenStudio(cls.NumericId, "enroll");
-        panel.Children.Add(enrollBtn);
-
-        var schedBtn = new Button
+        var isEditing = _activeStudioClassId == cls.NumericId;
+        var editBtn = new Button
         {
             Height = 28,
-            Padding = new Thickness(8, 0, 8, 0),
-            Content = SemanticIconHelper.CreateActionContent("Schedule", "\uE787", SemanticIconTone.Cyan, 11, 11, spacing: 4),
+            Padding = new Thickness(10, 0, 10, 0),
+            Content = SemanticIconHelper.CreateActionContent("Edit", "\uE70F", SemanticIconTone.Blue, 11, 11.5, spacing: 5),
         };
-        ToolTipService.SetToolTip(schedBtn, "Edit Weekly Schedule & Room (S)");
-        schedBtn.Click += (_, _) => OpenStudio(cls.NumericId, "schedule");
-        panel.Children.Add(schedBtn);
+        if (isEditing && Application.Current.Resources.TryGetValue("KoPrimaryButtonStyle", out var primaryStyleObj) && primaryStyleObj is Style primaryStyle)
+        {
+            editBtn.Style = primaryStyle;
+            editBtn.Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Children =
+                {
+                    new FontIcon { FontSize = 11, Glyph = "\uE70F", Foreground = BrushOf("KoPrimaryButtonFgBrush") },
+                    new TextBlock { Text = "Editing", FontSize = 11.5, FontWeight = FontWeights.SemiBold },
+                },
+            };
+        }
+        ToolTipService.SetToolTip(editBtn, "Quick edit class details & schedule (E)");
+        AutomationProperties.SetName(editBtn, $"Edit {cls.RecordTitle}");
+        editBtn.Click += (_, _) => OpenStudio(cls.NumericId, "details");
+        panel.Children.Add(editBtn);
 
         var moreBtn = new Button
         {
@@ -1022,27 +1052,21 @@ public sealed partial class AcademicsPage : Page
     {
         var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
 
-        var viewDossier = SemanticIconHelper.CreateMenuItem("Open Class Dossier", "\uE8A7", SemanticIconTone.Blue);
+        var editDetails = SemanticIconHelper.CreateMenuItem("Edit Class Details", "\uE70F", SemanticIconTone.Blue);
+        editDetails.Click += (_, _) => OpenStudio(cls.NumericId, "details");
+        menu.Items.Add(editDetails);
+
+        var schedItem = SemanticIconHelper.CreateMenuItem("Edit Schedule & Rooms", "\uE787", SemanticIconTone.Cyan);
+        schedItem.Click += (_, _) => OpenStudio(cls.NumericId, "schedule");
+        menu.Items.Add(schedItem);
+
+        var viewDossier = SemanticIconHelper.CreateMenuItem("Open Full Class Dossier", "\uE8A7", SemanticIconTone.Blue);
         viewDossier.Click += (_, _) => OpenClassDossierTab(cls);
         menu.Items.Add(viewDossier);
 
-        var enrollItem = SemanticIconHelper.CreateMenuItem("Enroll Student", "\uE8FA", SemanticIconTone.Emerald);
-        enrollItem.Click += (_, _) =>
-        {
-            if (_viewMode != "ledger") SetViewMode("ledger");
-            OpenStudio(cls.NumericId, "enroll");
-        };
-        menu.Items.Add(enrollItem);
+        menu.Items.Add(new MenuFlyoutSeparator());
 
-        var schedItem = SemanticIconHelper.CreateMenuItem("Edit Schedule & Room", "\uE787", SemanticIconTone.Cyan);
-        schedItem.Click += (_, _) =>
-        {
-            if (_viewMode != "ledger") SetViewMode("ledger");
-            OpenStudio(cls.NumericId, "schedule");
-        };
-        menu.Items.Add(schedItem);
-
-        var sectionItem = SemanticIconHelper.CreateMenuItem("Open in Section Studio", "\uE81E", SemanticIconTone.Purple);
+        var sectionItem = SemanticIconHelper.CreateMenuItem("Open in Section Rebalancer", "\uE81E", SemanticIconTone.Purple);
         sectionItem.Click += (_, _) => OpenInSectionStudio(cls);
         menu.Items.Add(sectionItem);
 
@@ -1169,20 +1193,15 @@ public sealed partial class AcademicsPage : Page
         bar.Children.Add(filterRow);
 
         var quickBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        var addStuBtn = new Button
+        var editClassBtn = new Button
         {
             Height = 27,
             Padding = new Thickness(9, 0, 9, 0),
-            Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"],
-            Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 5,
-                Children = { new FontIcon { FontSize = 10.5, Glyph = "\uE8FA" }, new TextBlock { Text = "Enroll Student", FontSize = 11 } },
-            },
+            FontSize = 11,
+            Content = SemanticIconHelper.CreateActionContent("Edit Class", "\uE70F", SemanticIconTone.Blue, 10.5, 11, spacing: 5),
         };
-        addStuBtn.Click += (_, _) => OpenStudio(cls.NumericId, "enroll");
-        quickBtns.Children.Add(addStuBtn);
+        editClassBtn.Click += (_, _) => OpenStudio(cls.NumericId, "details");
+        quickBtns.Children.Add(editClassBtn);
 
         var openDossierBtn = new Button { Height = 27, Padding = new Thickness(9, 0, 9, 0), FontSize = 11, Content = SemanticIconHelper.CreateActionContent("Full Dossier", "\uE8A7", SemanticIconTone.Blue, 10.5, 11, spacing: 5) };
         openDossierBtn.Click += (_, _) => OpenClassDossierTab(cls);
@@ -1688,8 +1707,6 @@ public sealed partial class AcademicsPage : Page
             twoCol.Children.Add(locTile);
             body.Children.Add(twoCol);
 
-            body.Children.Add(CreateInfoTile("ACADEMIC TERM", termText));
-
             // Schedule & Health Box
             var schedBox = new Border
             {
@@ -1907,16 +1924,15 @@ public sealed partial class AcademicsPage : Page
         ClassesWorkspaceGrid.Visibility = !_isFacultyMode && !_isPlannerOpen ? Visibility.Visible : Visibility.Collapsed;
         SchedulePlannerGrid.Visibility = !_isFacultyMode && _isPlannerOpen ? Visibility.Visible : Visibility.Collapsed;
         FacultyWorkspaceGrid.Visibility = _isFacultyMode ? Visibility.Visible : Visibility.Collapsed;
-        CapacityTriageRibbon.Visibility = !_isFacultyMode ? Visibility.Visible : Visibility.Collapsed;
-        ShortcutHintPill.Visibility = !_isFacultyMode && !_isPlannerOpen && ActualWidth >= 1340 ? Visibility.Visible : Visibility.Collapsed;
-        SchedulePlannerButton.Visibility = !_isFacultyMode && !_isPlannerOpen ? Visibility.Visible : Visibility.Collapsed;
         NewClassButton.Visibility = !_isFacultyMode ? Visibility.Visible : Visibility.Collapsed;
+        MoreToolsButton.Visibility = !_isFacultyMode && !_isPlannerOpen ? Visibility.Visible : Visibility.Collapsed;
 
-        ApplySegmentedStyle(ClassesModeButton, !_isFacultyMode);
+        ApplySegmentedStyle(ClassesModeButton, !_isFacultyMode && !_isPlannerOpen);
+        ApplySegmentedStyle(PlannerModeButton, !_isFacultyMode && _isPlannerOpen);
         ApplySegmentedStyle(FacultyModeButton, _isFacultyMode);
         PageTitleText.Text = _isFacultyMode
             ? "Teaching Faculty"
-            : (_isPlannerOpen ? "Weekly Schedule Planner" : "Class Offerings & Rosters");
+            : (_isPlannerOpen ? "Schedule Planner" : "Classes");
         UpdateHeaderContext();
     }
 
@@ -1925,7 +1941,6 @@ public sealed partial class AcademicsPage : Page
         _viewMode = mode;
         ApplySegmentedStyle(LedgerViewBtn, mode == "ledger");
         ApplySegmentedStyle(CardsViewBtn, mode == "cards");
-        ApplySegmentedStyle(SectionStudioViewBtn, mode == "studio");
         RenderCurrentView();
     }
 
@@ -1982,20 +1997,25 @@ public sealed partial class AcademicsPage : Page
     private void CardsViewBtn_Click(object sender, RoutedEventArgs e) => SetViewMode("cards");
     private void SectionStudioViewBtn_Click(object sender, RoutedEventArgs e) => SetViewMode("studio");
 
-    private void DensityCompactBtn_Click(object sender, RoutedEventArgs e)
+    private void ExportVisibleClassesCsv_Click(object sender, RoutedEventArgs e)
     {
-        _density = "compact";
-        ApplySegmentedStyle(DensityCompactBtn, true);
-        ApplySegmentedStyle(DensityComfortableBtn, false);
-        RenderLedgerRows();
-    }
-
-    private void DensityComfortableBtn_Click(object sender, RoutedEventArgs e)
-    {
-        _density = "comfortable";
-        ApplySegmentedStyle(DensityCompactBtn, false);
-        ApplySegmentedStyle(DensityComfortableBtn, true);
-        RenderLedgerRows();
+        if (_filteredClasses.Count == 0)
+        {
+            ShowBanner("No classes to export.", InfoBarSeverity.Informational);
+            return;
+        }
+        try
+        {
+            var csv = ClassManagementService.ExportClassesToCsv(_filteredClasses);
+            var path = SaveCsvToDownloads("classes", csv);
+            var fileName = Path.GetFileName(path);
+            SetLocalBannerOnly($"Exported {_filteredClasses.Count} class(es) to {path}", InfoBarSeverity.Success);
+            _feedback.ShowSuccess("Classes Exported", $"Exported {_filteredClasses.Count} class(es) to {fileName}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"CSV export failed: {ex.Message}", InfoBarSeverity.Error);
+        }
     }
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e) => _ = LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
@@ -2108,9 +2128,11 @@ public sealed partial class AcademicsPage : Page
         SelectComboByTag(RoomFilterCombo, "all");
         SelectComboByTag(DayFilterCombo, "all");
         SelectComboByTag(SeatStatusFilterCombo, "all");
+        _sortKey = "id:desc";
+        SelectComboByTag(SortComboBox, "id:desc");
         _suppressFilterEvents = false;
 
-        UpdateTriageButtonHighlights();
+        if (_snapshot is not null) UpdateKpiAndTriageRibbon(_snapshot);
         RecomputeFilteredAndRender();
     }
 
@@ -2217,14 +2239,6 @@ public sealed partial class AcademicsPage : Page
         if (string.IsNullOrWhiteSpace(raw)) return null;
         return double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var val) ? val : null;
     }
-
-    private static List<string> ParseIdentifiers(string raw) =>
-        (raw ?? string.Empty)
-            .Split([' ', '\t', '\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(s => s.Trim())
-            .Where(s => s.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
 
     private async Task ExportClassRosterCsvAsync(EnrichedClassRow cls)
     {

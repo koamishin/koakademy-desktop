@@ -517,6 +517,67 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
+            if (string.Equals(Environment.GetEnvironmentVariable("KOAKADEMY_CAPTURE_TARGET"), "classes-redesign", StringComparison.OrdinalIgnoreCase))
+            {
+                _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+                _authService.EnterOfflinePreview();
+                await Task.Delay(500);
+
+                // 1. Clean Redesigned Classes List (Dark)
+                NavigateToTag("academics");
+                await Task.Delay(650);
+                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "01_classes_list_dark.png"));
+
+                // 2. Docked Fluent 2 Quick Edit Inspector Open beside Classes List (Dark)
+                if (ActiveFrame?.Content is AcademicsPage academicsPage)
+                {
+                    academicsPage.OpenClassQuickEditByIdForPreview(201, "details");
+                    await Task.Delay(450);
+                    await SaveVisualSnapshotAsync(Path.Combine(outputDir, "02_classes_quick_edit_dark.png"));
+
+                    // 2b. SHS Class Quick Edit (Track -> Strand -> Subject) (Dark)
+                    academicsPage.OpenClassQuickEditByIdForPreview(206, "details");
+                    await Task.Delay(400);
+                    await SaveVisualSnapshotAsync(Path.Combine(outputDir, "02b_classes_quick_edit_shs_dark.png"));
+
+                    // 3. Light theme check on Redesigned Classes + College Quick Edit Inspector
+                    academicsPage.OpenClassQuickEditByIdForPreview(201, "details");
+                    _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+                    await Task.Delay(450);
+                    await SaveVisualSnapshotAsync(Path.Combine(outputDir, "03_classes_quick_edit_light.png"));
+                    _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+                    await Task.Delay(300);
+                }
+
+                // 4. Polished Class Detail Dossier Header (Dark — no Enroll Student, primary Edit Class)
+                ActiveFrame?.Navigate(typeof(ClassDetailPage), new ClassDetailNavArgs("201", "CS 301", "BSCS-3A", "roster"));
+                await Task.Delay(650);
+                await SaveVisualSnapshotAsync(Path.Combine(outputDir, "04_class_dossier_clean_dark.png"));
+
+                // 5. Class Detail Dossier with Slide-In Edit Class Details Drawer Open (Dark)
+                if (ActiveFrame?.Content is ClassDetailPage classDetailPage)
+                {
+                    classDetailPage.OpenEditDrawerForPreview();
+                    await Task.Delay(400);
+                    await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05_class_dossier_edit_drawer_dark.png"));
+
+                    // 6. Schedule tab with expanded Schedule & Class Audit History (Dark & Light)
+                    classDetailPage.ShowExpandedScheduleAuditForPreview();
+                    await Task.Delay(400);
+                    await SaveVisualSnapshotAsync(Path.Combine(outputDir, "06_class_dossier_schedule_audit_dark.png"));
+
+                    _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+                    await Task.Delay(400);
+                    classDetailPage.ShowExpandedScheduleAuditForPreview();
+                    await Task.Delay(250);
+                    await SaveVisualSnapshotAsync(Path.Combine(outputDir, "07_class_dossier_schedule_audit_light.png"));
+                    _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+                    await Task.Delay(200);
+                }
+
+                return;
+            }
+
             if (string.Equals(Environment.GetEnvironmentVariable("KOAKADEMY_CAPTURE_TARGET"), "class-room-timetable", StringComparison.OrdinalIgnoreCase))
             {
                 _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);

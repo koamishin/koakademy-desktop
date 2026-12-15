@@ -326,6 +326,98 @@ public sealed record CreateClassPostRequest(
 public sealed record ToggleFacultyStatusRequest(
     [property: JsonPropertyName("status")] string Status);
 
+public sealed record ClassFormCourseDto(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("code")] string Code,
+    [property: JsonPropertyName("title")] string? Title = null,
+    [property: JsonPropertyName("curriculum_year")] string? CurriculumYear = null,
+    [property: JsonPropertyName("label")] string? Label = null)
+{
+    [JsonIgnore]
+    public string DisplayLabel => !string.IsNullOrWhiteSpace(Label)
+        ? Label!
+        : (!string.IsNullOrWhiteSpace(CurriculumYear) ? $"{Code} ({CurriculumYear})" : Code);
+}
+
+public sealed record ClassFormSubjectDto(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("code")] string Code,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("course_id")] int CourseId,
+    [property: JsonPropertyName("course_code")] string? CourseCode = null,
+    [property: JsonPropertyName("academic_year")] int? AcademicYear = null,
+    [property: JsonPropertyName("semester")] string? Semester = null,
+    [property: JsonPropertyName("units")] int? Units = null,
+    [property: JsonPropertyName("label")] string? Label = null)
+{
+    [JsonIgnore]
+    public string DisplayLabel => !string.IsNullOrWhiteSpace(Label)
+        ? Label!
+        : (string.IsNullOrWhiteSpace(CourseCode) ? $"{Code} - {Title}" : $"{Code} - {Title} ({CourseCode})");
+}
+
+public sealed record ClassFormShsTrackDto(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("name")] string Name);
+
+public sealed record ClassFormShsStrandDto(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("track_id")] int TrackId,
+    [property: JsonPropertyName("name")] string Name);
+
+public sealed record ClassFormShsSubjectDto(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("strand_id")] int StrandId,
+    [property: JsonPropertyName("code")] string Code,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("grade_year")] string? GradeYear = null,
+    [property: JsonPropertyName("label")] string? Label = null)
+{
+    [JsonIgnore]
+    public string DisplayLabel => !string.IsNullOrWhiteSpace(Label)
+        ? Label!
+        : $"{Code} - {Title}";
+}
+
+public sealed record ClassFormOptionsDto(
+    [property: JsonPropertyName("courses")] List<ClassFormCourseDto>? Courses = null,
+    [property: JsonPropertyName("subjects")] List<ClassFormSubjectDto>? Subjects = null,
+    [property: JsonPropertyName("shs_tracks")] List<ClassFormShsTrackDto>? ShsTracks = null,
+    [property: JsonPropertyName("shs_strands")] List<ClassFormShsStrandDto>? ShsStrands = null,
+    [property: JsonPropertyName("shs_subjects")] List<ClassFormShsSubjectDto>? ShsSubjects = null)
+{
+    public static ClassFormOptionsDto Empty { get; } = new([], [], [], [], []);
+}
+
+public sealed record ClassFormOptionsEnvelope(
+    [property: JsonPropertyName("data")] ClassFormOptionsDto? Data);
+
+public sealed record UpdateClassDetailsRequest(
+    [property: JsonPropertyName("subject_code")] string? SubjectCode = null,
+    [property: JsonPropertyName("section")] string? Section = null,
+    [property: JsonPropertyName("faculty_id")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    string? FacultyId = null,
+    [property: JsonPropertyName("room_id")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    int? RoomId = null,
+    [property: JsonPropertyName("delivery_mode")] string? DeliveryMode = null,
+    [property: JsonPropertyName("maximum_slots")] int? MaximumSlots = null,
+    [property: JsonPropertyName("classification")] string? Classification = null,
+    [property: JsonPropertyName("academic_year")] string? AcademicYear = null,
+    [property: JsonPropertyName("grade_level")] string? GradeLevel = null,
+    [property: JsonPropertyName("school_year")] string? SchoolYear = null,
+    [property: JsonPropertyName("semester")] string? Semester = null,
+    [property: JsonPropertyName("course_codes")] List<int>? CourseCodes = null,
+    [property: JsonPropertyName("subject_id")] int? SubjectId = null,
+    [property: JsonPropertyName("subject_ids")] List<int>? SubjectIds = null,
+    [property: JsonPropertyName("shs_track_id")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    int? ShsTrackId = null,
+    [property: JsonPropertyName("shs_strand_id")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    int? ShsStrandId = null);
+
 // ───────────────────────────────────────────────────────────────────────────
 // Enriched Workspace View Models (Parity with KoAkademy classes/index + show)
 // ───────────────────────────────────────────────────────────────────────────
@@ -389,7 +481,8 @@ public sealed record ClassesWorkspaceSnapshot(
     int NoScheduleCount,
     int OverCapacityCount,
     int ConflictCount,
-    int WaitlistedTotal);
+    int WaitlistedTotal,
+    ClassFormOptionsDto? FormOptions = null);
 
 public sealed record ClassComparisonResult(
     EnrichedClassRow ClassA,
@@ -412,7 +505,9 @@ public sealed record ClassDossierBundle(
     List<CampusScheduleSlotDto> AllCampusSchedules,
     bool HasConflict,
     string? ConflictSummary,
-    double ScheduledHours);
+    double ScheduledHours,
+    List<FacultyItemDto>? AvailableFaculty = null,
+    ClassFormOptionsDto? FormOptions = null);
 
 // ───────────────────────────────────────────────────────────────────────────
 // Source-Generated JSON Context (Required for PublishTrimmed=True)
@@ -449,6 +544,14 @@ public sealed record ClassDossierBundle(
 [JsonSerializable(typeof(ClassPostItemDto))]
 [JsonSerializable(typeof(CreateClassPostRequest))]
 [JsonSerializable(typeof(ToggleFacultyStatusRequest))]
+[JsonSerializable(typeof(ClassFormOptionsEnvelope))]
+[JsonSerializable(typeof(ClassFormOptionsDto))]
+[JsonSerializable(typeof(ClassFormCourseDto))]
+[JsonSerializable(typeof(ClassFormSubjectDto))]
+[JsonSerializable(typeof(ClassFormShsTrackDto))]
+[JsonSerializable(typeof(ClassFormShsStrandDto))]
+[JsonSerializable(typeof(ClassFormShsSubjectDto))]
+[JsonSerializable(typeof(UpdateClassDetailsRequest))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(List<ClassRoomDto>))]

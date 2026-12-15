@@ -1,5 +1,6 @@
 using System.Globalization;
 using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Academics;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
@@ -15,22 +16,8 @@ namespace KoAkademyDesktop.Views.Academics;
 public sealed partial class AcademicsPage
 {
     // ───────────────────────────────────────────────────────────────────────
-    // DOCKED RIGHT DUAL-MODE CLASS STUDIO (Enroll & Cohort | Schedule & Rooms)
+    // DOCKED RIGHT FLUENT 2 QUICK EDIT INSPECTOR (Class Details | Schedule)
     // ───────────────────────────────────────────────────────────────────────
-
-    private void ClassStudioToggleButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_activeStudioClassId.HasValue)
-        {
-            CloseStudio();
-            return;
-        }
-
-        if (_pageClasses.Count > 0)
-        {
-            OpenStudio(_pageClasses[0].NumericId, _studioMode);
-        }
-    }
 
     private void CloseStudioBtn_Click(object sender, RoutedEventArgs e) => CloseStudio();
 
@@ -39,7 +26,6 @@ public sealed partial class AcademicsPage
         _activeStudioClassId = null;
         _editingScheduleId = null;
         ApplyStudioDockLayout(ActualWidth);
-        ClassStudioToggleText.Text = "Class Studio";
         RenderLedgerRows();
     }
 
@@ -51,85 +37,78 @@ public sealed partial class AcademicsPage
         }
 
         _activeStudioClassId = classId;
-        _studioMode = mode;
+        _studioMode = string.Equals(mode, "schedule", StringComparison.OrdinalIgnoreCase) ? "schedule" : "details";
         _editingScheduleId = null;
         ApplyStudioDockLayout(ActualWidth);
-        ClassStudioToggleText.Text = "Hide Studio";
 
         StudioInfoBar.IsOpen = false;
-        StudioBatchResultText.Visibility = Visibility.Collapsed;
         ResetScheduleSlotForm();
-        UpdateStudioModeButtons();
+        SyncInspectorTabs();
         RefreshStudioDisplay();
         RenderLedgerRows();
 
-        if (mode == "enroll")
+        if (_studioMode == "details")
         {
-            _ = EnsureRosterLoadedForStudioAsync(classId);
-            if (_enrollSubMode == "search")
-            {
-                StudioStudentSearchBox.Focus(FocusState.Programmatic);
-            }
+            QuickDetailsEditor.FocusPrimaryField();
         }
     }
 
-    private async Task EnsureRosterLoadedForStudioAsync(int classId)
+    private void InspectorTabs_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (!_inlineRosterCache.ContainsKey(classId))
+        if (_suppressInspectorTabEvent || !IsLoaded) return;
+        var tag = sender.SelectedItem?.Tag?.ToString() ?? "details";
+        _studioMode = string.Equals(tag, "schedule", StringComparison.OrdinalIgnoreCase) ? "schedule" : "details";
+        UpdateInspectorTabPanels();
+        RefreshStudioDisplay();
+    }
+
+    private void SyncInspectorTabs()
+    {
+        _suppressInspectorTabEvent = true;
+        try
         {
-            var res = await _classService.GetClassEnrollmentsAsync(classId);
-            if (res.IsSuccess && res.Data is not null)
-            {
-                _inlineRosterCache[classId] = res.Data;
-            }
+            InspectorTabs.SelectedItem = _studioMode == "schedule" ? TabInspectorSchedule : TabInspectorDetails;
         }
+        finally
+        {
+            _suppressInspectorTabEvent = false;
+        }
+        UpdateInspectorTabPanels();
     }
 
-    private void StudioEnrollTabBtn_Click(object sender, RoutedEventArgs e)
+    private void UpdateInspectorTabPanels()
     {
-        _studioMode = "enroll";
-        UpdateStudioModeButtons();
-        RefreshStudioDisplay();
+        var isDetails = _studioMode != "schedule";
+        StudioDetailsPanel.Visibility = isDetails ? Visibility.Visible : Visibility.Collapsed;
+        StudioSchedulePanel.Visibility = !isDetails ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void StudioScheduleTabBtn_Click(object sender, RoutedEventArgs e)
-    {
-        _studioMode = "schedule";
-        UpdateStudioModeButtons();
-        RefreshStudioDisplay();
-    }
+    private void StudioPrevClassBtn_Click(object sender, RoutedEventArgs e) => StepInspectorClass(-1);
 
-    private void EnrollSearchSubBtn_Click(object sender, RoutedEventArgs e)
-    {
-        _enrollSubMode = "search";
-        ApplySegmentedStyle(EnrollSearchSubBtn, true);
-        ApplySegmentedStyle(EnrollBatchSubBtn, false);
-        EnrollSearchSubPanel.Visibility = Visibility.Visible;
-        EnrollBatchSubPanel.Visibility = Visibility.Collapsed;
-    }
+    private void StudioNextClassBtn_Click(object sender, RoutedEventArgs e) => StepInspectorClass(1);
 
-    private void EnrollBatchSubBtn_Click(object sender, RoutedEventArgs e)
+    private void StepInspectorClass(int delta)
     {
-        _enrollSubMode = "batch";
-        ApplySegmentedStyle(EnrollSearchSubBtn, false);
-        ApplySegmentedStyle(EnrollBatchSubBtn, true);
-        EnrollSearchSubPanel.Visibility = Visibility.Collapsed;
-        EnrollBatchSubPanel.Visibility = Visibility.Visible;
-    }
-
-    private void UpdateStudioModeButtons()
-    {
-        var isEnroll = _studioMode == "enroll";
-        ApplySegmentedStyle(StudioEnrollTabBtn, isEnroll);
-        ApplySegmentedStyle(StudioScheduleTabBtn, !isEnroll);
-        StudioEnrollPanel.Visibility = isEnroll ? Visibility.Visible : Visibility.Collapsed;
-        StudioSchedulePanel.Visibility = !isEnroll ? Visibility.Visible : Visibility.Collapsed;
+        if (_pageClasses.Count == 0 || !_activeStudioClassId.HasValue) return;
+        var idx = _pageClasses.FindIndex(c => c.NumericId == _activeStudioClassId.Value);
+        if (idx < 0) return;
+        var next = Math.Clamp(idx + delta, 0, _pageClasses.Count - 1);
+        if (next != idx)
+        {
+            OpenStudio(_pageClasses[next].NumericId, _studioMode);
+        }
     }
 
     private void StudioOpenDossierBtn_Click(object sender, RoutedEventArgs e)
     {
         var cls = GetActiveStudioClass();
         if (cls is not null) OpenClassDossierTab(cls);
+    }
+
+    private void StudioOpenRoomTimetableBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var cls = GetActiveStudioClass();
+        if (cls is not null) OpenClassDossierTab(cls, initialTab: "schedule");
     }
 
     private EnrichedClassRow? GetActiveStudioClass() =>
@@ -151,216 +130,38 @@ public sealed partial class AcademicsPage
         if (cls is null) return;
 
         StudioClassTitleText.Text = cls.RecordTitle;
-        StudioClassMetaText.Text = $"{cls.SubjectTitle} · {cls.FacultyName}";
+        var assocSuffix = !string.IsNullOrWhiteSpace(cls.Base.AssociatedCourses) ? $" · {cls.Base.AssociatedCourses}" : string.Empty;
+        StudioClassMetaText.Text = $"{cls.SubjectTitle}{assocSuffix}";
         StudioSeatsBadge.Text = cls.CapacityLabel;
+
+        var idx = _pageClasses.FindIndex(c => c.NumericId == cls.NumericId);
+        StudioPrevClassBtn.IsEnabled = idx > 0;
+        StudioNextClassBtn.IsEnabled = idx >= 0 && idx < _pageClasses.Count - 1;
+
+        var editSnapshot = ClassDetailsEditorHelper.FromWorkspaceRow(
+            cls,
+            _snapshot?.Faculty ?? [],
+            _snapshot?.Rooms ?? [],
+            _session.Context?.SchoolYearString,
+            _session.Context?.Semester);
+        QuickDetailsEditor.Bind(editSnapshot, _snapshot?.Faculty ?? [], _snapshot?.Rooms ?? [], _snapshot?.FormOptions);
 
         if (_studioMode == "schedule")
         {
             RenderStudioScheduleList(cls);
-            RenderStudioMiniTimetable(cls);
         }
     }
 
-    // ── Studio Mode 1a: Candidate Student Search & Quick Enroll ──
+    private Task<ApiResult<string>> QuickDetailsEditor_SaveRequested(int classId, UpdateClassDetailsRequest request) =>
+        _classService.UpdateClassDetailsAsync(classId, request);
 
-    private async void StudioStudentSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    private async void QuickDetailsEditor_SavedSuccessfully(string message)
     {
-        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-
-        _candidateSearchCts?.Cancel();
-        _candidateSearchCts = new CancellationTokenSource();
-        var ct = _candidateSearchCts.Token;
-        var q = sender.Text.Trim();
-
-        if (q.Length < 2)
-        {
-            StudioCandidatesPanel.Children.Clear();
-            StudioCandidatesHint.Text = "Type at least 2 characters to search students and enroll them into this section.";
-            StudioCandidatesHint.Visibility = Visibility.Visible;
-            return;
-        }
-
-        try
-        {
-            await Task.Delay(200, ct);
-            StudioSearchProgress.Visibility = Visibility.Visible;
-            var res = await _classService.SearchStudentsAsync(q, ct);
-            if (ct.IsCancellationRequested) return;
-            StudioSearchProgress.Visibility = Visibility.Collapsed;
-
-            StudioCandidatesPanel.Children.Clear();
-            if (!res.IsSuccess || res.Data is null || res.Data.Count == 0)
-            {
-                StudioCandidatesHint.Text = $"No students matching \"{q}\".";
-                StudioCandidatesHint.Visibility = Visibility.Visible;
-                return;
-            }
-
-            StudioCandidatesHint.Visibility = Visibility.Collapsed;
-            var cls = GetActiveStudioClass();
-            if (cls is null) return;
-
-            var existingIds = _inlineRosterCache.TryGetValue(cls.NumericId, out var roster)
-                ? new HashSet<int>(roster.Where(r => r.IsActive).Select(r => r.StudentId))
-                : new HashSet<int>();
-
-            foreach (var stu in res.Data.Take(12))
-            {
-                var sid = int.TryParse(stu.Id, out var parsed) ? parsed : 0;
-                var alreadyHere = existingIds.Contains(sid);
-
-                var card = new Border
-                {
-                    Padding = new Thickness(10, 8, 10, 8),
-                    Background = BrushOf("KoSurfaceCardBrush"),
-                    BorderBrush = BrushOf("KoHairlineBorderBrush"),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(7),
-                };
-
-                var g = new Grid { ColumnSpacing = 8 };
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-                info.Children.Add(EnterpriseVisualHelper.BuildHighlightedText(this, stu.FullName, q, fontSize: 12.5, baseWeight: FontWeights.SemiBold));
-                info.Children.Add(new TextBlock
-                {
-                    Text = $"{stu.StudentId} · {stu.Program} · {stu.YearLevel}",
-                    FontSize = 11,
-                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                });
-                if (stu.ActiveHoldsCount > 0)
-                {
-                    info.Children.Add(CreateTagPill($"{stu.ActiveHoldsCount} Active Hold(s)", "KoWarningSoftBrush", "KoWarningBrush"));
-                }
-                Grid.SetColumn(info, 0);
-                g.Children.Add(info);
-
-                if (alreadyHere)
-                {
-                    var pill = CreateTagPill("Enrolled", "KoSuccessSoftBrush", "KoSuccessBrush");
-                    Grid.SetColumn(pill, 1);
-                    g.Children.Add(pill);
-                }
-                else if (sid > 0)
-                {
-                    var btn = new Button
-                    {
-                        Height = 28,
-                        Padding = new Thickness(10, 0, 10, 0),
-                        FontSize = 11.5,
-                        Content = cls.IsFull ? "Overload" : "Enroll",
-                        Style = (Style)Application.Current.Resources["KoPrimaryButtonStyle"],
-                        VerticalAlignment = VerticalAlignment.Center,
-                    };
-                    var capturedStu = stu;
-                    var capturedSid = sid;
-                    btn.Click += async (_, _) =>
-                    {
-                        btn.IsEnabled = false;
-                        var enrollRes = await _classService.EnrollStudentAsync(cls.NumericId, capturedSid);
-                        btn.IsEnabled = true;
-                        if (enrollRes.IsSuccess)
-                        {
-                            ShowStudioFeedback($"Enrolled {capturedStu.FullName} into {cls.RecordTitle}.", InfoBarSeverity.Success);
-                            _inlineRosterCache.Remove(cls.NumericId);
-                            await EnsureRosterLoadedForStudioAsync(cls.NumericId);
-                            await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
-                            btn.Content = "Enrolled";
-                            btn.IsEnabled = false;
-                        }
-                        else
-                        {
-                            ShowStudioFeedback(enrollRes.ErrorMessage ?? "Could not enroll student.", InfoBarSeverity.Error);
-                        }
-                    };
-                    Grid.SetColumn(btn, 1);
-                    g.Children.Add(btn);
-                }
-
-                card.Child = g;
-                StudioCandidatesPanel.Children.Add(card);
-            }
-        }
-        catch (TaskCanceledException)
-        {
-        }
+        ShowStudioFeedback(message, InfoBarSeverity.Success);
+        await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
     }
 
-    // ── Studio Mode 1b: Batch IDs Cohort Intake ──
-
-    private async void StudioBatchEnrollSubmitBtn_Click(object sender, RoutedEventArgs e)
-    {
-        var cls = GetActiveStudioClass();
-        if (cls is null) return;
-
-        var tokens = ParseIdentifiers(StudioBatchIdsBox.Text);
-        if (tokens.Count == 0)
-        {
-            ShowStudioFeedback("Paste at least one Student ID or email address.", InfoBarSeverity.Warning);
-            return;
-        }
-
-        StudioBatchEnrollSubmitBtn.IsEnabled = false;
-        var remarks = StudioBatchRemarksBox.Text.Trim();
-        var (enrolled, skipped, errors) = await EnrollTokensIntoClassesAsync(new[] { cls }, tokens, remarks);
-        StudioBatchEnrollSubmitBtn.IsEnabled = true;
-
-        StudioBatchResultText.Text = $"Batch complete: {enrolled} enrolled · {skipped} already enrolled/not found · {errors} failed.";
-        StudioBatchResultText.Visibility = Visibility.Visible;
-        ShowStudioFeedback(StudioBatchResultText.Text, errors > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
-
-        if (enrolled > 0)
-        {
-            StudioBatchIdsBox.Text = string.Empty;
-            _inlineRosterCache.Remove(cls.NumericId);
-            await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
-        }
-    }
-
-    private async Task<(int Enrolled, int Skipped, int Errors)> EnrollTokensIntoClassesAsync(
-        IReadOnlyList<EnrichedClassRow> targets,
-        IReadOnlyList<string> tokens,
-        string? remarks)
-    {
-        int enrolled = 0, skipped = 0, errors = 0;
-
-        foreach (var token in tokens)
-        {
-            var searchRes = await _classService.SearchStudentsAsync(token);
-            if (!searchRes.IsSuccess || searchRes.Data is null || searchRes.Data.Count == 0)
-            {
-                skipped++;
-                continue;
-            }
-
-            var match = searchRes.Data.FirstOrDefault(s =>
-                string.Equals(s.StudentId, token, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(s.Email, token, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(s.Id, token, StringComparison.OrdinalIgnoreCase))
-                ?? searchRes.Data[0];
-
-            if (!int.TryParse(match.Id, out var sid) || sid <= 0)
-            {
-                skipped++;
-                continue;
-            }
-
-            foreach (var cls in targets)
-            {
-                var r = await _classService.EnrollStudentAsync(cls.NumericId, sid, remarks);
-                if (r.IsSuccess) enrolled++;
-                else if ((r.ErrorMessage ?? string.Empty).Contains("already enrolled", StringComparison.OrdinalIgnoreCase)) skipped++;
-                else errors++;
-            }
-        }
-
-        return (enrolled, skipped, errors);
-    }
-
-    // ── Studio Mode 2: Schedule & Rooms Editor ──
+    // ── Inspector Tab 2: Schedule & Rooms Editor ──
 
     private void RenderStudioScheduleList(EnrichedClassRow cls)
     {
@@ -569,59 +370,6 @@ public sealed partial class AcademicsPage
         {
             ShowStudioFeedback(res.ErrorMessage ?? "Could not save schedule slot.", InfoBarSeverity.Error);
         }
-    }
-
-    private void RenderStudioMiniTimetable(EnrichedClassRow cls)
-    {
-        var inputs = new List<TimetableSubjectInput>();
-
-        // 1. Selected class's own slots (Palette 0)
-        if (cls.Schedules.Count > 0)
-        {
-            inputs.Add(ToTimetableInput(cls.Id, cls.SubjectCode, cls.SubjectTitle, cls.Section, cls.FacultyName, cls.Schedules, 0));
-        }
-
-        // 2. Overlay busy slots in the same room or for the same faculty (Palette 4/5)
-        var busyOther = (_snapshot?.CampusSchedules ?? [])
-            .Where(s => !string.Equals(s.ClassId, cls.Id, StringComparison.OrdinalIgnoreCase) && s.IsActiveSlot)
-            .Where(s =>
-                (!cls.IsOnline && cls.PrimaryRoomId.HasValue && s.RoomId == cls.PrimaryRoomId.Value.ToString())
-                || (!cls.NeedsFaculty && string.Equals(s.FacultyName, cls.FacultyName, StringComparison.OrdinalIgnoreCase)))
-            .GroupBy(s => s.ClassId, StringComparer.OrdinalIgnoreCase)
-            .Take(6)
-            .ToList();
-
-        var palette = 2;
-        foreach (var grp in busyOther)
-        {
-            var f = grp.First();
-            inputs.Add(ToTimetableInput(grp.Key, f.SubjectCode ?? "BUSY", f.SubjectTitle ?? "Occupied", f.Section ?? "", f.FacultyName ?? "", grp.ToList(), palette++));
-        }
-
-        StudioTimetableControl.SetSubjects(inputs);
-    }
-
-    private static TimetableSubjectInput ToTimetableInput(
-        string key,
-        string code,
-        string title,
-        string section,
-        string faculty,
-        List<CampusScheduleSlotDto> slots,
-        int paletteIndex)
-    {
-        var dtoSlots = slots.Select(s => new ScheduleSlotDto(
-            Day: ScheduleConflictEngine.NormalizeDay(s.Day),
-            StartTime: s.StartTime24 ?? s.StartTime ?? string.Empty,
-            EndTime: s.EndTime24 ?? s.EndTime ?? string.Empty,
-            TimeRange: s.TimeRange,
-            Room: s.RoomName,
-            DeliveryMode: s.DeliveryModeRaw,
-            DeliveryLabel: s.DeliveryMode,
-            IsOnline: s.IsOnline,
-            ChecksTimeConflicts: s.IsActiveSlot && !s.IsOnline)).ToList();
-
-        return new TimetableSubjectInput(key, code, title, section, faculty, dtoSlots, paletteIndex);
     }
 
     // ───────────────────────────────────────────────────────────────────────
@@ -1078,89 +826,6 @@ public sealed partial class AcademicsPage
                 SetLocalBannerOnly(msg, InfoBarSeverity.Error);
             }
         });
-    }
-
-    private async void BulkEnrollCohortBtn_Click(object sender, RoutedEventArgs e)
-    {
-        var sel = GetSelectedClasses();
-        if (sel.Count == 0 || XamlRoot is null) return;
-
-        var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
-        var idsBox = new TextBox
-        {
-            Height = 110,
-            AcceptsReturn = true,
-            FontFamily = MonoFont,
-            FontSize = 12,
-            PlaceholderText = "2024-0192\n2024-0411, 2023-0884",
-            TextWrapping = TextWrapping.Wrap,
-        };
-        var remarksBox = new TextBox { Header = "Remarks (optional)", PlaceholderText = "Block section enrollment" };
-
-        var body = new StackPanel
-        {
-            Spacing = 10,
-            MinWidth = 420,
-            Children =
-            {
-                errBar,
-                new TextBlock
-                {
-                    Text = $"Paste student IDs or emails to batch-enroll across {sel.Count} selected class(es).",
-                    FontSize = 12,
-                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
-                    TextWrapping = TextWrapping.Wrap,
-                },
-                idsBox,
-                remarksBox,
-            },
-        };
-
-        var dlg = new ContentDialog
-        {
-            Title = $"Enroll Cohort ({sel.Count} classes)",
-            Content = body,
-            PrimaryButtonText = "Enroll Cohort",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme,
-        };
-
-        dlg.PrimaryButtonClick += (_, args) =>
-        {
-            if (ParseIdentifiers(idsBox.Text).Count == 0)
-            {
-                args.Cancel = true;
-                errBar.Message = "Enter at least one Student ID or email address before continuing.";
-                errBar.IsOpen = true;
-                idsBox.Focus(FocusState.Programmatic);
-            }
-        };
-
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
-        {
-            var tokens = ParseIdentifiers(idsBox.Text);
-            await ActionModalHelper.RunButtonBusyAsync(sender as Button, "Enrolling...", async () =>
-            {
-                using var progress = _feedback.BeginProgress("Enrolling Cohort", $"Processing {tokens.Count} student(s) across {sel.Count} class(es)...");
-                var (enrolled, skipped, errors) = await EnrollTokensIntoClassesAsync(sel, tokens, remarksBox.Text.Trim());
-                foreach (var c in sel) _inlineRosterCache.Remove(c.NumericId);
-                var msg = $"Cohort batch complete: {enrolled} enrolled · {skipped} skipped · {errors} failed.";
-                if (errors > 0 || enrolled == 0)
-                {
-                    progress.CompleteWarning("Cohort Batch Result", msg);
-                    SetLocalBannerOnly(msg, InfoBarSeverity.Warning);
-                }
-                else
-                {
-                    progress.CompleteSuccess("Cohort Enrolled", msg);
-                    SetLocalBannerOnly(msg, InfoBarSeverity.Success);
-                }
-                _selectedClassIds.Clear();
-                await LoadWorkspaceAsync(forceRefresh: true, isSoftRefresh: true);
-            });
-        }
     }
 
     private async void BulkBatchPatternBtn_Click(object sender, RoutedEventArgs e)
@@ -1780,4 +1445,24 @@ public sealed partial class AcademicsPage
             await Launcher.LaunchUriAsync(new Uri(batchUrl));
         }
     }
+
+#if DEBUG
+    internal bool OpenFirstClassQuickEditForPreview(string mode = "details")
+    {
+        var cls = _pageClasses.FirstOrDefault() ?? _filteredClasses.FirstOrDefault();
+        if (cls is null) return false;
+        OpenStudio(cls.NumericId, mode);
+        return true;
+    }
+
+    internal bool OpenClassQuickEditByIdForPreview(int classId, string mode = "details")
+    {
+        var cls = _snapshot?.Classes.FirstOrDefault(c => c.NumericId == classId);
+        if (cls is null) return false;
+        OpenStudio(cls.NumericId, mode);
+        return true;
+    }
+
+    internal void CloseQuickEditForPreview() => CloseStudio();
+#endif
 }

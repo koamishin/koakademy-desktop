@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="KoAkademyDesktop.Views.Academics.Controls.ClassDetailsEditorControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:common="using:KoAkademyDesktop.Views.Common"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <UserControl.KeyboardAccelerators>
+        <KeyboardAccelerator Key="S" Modifiers="Control" Invoked="SaveAccelerator_Invoked" />
+    </UserControl.KeyboardAccelerators>
+
+    <Grid RowSpacing="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ScrollViewer
+            x:Name="EditorScrollViewer"
+            Grid.Row="0"
+            Padding="0,0,2,4"
+            HorizontalScrollBarVisibility="Disabled"
+            HorizontalScrollMode="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10">
+                <InfoBar
+                    x:Name="EditorInfoBar"
+                    IsClosable="True"
+                    IsOpen="False"
+                    Severity="Error" />
+
+                <!-- 1. Class Type Segmented Switcher (College | Senior High) -->
+                <StackPanel Spacing="5">
+                    <TextBlock
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                        Text="Class Type" />
+                    <Border
+                        Padding="3"
+                        Background="{ThemeResource KoSurfaceSubtleBrush}"
+                        BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6">
+                        <Grid ColumnSpacing="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button
+                                x:Name="ClassTypeCollegeBtn"
+                                Grid.Column="0"
+                                Height="28"
+                                HorizontalAlignment="Stretch"
+                                Padding="8,0"
+                                Click="ClassTypeCollegeBtn_Click"
+                                Content="College"
+                                CornerRadius="4"
+                                FontSize="12"
+                                FontWeight="SemiBold" />
+                            <Button
+                                x:Name="ClassTypeShsBtn"
+                                Grid.Column="1"
+                                Height="28"
+                                HorizontalAlignment="Stretch"
+                                Padding="8,0"
+                                Click="ClassTypeShsBtn_Click"
+                                Content="Senior High (SHS)"
+                                CornerRadius="4"
+                                FontSize="12"
+                                FontWeight="SemiBold" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- 2A. College Curriculum: Programs/Courses -> Subjects (Web Portal Parity) -->
+                <StackPanel x:Name="CollegeCurriculumPanel" Spacing="9">
+                    <!-- Step 1: Associated Programs / Courses -->
+                    <Border
+                        Padding="10,8"
+                        Background="{ThemeResource KoSurfaceSubtleBrush}"
+                        BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6">
+                        <StackPanel Spacing="6">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="Associated Programs / Courses" VerticalAlignment="Center" />
+                                    <TextBlock
+                                        x:Name="SelectedCoursesCountText"
+                                        Style="{StaticResource KoMonoTextStyle}"
+                                        FontSize="10.5"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text=""
+                                        VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button
+                                    x:Name="SelectCoursesBtn"
+                                    Grid.Column="1"
+                                    Height="25"
+                                    Padding="8,0"
+                                    Click="SelectCoursesBtn_Click"
+                                    ToolTipService.ToolTip="Assign one or more programs/courses to this class">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <FontIcon FontSize="10" Glyph="&#xE710;" />
+                                        <TextBlock FontSize="11" Text="Select" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <common:FlowWrapPanel x:Name="SelectedCoursesWrap" HorizontalSpacing="5" VerticalSpacing="5" />
+                            <TextBlock
+                                x:Name="CoursesEmptyHintText"
+                                FontSize="11"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Select one or more programs (e.g., BSCS, BSIT) to filter subjects."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Step 2: Associated Subjects (Filtered by Selected Programs) -->
+                    <Border
+                        Padding="10,8"
+                        Background="{ThemeResource KoSurfaceSubtleBrush}"
+                        BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6">
+                        <StackPanel Spacing="6">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="Associated Subjects" VerticalAlignment="Center" />
+                                    <TextBlock
+                                        x:Name="SelectedSubjectsCountText"
+                                        Style="{StaticResource KoMonoTextStyle}"
+                                        FontSize="10.5"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text=""
+                                        VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button
+                                    x:Name="SelectSubjectsBtn"
+                                    Grid.Column="1"
+                                    Height="25"
+                                    Padding="8,0"
+                                    Click="SelectSubjectsBtn_Click"
+                                    ToolTipService.ToolTip="Choose subjects belonging to the selected programs">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <FontIcon FontSize="10" Glyph="&#xE710;" />
+                                        <TextBlock FontSize="11" Text="Select" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <common:FlowWrapPanel x:Name="SelectedSubjectsWrap" HorizontalSpacing="5" VerticalSpacing="5" />
+                            <TextBlock
+                                x:Name="SubjectsEmptyHintText"
+                                FontSize="11"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Select at least one program above first to pick associated subjects."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 2B. SHS Curriculum: Track -> Strand -> Subject & Grade Level -->
+                <StackPanel x:Name="ShsCurriculumPanel" Spacing="9" Visibility="Collapsed">
+                    <Grid x:Name="ShsTrackStrandRow" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <ComboBox
+                            x:Name="ShsTrackCombo"
+                            Grid.Column="0"
+                            HorizontalAlignment="Stretch"
+                            Header="SHS Track"
+                            PlaceholderText="Select track..."
+                            SelectionChanged="ShsTrackCombo_SelectionChanged" />
+
+                        <ComboBox
+                            x:Name="ShsStrandCombo"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            Header="SHS Strand"
+                            PlaceholderText="Select strand..."
+                            SelectionChanged="ShsStrandCombo_SelectionChanged" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.35*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <ComboBox
+                            x:Name="ShsSubjectCombo"
+                            Grid.Column="0"
+                            HorizontalAlignment="Stretch"
+                            Header="SHS Subject"
+                            PlaceholderText="Select SHS subject..."
+                            SelectionChanged="ShsSubjectCombo_SelectionChanged" />
+
+                        <ComboBox
+                            x:Name="ShsGradeCombo"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            Header="Grade Level"
+                            SelectionChanged="Combo_Changed">
+                            <ComboBoxItem Content="Not specified" IsSelected="True" Tag="" />
+                            <ComboBoxItem Content="Grade 11" Tag="Grade 11" />
+                            <ComboBoxItem Content="Grade 12" Tag="Grade 12" />
+                        </ComboBox>
+                    </Grid>
+                </StackPanel>
+
+                <!-- 3. Class Name / Subject Code & Section -->
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.25*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBox
+                        x:Name="SubjectCodeBox"
+                        Grid.Column="0"
+                        Header="Class Name / Code *"
+                        PlaceholderText="Auto-filled from subjects..."
+                        TextChanged="Field_Changed" />
+
+                    <TextBox
+                        x:Name="SectionBox"
+                        Grid.Column="1"
+                        Header="Section *"
+                        PlaceholderText="e.g., A or BSCS-3A"
+                        TextChanged="Field_Changed" />
+                </Grid>
+
+                <!-- 4. Assigned Faculty -->
+                <ComboBox
+                    x:Name="FacultyCombo"
+                    HorizontalAlignment="Stretch"
+                    Header="Assigned Faculty"
+                    PlaceholderText="Choose instructor..."
+                    SelectionChanged="Combo_Changed" />
+
+                <!-- 5. Seat Capacity + Quick Presets -->
+                <StackPanel Spacing="5">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <NumberBox
+                            x:Name="CapacityNumberBox"
+                            Grid.Column="0"
+                            Header="Max Capacity (Seats) *"
+                            LargeChange="10"
+                            Maximum="500"
+                            Minimum="1"
+                            SmallChange="5"
+                            SpinButtonPlacementMode="Inline"
+                            Value="40"
+                            ValueChanged="CapacityNumberBox_ValueChanged" />
+
+                        <StackPanel
+                            Grid.Column="1"
+                            Orientation="Horizontal"
+                            Spacing="4"
+                            VerticalAlignment="Bottom">
+                            <Button Height="32" Padding="8,0" Click="CapPreset_Click" Content="30" FontSize="11.5" Tag="30" />
+                            <Button Height="32" Padding="8,0" Click="CapPreset_Click" Content="40" FontSize="11.5" Tag="40" />
+                            <Button Height="32" Padding="8,0" Click="CapPreset_Click" Content="50" FontSize="11.5" Tag="50" />
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock
+                        x:Name="CapacityHintText"
+                        FontSize="11"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="Currently 0 enrolled"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+
+                <!-- 6. Delivery Mode & Primary Room -->
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="1.25*" />
+                    </Grid.ColumnDefinitions>
+
+                    <ComboBox
+                        x:Name="DeliveryCombo"
+                        Grid.Column="0"
+                        HorizontalAlignment="Stretch"
+                        Header="Delivery Mode"
+                        SelectionChanged="DeliveryCombo_SelectionChanged">
+                        <ComboBoxItem Content="Face to Face" IsSelected="True" Tag="face_to_face" />
+                        <ComboBoxItem Content="Online Sync" Tag="online_synchronous" />
+                        <ComboBoxItem Content="Online Async" Tag="online" />
+                    </ComboBox>
+
+                    <ComboBox
+                        x:Name="RoomCombo"
+                        Grid.Column="1"
+                        HorizontalAlignment="Stretch"
+                        Header="Primary Room"
+                        PlaceholderText="Select room..."
+                        SelectionChanged="Combo_Changed" />
+                </Grid>
+
+                <TextBlock
+                    x:Name="RoomHintText"
+                    Margin="0,-6,0,0"
+                    FontSize="11"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text=""
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+
+                <!-- 7. Optional Collapsible Academic Year Level (College) -->
+                <Expander
+                    x:Name="AdvancedExpander"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    Header="Year level &amp; placement"
+                    IsExpanded="False">
+                    <ComboBox
+                        x:Name="CollegeYearCombo"
+                        HorizontalAlignment="Stretch"
+                        Header="Year Level (auto-inferred from subjects when unanimous)"
+                        SelectionChanged="Combo_Changed">
+                        <ComboBoxItem Content="Not specified" IsSelected="True" Tag="" />
+                        <ComboBoxItem Content="1st Year" Tag="1" />
+                        <ComboBoxItem Content="2nd Year" Tag="2" />
+                        <ComboBoxItem Content="3rd Year" Tag="3" />
+                        <ComboBoxItem Content="4th Year" Tag="4" />
+                    </ComboBox>
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 8. Sticky Footer Action Bar (Always Pinned) -->
+        <Border
+            Grid.Row="1"
+            Padding="0,10,0,0"
+            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+            BorderThickness="0,1,0,0">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Border
+                        x:Name="DirtyStatusDot"
+                        Width="7"
+                        Height="7"
+                        CornerRadius="4"
+                        Background="{ThemeResource KoBrandAccentBrush}"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed" />
+                    <TextBlock
+                        x:Name="DirtyStatusText"
+                        FontSize="11.5"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="No unsaved changes"
+                        VerticalAlignment="Center" />
+                    <HyperlinkButton
+                        x:Name="ResetButton"
+                        Padding="4,0"
+                        MinHeight="0"
+                        Click="ResetButton_Click"
+                        Content="Reset"
+                        FontSize="11.5"
+                        Visibility="Collapsed" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button
+                        x:Name="CancelButton"
+                        Height="31"
+                        Padding="11,0"
+                        Click="CancelButton_Click"
+                        Content="Cancel"
+                        FontSize="12"
+                        Visibility="Collapsed" />
+                    <Button
+                        x:Name="SaveButton"
+                        Height="31"
+                        Padding="14,0"
+                        Click="SaveButton_Click"
+                        IsEnabled="False"
+                        Style="{StaticResource KoPrimaryButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ProgressRing x:Name="SaveProgressRing" Width="13" Height="13" IsActive="False" Visibility="Collapsed" />
+                            <FontIcon x:Name="SaveIcon" FontSize="11.5" Glyph="&#xE74E;" />
+                            <TextBlock x:Name="SaveButtonText" FontSize="12" Text="Save Changes" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>
