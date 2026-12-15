@@ -231,7 +231,7 @@ public sealed partial class EnrollmentEditPage : Page
 
         PopulateDiscountCombo(_options?.Discounts ?? [], d.DiscountId);
         EditDiscountPctBox.Value = d.Discount;
-        EditMiscFeeBox.Value = d.MiscellaneousFee > 0 ? d.MiscellaneousFee : 3500;
+        EditMiscFeeBox.Value = d.MiscellaneousFee >= 0 ? d.MiscellaneousFee : 3500;
         EditDownpaymentBox.Value = d.Downpayment;
         EditManualOverallBox.Value = Math.Abs(d.AssessmentAdjustment) >= 0.01 ? d.OverallTuition : double.NaN;
 
@@ -1028,7 +1028,7 @@ public sealed partial class EnrollmentEditPage : Page
         if (_loadedSectionsBySubject.ContainsKey(subjectId)) return;
         var courseId = GetSelectedCourseId() ?? _detail?.CourseId;
         if (string.IsNullOrWhiteSpace(courseId)) return;
-        var res = await _service.GetIntakeSubjectSectionsAsync(subjectId.ToString(), courseId);
+        var res = await _service.GetIntakeSubjectSectionsAsync(subjectId.ToString(), courseId, _detail?.SchoolYear, GetSelectedSemester());
         if (res.IsSuccess)
         {
             lock (_loadedSectionsBySubject)
@@ -1516,11 +1516,21 @@ public sealed partial class EnrollmentEditPage : Page
 
     // ======================== DIFF RAIL & LIVE FEE CALC (matches AssessmentDiffRail) ========================
 
-    private void TermField_Changed(object sender, SelectionChangedEventArgs e)
+    private async void TermField_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressEvents) return;
         IntakeCategoryComboBox.Visibility = GetSelectedYearLevel() == 1 ? Visibility.Visible : Visibility.Collapsed;
         MarkDirty();
+        if (ReferenceEquals(sender, CourseComboBox) || ReferenceEquals(sender, SemesterComboBox))
+        {
+            lock (_loadedSectionsBySubject)
+            {
+                _loadedSectionsBySubject.Clear();
+            }
+            await EnsureAllSectionsLoadedAsync();
+            RenderSubjects();
+            RebuildTimetable();
+        }
         ScheduleFeeRecalc();
     }
 
@@ -1968,7 +1978,14 @@ public sealed partial class EnrollmentEditPage : Page
             _isDirty = false;
             progress.CompleteSuccess("Enrollment Saved", res.Message);
             EnrollmentPageFeedback.PendingResult = ApiResult<string>.Success(res.Message);
-            Frame?.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(_detail.Id, _queueIds));
+            if (Frame?.CanGoBack == true)
+            {
+                Frame.GoBack();
+            }
+            else
+            {
+                Frame?.Navigate(typeof(EnrollmentDetailPage), new EnrollmentDetailNavArgs(_detail.Id, _queueIds));
+            }
         }
         finally
         {

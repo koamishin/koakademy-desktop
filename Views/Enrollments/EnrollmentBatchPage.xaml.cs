@@ -95,7 +95,29 @@ public sealed partial class EnrollmentBatchPage : Page
     }
 
     private void Session_ContextChanged(object? sender, EventArgs e) =>
-        DispatcherQueue.TryEnqueue(UpdateTermSubtitle);
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            UpdateTermSubtitle();
+            _preview = null;
+            _previewTarget = null;
+            _options = null;
+            _service.InvalidateCaches(includeOptions: true);
+            var res = await _service.GetOptionsAsync();
+            if (res.IsSuccess && res.Data is not null)
+            {
+                _options = res.Data;
+                CourseComboBox.Items.Clear();
+                foreach (var c in _options.Courses ?? [])
+                {
+                    CourseComboBox.Items.Add(new ComboBoxItem { Content = c.DisplayLabel, Tag = c.Id });
+                }
+                if (CourseComboBox.Items.Count > 0)
+                {
+                    CourseComboBox.SelectedIndex = 0;
+                    await LoadCohortPreviewAsync();
+                }
+            }
+        });
 
     private void UpdateTermSubtitle() =>
         SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";

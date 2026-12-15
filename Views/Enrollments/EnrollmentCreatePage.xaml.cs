@@ -885,10 +885,11 @@ public sealed partial class EnrollmentCreatePage : Page
         PersistDraftIfArmed();
     }
 
-    private async Task LoadStudentContextAsync()
+    private async Task LoadStudentContextAsync(bool preserveSelectedCourse = false)
     {
         if (_selectedStudent is null) return;
-        var res = await _service.GetIntakeStudentContextAsync(_selectedStudent.Id);
+        var activeSchoolYear = _options?.SchoolYear ?? _session.Context?.SchoolYearString;
+        var res = await _service.GetIntakeStudentContextAsync(_selectedStudent.Id, activeSchoolYear, GetSelectedSemester());
         if (!res.IsSuccess || res.Data is null)
         {
             ShowFeedback(InfoBarSeverity.Warning, res.ErrorMessage ?? "Could not load full student context (holds, scholarship, and prior enrollment checks may be incomplete).");
@@ -907,7 +908,7 @@ public sealed partial class EnrollmentCreatePage : Page
                 CourseCode = string.IsNullOrWhiteSpace(_studentContext.CourseCode) ? _selectedStudent.CourseCode : _studentContext.CourseCode,
             };
         }
-        if (!string.IsNullOrWhiteSpace(_studentContext.CourseId))
+        if (!preserveSelectedCourse && !string.IsNullOrWhiteSpace(_studentContext.CourseId))
         {
             SelectComboByTag(CourseComboBox, _studentContext.CourseId);
         }
@@ -1001,6 +1002,15 @@ public sealed partial class EnrollmentCreatePage : Page
     {
         if (!IsLoaded || _suppressEvents) return;
         _isDirty = true;
+        if (ReferenceEquals(sender, CourseComboBox))
+        {
+            _selectedSubjects.Clear();
+            _loadedSectionsBySubject.Clear();
+        }
+        else if (ReferenceEquals(sender, SemesterComboBox))
+        {
+            _loadedSectionsBySubject.Clear();
+        }
         UpdateIntakeCategoryVisibility();
         UpdateHeaderTermAndPeriod();
         RenderStudentDetailsCard();
@@ -1008,7 +1018,7 @@ public sealed partial class EnrollmentCreatePage : Page
         if (_selectedStudent is not null)
         {
             await LoadCatalogSubjectsAsync();
-            await LoadStudentContextAsync();
+            await LoadStudentContextAsync(preserveSelectedCourse: ReferenceEquals(sender, CourseComboBox));
             RenderGuardBanners();
             UpdateStepChrome();
         }
@@ -1671,7 +1681,8 @@ public sealed partial class EnrollmentCreatePage : Page
         var courseId = GetSelectedCourseId();
         if (string.IsNullOrWhiteSpace(courseId)) return;
 
-        var res = await _service.GetIntakeSubjectSectionsAsync(draft.SubjectId.ToString(), courseId);
+        var activeSchoolYear = _options?.SchoolYear ?? _session.Context?.SchoolYearString;
+        var res = await _service.GetIntakeSubjectSectionsAsync(draft.SubjectId.ToString(), courseId, activeSchoolYear, GetSelectedSemester());
         if (!res.IsSuccess || res.Data is null)
         {
             _feedback.ShowWarning("Sections Unavailable", res.ErrorMessage ?? $"Could not load class sections for {draft.Code}.");
@@ -1679,6 +1690,19 @@ public sealed partial class EnrollmentCreatePage : Page
         }
 
         _loadedSectionsBySubject[draft.SubjectId] = res.Data;
+
+        // Re-hydrate section metadata and schedule slots (critical after DPAPI draft restore)
+        if (draft.ClassId.HasValue)
+        {
+            var matched = res.Data.FirstOrDefault(sec => int.TryParse(sec.Id, out var sid) && sid == draft.ClassId.Value);
+            if (matched is not null)
+            {
+                draft.SectionLabel = matched.Section;
+                draft.Instructor = matched.Faculty;
+                draft.ScheduleSummary = matched.Schedule;
+                draft.Schedules = matched.Schedules ?? [];
+            }
+        }
 
         if (_currentStep == 3)
         {

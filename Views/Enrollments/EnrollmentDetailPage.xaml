@@ -729,7 +729,7 @@
                                             <ColumnDefinition Width="0.8*" />
                                         </Grid.ColumnDefinitions>
                                         <ComboBox x:Name="TransferCourseCombo" Grid.Column="0" HorizontalAlignment="Stretch" Header="Target Program / Course" />
-                                        <NumberBox x:Name="TransferYearBox" Grid.Column="1" Header="Target Year" Maximum="5" Minimum="1" SpinButtonPlacementMode="Compact" Value="1" />
+                                        <NumberBox x:Name="TransferYearBox" Grid.Column="1" Header="Target Year" Maximum="12" Minimum="1" SpinButtonPlacementMode="Compact" Value="1" />
                                     </Grid>
 
                                     <CheckBox x:Name="TransferReconcileCheck" Content="Reconcile curriculum &amp; auto-credit matching subjects" IsChecked="True" Visibility="Collapsed" />

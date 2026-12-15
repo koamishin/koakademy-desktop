@@ -33,14 +33,29 @@ public sealed partial class EnrollmentWaitlistsPage : Page
         EnterpriseVisualHelper.AttachSmoothOpacityTransition(RowsContainer, 160);
 
         Loaded += EnrollmentWaitlistsPage_Loaded;
-        Unloaded += (_, _) => _searchDebounceCts?.Cancel();
+        Unloaded += (_, _) =>
+        {
+            _session.ContextChanged -= Session_ContextChanged;
+            _searchDebounceCts?.Cancel();
+        };
         ActualThemeChanged += (_, _) => RenderRows();
     }
 
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);
 
+    private void Session_ContextChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
+            await LoadDataAsync();
+        });
+    }
+
     private async void EnrollmentWaitlistsPage_Loaded(object sender, RoutedEventArgs e)
     {
+        _session.ContextChanged -= Session_ContextChanged;
+        _session.ContextChanged += Session_ContextChanged;
         SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
         await LoadDataAsync();
     }
@@ -198,11 +213,22 @@ public sealed partial class EnrollmentWaitlistsPage : Page
                 secCombo.SelectedIndex = 0;
 
                 var firstCls = openClasses[0];
-                var pct = firstCls.MaxSlots > 0 ? (double)firstCls.EnrolledCount / firstCls.MaxSlots * 100.0 : 40.0;
-                var occBar = EnterpriseVisualHelper.CreateMiniBar(this, pct, pct >= 90 ? "KoWarningBrush" : "KoSuccessBrush", width: 120);
-                occBar.HorizontalAlignment = HorizontalAlignment.Left;
+                var occHost = new ContentControl { HorizontalAlignment = HorizontalAlignment.Left };
+                void UpdateOccupancy(WaitlistOpenClassDto selected)
+                {
+                    var pct = selected.MaxSlots > 0 ? (double)selected.EnrolledCount / selected.MaxSlots * 100.0 : 40.0;
+                    occHost.Content = EnterpriseVisualHelper.CreateMiniBar(this, pct, pct >= 90 ? "KoWarningBrush" : "KoSuccessBrush", width: 120);
+                }
+                UpdateOccupancy(firstCls);
+                secCombo.SelectionChanged += (_, _) =>
+                {
+                    if (secCombo.SelectedItem is ComboBoxItem sci && sci.Tag is WaitlistOpenClassDto chosen)
+                    {
+                        UpdateOccupancy(chosen);
+                    }
+                };
                 secStack.Children.Add(secCombo);
-                secStack.Children.Add(occBar);
+                secStack.Children.Add(occHost);
                 sectionControl = secStack;
 
                 var assignBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Assign Seat", "\uE73E", SemanticIconTone.Emerald, 11.5, 12, spacing: 5), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Padding = new Thickness(12, 5, 12, 5) };

@@ -550,7 +550,8 @@ public sealed record LoadChangePreviewEnvelope(
 public sealed record TransferCourseOptionDto(
     [property: JsonPropertyName("id")] int Id,
     [property: JsonPropertyName("code")] string Code,
-    [property: JsonPropertyName("title")] string Title)
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("is_current")] bool IsCurrent = false)
 {
     public string DisplayLabel => $"{Code} — {Title}";
 }
@@ -676,6 +677,23 @@ public sealed record BatchPreviewTermDto(
 
 public sealed record BatchPreviewEnvelope(
     [property: JsonPropertyName("data")] BatchPreviewDto? Data);
+
+public sealed record BatchExecutionResultItemDto(
+    [property: JsonPropertyName("student_id")] int StudentId,
+    [property: JsonPropertyName("student_name")] string? StudentName,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("enrollment_id")] int? EnrollmentId = null,
+    [property: JsonPropertyName("message")] string? Message = null);
+
+public sealed record BatchExecutionResultDto(
+    [property: JsonPropertyName("enrolled_count")] int EnrolledCount,
+    [property: JsonPropertyName("skipped_count")] int SkippedCount,
+    [property: JsonPropertyName("failed_count")] int FailedCount,
+    [property: JsonPropertyName("results")] List<BatchExecutionResultItemDto>? Results = null);
+
+public sealed record BatchExecutionEnvelope(
+    [property: JsonPropertyName("message")] string? Message,
+    [property: JsonPropertyName("data")] BatchExecutionResultDto? Data);
 
 // --- Request Payloads ---
 
@@ -940,6 +958,7 @@ public sealed record UpsertEnrollmentPeriodRequest(
 [JsonSerializable(typeof(TransferPreviewEnvelope))]
 [JsonSerializable(typeof(WaitlistSnapshotEnvelope))]
 [JsonSerializable(typeof(BatchPreviewEnvelope))]
+[JsonSerializable(typeof(BatchExecutionEnvelope))]
 [JsonSerializable(typeof(IntakeCalculateFeesRequest))]
 [JsonSerializable(typeof(CreateEnrollmentRequest))]
 [JsonSerializable(typeof(UpdateEnrollmentRequest))]

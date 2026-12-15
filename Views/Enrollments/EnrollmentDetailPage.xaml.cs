@@ -1,3 +1,4 @@
+using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Documents;
@@ -21,6 +22,7 @@ namespace KoAkademyDesktop.Views.Enrollments;
 public sealed partial class EnrollmentDetailPage : Page
 {
     private readonly EnrollmentManagementService _service;
+    private readonly AppSessionContext _session;
     private readonly DesktopDocumentService _documents;
     private readonly AppFeedbackService _feedback;
 
@@ -44,6 +46,7 @@ public sealed partial class EnrollmentDetailPage : Page
     {
         InitializeComponent();
         _service = App.Services.GetRequiredService<EnrollmentManagementService>();
+        _session = App.Services.GetRequiredService<AppSessionContext>();
         _documents = App.Services.GetRequiredService<DesktopDocumentService>();
         _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
@@ -55,7 +58,32 @@ public sealed partial class EnrollmentDetailPage : Page
         {
             if (_detail is not null)
             {
+                var savedNoReceipt = CashierNoReceiptToggle.IsOn;
+                var savedInvoice = CashierInvoiceBox.Text;
+                var savedReason = CashierReasonBox.Text;
+                var savedReg = CashierRegFeeBox.Value;
+                var savedTuition = CashierTuitionFeeBox.Value;
+                var savedMisc = CashierMiscFeeBox.Value;
+                var savedOthers = CashierOthersFeeBox.Value;
+                var savedSep = _separateFeeBoxes.ToDictionary(kv => kv.Key, kv => kv.Value.Text);
+
                 RenderDetail(_detail);
+
+                CashierNoReceiptToggle.IsOn = savedNoReceipt;
+                CashierInvoiceBox.Text = savedInvoice;
+                CashierReasonBox.Text = savedReason;
+                CashierRegFeeBox.Value = savedReg;
+                CashierTuitionFeeBox.Value = savedTuition;
+                CashierMiscFeeBox.Value = savedMisc;
+                CashierOthersFeeBox.Value = savedOthers;
+                foreach (var (k, v) in savedSep)
+                {
+                    if (_separateFeeBoxes.TryGetValue(k, out var box))
+                    {
+                        box.Text = v;
+                    }
+                }
+                UpdateCashierTotal();
             }
         };
     }
@@ -259,7 +287,9 @@ public sealed partial class EnrollmentDetailPage : Page
         EditEnrollmentButton.IsEnabled = canOperate && d.CanEditEnrollment;
         EditEnrollmentButton.Visibility = d.IsTrashed ? Visibility.Collapsed : Visibility.Visible;
         MenuReenrollNextTermItem.Visibility = !d.IsTrashed ? Visibility.Visible : Visibility.Collapsed;
-        MenuQuickEnrollItem.Visibility = canOperate && !d.IsCompleted ? Visibility.Visible : Visibility.Collapsed;
+        var isSuperAdmin = string.Equals(_session.User?.Role, "super_admin", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(_session.User?.Role, "developer", StringComparison.OrdinalIgnoreCase);
+        MenuQuickEnrollItem.Visibility = canOperate && !d.IsCompleted && isSuperAdmin ? Visibility.Visible : Visibility.Collapsed;
         MenuResendAssessmentItem.Visibility = canOperate ? Visibility.Visible : Visibility.Collapsed;
         DocPreviewAssessmentItem.IsEnabled = DocDirectDownloadAssessmentItem.IsEnabled = _documents.CanRenderAssessment(d);
         DocPreviewCorItem.IsEnabled = d.Documents?.CanDownloadCor ?? (d.IsCompleted && canOperate);
@@ -1631,9 +1661,20 @@ public sealed partial class EnrollmentDetailPage : Page
         if (_detail is null) return;
 
         var isNoReceipt = CashierNoReceiptToggle.IsOn;
+        var totalSettlement = Safe(CashierRegFeeBox.Value) + Safe(CashierTuitionFeeBox.Value) + Safe(CashierMiscFeeBox.Value) + Safe(CashierOthersFeeBox.Value);
         if (!isNoReceipt && string.IsNullOrWhiteSpace(CashierInvoiceBox.Text))
         {
             ShowFeedback(ApiResult<string>.Failure("Enter an Official Receipt / Invoice number, or enable Verify Without Receipt."));
+            return;
+        }
+        if (!isNoReceipt && totalSettlement <= 0)
+        {
+            ShowFeedback(ApiResult<string>.Failure("Enter a positive payment settlement amount before verifying payment."));
+            return;
+        }
+        if (!isNoReceipt && _separateFeeBoxes.Values.Any(b => string.IsNullOrWhiteSpace(b.Text)))
+        {
+            ShowFeedback(ApiResult<string>.Failure("Enter a receipt / reference number for every required separate-transaction fee."));
             return;
         }
         if (isNoReceipt && string.IsNullOrWhiteSpace(CashierReasonBox.Text))
@@ -2200,7 +2241,7 @@ public sealed partial class EnrollmentDetailPage : Page
         if (TransferSectionCombo.Items.Count > 0) TransferSectionCombo.SelectedIndex = 0;
 
         TransferCourseCombo.Items.Clear();
-        foreach (var c in _transferOptions.Courses ?? [])
+        foreach (var c in (_transferOptions.Courses ?? []).Where(c => !c.IsCurrent && !string.Equals(c.Id.ToString(), _detail.CourseId, StringComparison.OrdinalIgnoreCase)))
         {
             TransferCourseCombo.Items.Add(new ComboBoxItem { Content = c.DisplayLabel, Tag = c.Id });
         }

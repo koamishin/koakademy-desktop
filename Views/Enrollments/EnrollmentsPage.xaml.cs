@@ -57,8 +57,16 @@ public sealed partial class EnrollmentsPage : Page
         PreviewKeyDown += EnrollmentsPage_PreviewKeyDown;
     }
 
-    private void EnrollmentsPage_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    private async void EnrollmentsPage_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (e.Key == VirtualKey.F5 && !KeyboardTriageHelper.ShouldIgnoreTriageKey(XamlRoot))
+        {
+            e.Handled = true;
+            _enrollmentService.InvalidateCaches(includeOptions: false);
+            await LoadDataAsync(isSoftRefresh: true, bypassCache: true);
+            return;
+        }
+
         if (_isBoardView || _isMultiSelectMode || _items.Count == 0 || KeyboardTriageHelper.ShouldIgnoreTriageKey(XamlRoot))
         {
             return;
@@ -192,14 +200,22 @@ public sealed partial class EnrollmentsPage : Page
 
         _options = res.Data;
         _suppressProgramChange = true;
+        var priorCourseId = string.IsNullOrWhiteSpace(_selectedCourseId) ? "all" : _selectedCourseId;
         ProgramFilterComboBox.Items.Clear();
         ProgramFilterComboBox.Items.Add(new ComboBoxItem { Content = "All Programs", Tag = "all" });
+        var matchedIndex = 0;
+        var idx = 1;
         foreach (var course in _options.Courses ?? [])
         {
             ProgramFilterComboBox.Items.Add(new ComboBoxItem { Content = course.Code, Tag = course.Id });
+            if (string.Equals(course.Id, priorCourseId, StringComparison.OrdinalIgnoreCase))
+            {
+                matchedIndex = idx;
+            }
+            idx++;
         }
-        ProgramFilterComboBox.SelectedIndex = 0;
-        _selectedCourseId = "all";
+        ProgramFilterComboBox.SelectedIndex = matchedIndex;
+        _selectedCourseId = matchedIndex > 0 ? priorCourseId : "all";
         _suppressProgramChange = false;
     }
 
@@ -817,7 +833,7 @@ public sealed partial class EnrollmentsPage : Page
     }
 
     private void NewEnrollmentButton_Click(object sender, RoutedEventArgs e)
-        => Frame?.Navigate(typeof(EnrollmentCreatePage), _options);
+        => Frame?.Navigate(typeof(EnrollmentCreatePage), new EnrollmentCreateNavArgs(Options: _options));
 
     private void ConfigurePeriod_Click(object sender, RoutedEventArgs e)
         => Frame?.Navigate(typeof(EnrollmentPeriodPage));

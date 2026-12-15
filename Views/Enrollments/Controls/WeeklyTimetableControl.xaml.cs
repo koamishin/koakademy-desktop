@@ -220,9 +220,6 @@ public sealed partial class WeeklyTimetableControl : UserControl
             for (var sIdx = 0; sIdx < slots.Count; sIdx++)
             {
                 var slot = slots[sIdx];
-                var day = ScheduleConflictEngine.NormalizeDay(slot.Day);
-                if (!rawByDay.TryGetValue(day, out var bucket)) continue;
-
                 var startMin = ScheduleConflictEngine.ParseTimeToMinutes(slot.StartTime);
                 var endMin = ScheduleConflictEngine.ParseTimeToMinutes(slot.EndTime);
                 if (startMin < 0 || endMin <= startMin) continue;
@@ -231,36 +228,44 @@ public sealed partial class WeeklyTimetableControl : UserControl
                 var clampedEnd = Math.Min(MaxEndHour * 60, endMin);
                 if (clampedEnd <= clampedStart) continue;
 
-                if (clampedEnd > maxBlockEndMin)
+                var days = ScheduleConflictEngine.ExpandDays(slot.Day);
+                if (days.Count == 0) continue;
+
+                foreach (var day in days)
                 {
-                    maxBlockEndMin = clampedEnd;
+                    if (!rawByDay.TryGetValue(day, out var bucket)) continue;
+
+                    if (clampedEnd > maxBlockEndMin)
+                    {
+                        maxBlockEndMin = clampedEnd;
+                    }
+
+                    var hasConflict = slot.ChecksTimeConflicts && conflictSlotKeys.Contains($"{sub.SubjectKey}:{day}:{sIdx}");
+                    var roomLabel = slot.IsOnline
+                        ? (string.IsNullOrWhiteSpace(slot.DeliveryLabel) ? "Online" : slot.DeliveryLabel)
+                        : (string.IsNullOrWhiteSpace(slot.Room) ? sub.Section : slot.Room);
+
+                    bucket.Add(new ScheduleConflictEngine.RawDayBlock(
+                        Id: $"{sub.SubjectKey}-{day}-{sIdx}",
+                        SubjectKey: sub.SubjectKey,
+                        SubjectCode: sub.SubjectCode,
+                        SubjectTitle: sub.SubjectTitle,
+                        Section: sub.Section,
+                        Instructor: sub.Instructor,
+                        Day: day,
+                        StartMin: clampedStart,
+                        EndMin: clampedEnd,
+                        TimeLabel: $"{ScheduleConflictEngine.FormatCompactTime(startMin)}–{ScheduleConflictEngine.FormatCompactTime(endMin)}",
+                        RoomLabel: roomLabel,
+                        IsOnline: slot.IsOnline,
+                        ChecksConflicts: slot.ChecksTimeConflicts,
+                        HasConflict: hasConflict,
+                        PaletteIndex: sub.PaletteIndex,
+                        IsMuted: sub.IsMuted,
+                        SlotIndex: sIdx));
+
+                    placed++;
                 }
-
-                var hasConflict = slot.ChecksTimeConflicts && conflictSlotKeys.Contains($"{sub.SubjectKey}:{day}:{sIdx}");
-                var roomLabel = slot.IsOnline
-                    ? (string.IsNullOrWhiteSpace(slot.DeliveryLabel) ? "Online" : slot.DeliveryLabel)
-                    : (string.IsNullOrWhiteSpace(slot.Room) ? sub.Section : slot.Room);
-
-                bucket.Add(new ScheduleConflictEngine.RawDayBlock(
-                    Id: $"{sub.SubjectKey}-{day}-{sIdx}",
-                    SubjectKey: sub.SubjectKey,
-                    SubjectCode: sub.SubjectCode,
-                    SubjectTitle: sub.SubjectTitle,
-                    Section: sub.Section,
-                    Instructor: sub.Instructor,
-                    Day: day,
-                    StartMin: clampedStart,
-                    EndMin: clampedEnd,
-                    TimeLabel: $"{ScheduleConflictEngine.FormatCompactTime(startMin)}–{ScheduleConflictEngine.FormatCompactTime(endMin)}",
-                    RoomLabel: roomLabel,
-                    IsOnline: slot.IsOnline,
-                    ChecksConflicts: slot.ChecksTimeConflicts,
-                    HasConflict: hasConflict,
-                    PaletteIndex: sub.PaletteIndex,
-                    IsMuted: sub.IsMuted,
-                    SlotIndex: sIdx));
-
-                placed++;
             }
 
             if (placed > 0)

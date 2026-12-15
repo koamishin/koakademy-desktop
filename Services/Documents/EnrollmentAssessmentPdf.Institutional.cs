@@ -108,10 +108,24 @@ internal static partial class EnrollmentAssessmentPdf
             new XRect(left, 36, right - left, 13), XStringFormats.Center);
 
         var enrolled = !detail.IsCancelled && (detail.IsCompleted || string.Equals(detail.Status, "Enrolled", StringComparison.OrdinalIgnoreCase));
-        var status = demo ? "SAMPLE ASSESSMENT" : enrolled ? "OFFICIAL ASSESSMENT" : "PRELIMINARY ASSESSMENT";
+        var status = demo
+            ? "SAMPLE ASSESSMENT"
+            : detail.IsCancelled
+                ? "CANCELLED / VOID"
+                : enrolled
+                    ? "OFFICIAL ASSESSMENT"
+                    : "PRELIMINARY ASSESSMENT";
         var chip = new XRect(right - sideWidth, 24, sideWidth, 11);
-        var statusInk = enrolled && !demo ? XColor.FromArgb(3, 95, 47) : XColor.FromArgb(132, 77, 11);
-        var statusFill = enrolled && !demo ? XColor.FromArgb(225, 251, 232) : XColor.FromArgb(255, 246, 222);
+        var statusInk = detail.IsCancelled && !demo
+            ? XColor.FromArgb(165, 29, 45)
+            : enrolled && !demo
+                ? XColor.FromArgb(3, 95, 47)
+                : XColor.FromArgb(132, 77, 11);
+        var statusFill = detail.IsCancelled && !demo
+            ? XColor.FromArgb(253, 232, 232)
+            : enrolled && !demo
+                ? XColor.FromArgb(225, 251, 232)
+                : XColor.FromArgb(255, 246, 222);
         graphics.DrawRectangle(new XPen(statusInk, 0.55), new XSolidBrush(statusFill), chip);
         graphics.DrawString(status, new XFont("Arial", 6.2, XFontStyleEx.Bold), new XSolidBrush(statusInk), chip, XStringFormats.Center);
 
@@ -282,9 +296,12 @@ internal static partial class EnrollmentAssessmentPdf
 
         var tuition = MakeFeeBox(section, width, "Tuition Fee Details");
         AddFee(tuition, "Sub-Total (Tuition)", detail.GrossLectureFee);
-        var discount = string.IsNullOrWhiteSpace(detail.DiscountName) ? "" : $" · {detail.DiscountName}";
-        AddFee(tuition, $"Discount ({detail.Discount:0.##}%){discount}", -detail.DiscountAmount);
-        AddFee(tuition, "Total Tuition", detail.TotalLectures, bold: true);
+        if (detail.Discount > 0 || detail.DiscountAmount > 0)
+        {
+            var discount = string.IsNullOrWhiteSpace(detail.DiscountName) ? "" : $" · {detail.DiscountName}";
+            AddFee(tuition, $"Discount ({detail.Discount:0.##}%){discount}", -detail.DiscountAmount);
+        }
+        AddFee(tuition, "Net Lecture Tuition", detail.TotalLectures, bold: true);
 
         var fees = MakeFeeBox(section, width, "Additional Fees");
         AddAssessmentCharges(fees, detail);
@@ -300,8 +317,8 @@ internal static partial class EnrollmentAssessmentPdf
         if (detail.AdditionalFeesTotal != 0) AddFee(payment, "Additional Fees", detail.AdditionalFeesTotal);
         if (detail.AssessmentAdjustment != 0) AddFee(payment, "Finance Adjustment", detail.AssessmentAdjustment);
         AddFee(payment, "Total Amount", detail.OverallTuition, bold: true);
-        AddFee(payment, "Downpayment", detail.Downpayment);
-        if (Math.Abs(detail.TotalPaid - detail.Downpayment) >= 0.01)
+        AddFee(payment, "Required Downpayment", detail.Downpayment);
+        if (detail.TotalPaid > 0)
             AddFee(payment, "Total Payments Posted", detail.TotalPaid);
         var balance = AddFee(payment, "Balance", detail.Balance, bold: true);
         balance.Format.Font.Color = AssessmentBlue;

@@ -96,7 +96,15 @@ public sealed partial class QuickCreateStudentDialog : ContentDialog
                 return;
             }
 
-            var createdId = res.Data.CreatedId ?? studentNo ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(res.Data.CreatedId))
+            {
+                args.Cancel = true;
+                DialogErrorBar.Message = "Student was created but no numeric record ID was returned. Please search for the student manually.";
+                DialogErrorBar.IsOpen = true;
+                return;
+            }
+
+            var createdId = res.Data.CreatedId;
             var courseObj = _courses.FirstOrDefault(c => c.Id == courseIdStr);
             var fullName = string.Join(" ", new[] { first, MiddleNameBox.Text.Trim(), last }.Where(s => !string.IsNullOrWhiteSpace(s)));
             CreatedStudent = new EnrollmentStudentOptionDto(

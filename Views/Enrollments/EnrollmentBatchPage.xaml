@@ -79,8 +79,8 @@
                                 </Grid.ColumnDefinitions>
 
                                 <ComboBox x:Name="CourseComboBox" Grid.Column="0" HorizontalAlignment="Stretch" Header="Program / Course *" />
-                                <NumberBox x:Name="SourceYearBox" Grid.Column="1" Header="Source Year" Maximum="5" Minimum="1" SpinButtonPlacementMode="Compact" Value="1" />
-                                <NumberBox x:Name="TargetYearBox" Grid.Column="2" Header="Target Year" Maximum="5" Minimum="1" SpinButtonPlacementMode="Compact" Value="1" />
+                                <NumberBox x:Name="SourceYearBox" Grid.Column="1" Header="Source Year" Maximum="12" Minimum="1" SpinButtonPlacementMode="Compact" Value="1" />
+                                <NumberBox x:Name="TargetYearBox" Grid.Column="2" Header="Target Year" Maximum="12" Minimum="1" SpinButtonPlacementMode="Compact" Value="1" />
                                 <Button
                                     x:Name="LoadCohortButton"
                                     Grid.Column="3"

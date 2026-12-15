@@ -30,14 +30,33 @@ public sealed partial class EnrollmentPeriodPage : Page
         _feedback = App.Services.GetRequiredService<AppFeedbackService>();
 
         Loaded += EnrollmentPeriodPage_Loaded;
+        Unloaded += EnrollmentPeriodPage_Unloaded;
         ActualThemeChanged += (_, _) => UpdateLiveSummary();
     }
 
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);
 
+    private void EnrollmentPeriodPage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        _session.ContextChanged -= Session_ContextChanged;
+    }
+
+    private void Session_ContextChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(async () => await LoadPeriodAsync());
+    }
+
     private async void EnrollmentPeriodPage_Loaded(object sender, RoutedEventArgs e)
     {
+        _session.ContextChanged -= Session_ContextChanged;
+        _session.ContextChanged += Session_ContextChanged;
+        await LoadPeriodAsync();
+    }
+
+    private async Task LoadPeriodAsync()
+    {
         SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
+        _isLoadedFromServer = false;
         SaveButton.IsEnabled = false;
         using var loading = _feedback.BeginProgress("Loading Term Window", "Fetching enrollment period policy...");
 

@@ -239,12 +239,28 @@ internal static class EnrollmentCounterPdf
         AddLabelValue(r2.Cells[0], "PAYMENT METHOD", string.IsNullOrWhiteSpace(tx.PaymentMethod) ? "Cash" : tx.PaymentMethod);
         AddLabelValue(r2.Cells[1], "STATUS", string.IsNullOrWhiteSpace(tx.Status) ? "Paid" : tx.Status);
 
-        // Line-item table
+        // Line-item table (render itemized settlement breakdown when available)
         var ledger = MakeTable(section, Scale(contentWidth, [115, 25, 42]), ["Particulars / Description", "Type", "Amount"]);
         ledger.Columns[2].Format.Alignment = ParagraphAlignment.Right;
         var desc = string.IsNullOrWhiteSpace(tx.Description) ? $"Tuition & Assessment Payment ({detail.TermLabel})" : tx.Description;
         var txType = string.IsNullOrWhiteSpace(tx.TransactionType) ? "Tuition" : tx.TransactionType;
-        AddRow(ledger, desc, txType, Money(tx.Amount));
+        var hasBreakdown = tx.Settlements is not null &&
+            (tx.Settlements.RegistrationFee > 0 || tx.Settlements.TuitionFee > 0 || tx.Settlements.MiscelanousFee > 0 || tx.Settlements.Others > 0);
+        if (hasBreakdown && tx.Settlements is not null)
+        {
+            if (tx.Settlements.RegistrationFee > 0)
+                AddRow(ledger, "Registration Fee", txType, Money(tx.Settlements.RegistrationFee));
+            if (tx.Settlements.TuitionFee > 0)
+                AddRow(ledger, "Tuition Fee", txType, Money(tx.Settlements.TuitionFee));
+            if (tx.Settlements.MiscelanousFee > 0)
+                AddRow(ledger, "Miscellaneous Fee", txType, Money(tx.Settlements.MiscelanousFee));
+            if (tx.Settlements.Others > 0)
+                AddRow(ledger, "Other Fees", txType, Money(tx.Settlements.Others));
+        }
+        else
+        {
+            AddRow(ledger, desc, txType, Money(tx.Amount));
+        }
 
         var totalRow = AddRow(ledger, "TOTAL AMOUNT RECEIVED", "", Money(tx.Amount));
         totalRow.Format.Font.Bold = true;

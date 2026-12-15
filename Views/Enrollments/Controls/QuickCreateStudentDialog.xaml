@@ -74,6 +74,8 @@
                     <ComboBoxItem Content="3rd Year" Tag="3" />
                     <ComboBoxItem Content="4th Year" Tag="4" />
                     <ComboBoxItem Content="5th Year" Tag="5" />
+                    <ComboBoxItem Content="Grade 11 (SHS)" Tag="11" />
+                    <ComboBoxItem Content="Grade 12 (SHS)" Tag="12" />
                 </ComboBox>
                 <ComboBox x:Name="GenderCombo" Grid.Column="2" HorizontalAlignment="Stretch" Header="Gender" SelectedIndex="0">
                     <ComboBoxItem Content="Male" Tag="Male" />

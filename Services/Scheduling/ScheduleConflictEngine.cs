@@ -68,6 +68,71 @@ public static partial class ScheduleConflictEngine
     [GeneratedRegex(@"^(\d{1,2}):(\d{2})")]
     private static partial Regex Time24Regex();
 
+    public static IReadOnlyList<string> ExpandDays(string? day)
+    {
+        if (string.IsNullOrWhiteSpace(day))
+        {
+            return Array.Empty<string>();
+        }
+
+        var trimmed = day.Trim();
+        if (trimmed.IndexOfAny([',', '/', '&', '+']) >= 0)
+        {
+            return trimmed
+                .Split([',', '/', '&', '+'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .SelectMany(ExpandDays)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        var lower = trimmed.ToLowerInvariant();
+        var exact = lower switch
+        {
+            "m" or "mon" or "monday" => "Monday",
+            "t" or "tu" or "tue" or "tues" or "tuesday" => "Tuesday",
+            "w" or "wed" or "wednesday" => "Wednesday",
+            "th" or "thu" or "thur" or "thurs" or "thursday" => "Thursday",
+            "f" or "fri" or "friday" => "Friday",
+            "s" or "sa" or "sat" or "saturday" => "Saturday",
+            "su" or "sun" or "sunday" => "Sunday",
+            _ => null,
+        };
+        if (exact is not null)
+        {
+            return new[] { exact };
+        }
+
+        // Parse compact multi-day strings like "MWF", "TTh", "MTWThF", "MW", "TF"
+        if (System.Text.RegularExpressions.Regex.IsMatch(lower, @"^(?:th|su|tu|sa|m|t|w|f|s)+$"))
+        {
+            var results = new List<string>();
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(lower, @"th|su|tu|sa|m|t|w|f|s"))
+            {
+                var mapped = m.Value switch
+                {
+                    "m" => "Monday",
+                    "t" or "tu" => "Tuesday",
+                    "w" => "Wednesday",
+                    "th" => "Thursday",
+                    "f" => "Friday",
+                    "s" or "sa" => "Saturday",
+                    "su" => "Sunday",
+                    _ => null,
+                };
+                if (mapped is not null && !results.Contains(mapped, StringComparer.OrdinalIgnoreCase))
+                {
+                    results.Add(mapped);
+                }
+            }
+            if (results.Count > 0)
+            {
+                return results;
+            }
+        }
+
+        return new[] { NormalizeDay(trimmed) };
+    }
+
     public static string NormalizeDay(string? day)
     {
         if (string.IsNullOrWhiteSpace(day))
@@ -158,9 +223,10 @@ public static partial class ScheduleConflictEngine
             return null;
         }
 
-        var dayA = NormalizeDay(a.Day);
-        var dayB = NormalizeDay(b.Day);
-        if (string.IsNullOrEmpty(dayA) || !string.Equals(dayA, dayB, StringComparison.OrdinalIgnoreCase))
+        var daysA = ExpandDays(a.Day);
+        var daysB = ExpandDays(b.Day);
+        var sharedDay = daysA.FirstOrDefault(da => daysB.Contains(da, StringComparer.OrdinalIgnoreCase));
+        if (string.IsNullOrEmpty(sharedDay))
         {
             return null;
         }
@@ -178,7 +244,7 @@ public static partial class ScheduleConflictEngine
         var overlapEnd = Math.Min(endA, endB);
         if (overlapStart < overlapEnd)
         {
-            var shortDay = dayA.Length >= 3 ? dayA[..3] : dayA;
+            var shortDay = sharedDay.Length >= 3 ? sharedDay[..3] : sharedDay;
             return $"{shortDay} {FormatFullTime(overlapStart)}–{FormatFullTime(overlapEnd)}";
         }
 
@@ -204,15 +270,43 @@ public static partial class ScheduleConflictEngine
                     for (var sB = 0; sB < b.Schedules.Count; sB++)
                     {
                         var slotB = b.Schedules[sB];
-                        var overlap = SlotsOverlap(slotA, slotB);
-                        if (overlap is not null)
+                        if (!slotA.ChecksTimeConflicts || !slotB.ChecksTimeConflicts)
                         {
+                            continue;
+                        }
+
+                        var startA = ParseTimeToMinutes(slotA.StartTime);
+                        var endA = ParseTimeToMinutes(slotA.EndTime);
+                        var startB = ParseTimeToMinutes(slotB.StartTime);
+                        var endB = ParseTimeToMinutes(slotB.EndTime);
+                        if (startA < 0 || endA <= startA || startB < 0 || endB <= startB)
+                        {
+                            continue;
+                        }
+
+                        var overlapStart = Math.Max(startA, startB);
+                        var overlapEnd = Math.Min(endA, endB);
+                        if (overlapStart >= overlapEnd)
+                        {
+                            continue;
+                        }
+
+                        var daysB = ExpandDays(slotB.Day);
+                        foreach (var sharedDay in ExpandDays(slotA.Day))
+                        {
+                            if (!daysB.Contains(sharedDay, StringComparer.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
+
+                            var shortDay = sharedDay.Length >= 3 ? sharedDay[..3] : sharedDay;
+                            var overlap = $"{shortDay} {FormatFullTime(overlapStart)}–{FormatFullTime(overlapEnd)}";
                             found.Add(new ScheduleConflictDto(
                                 a.SubjectKey,
                                 a.SubjectCode,
                                 b.SubjectKey,
                                 b.SubjectCode,
-                                NormalizeDay(slotA.Day),
+                                sharedDay,
                                 overlap,
                                 sA,
                                 sB));

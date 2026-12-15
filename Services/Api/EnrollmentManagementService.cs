@@ -74,7 +74,7 @@ public sealed class EnrollmentManagementService
         GlobalQuickSearchService? quickSearch = null)
     {
         _http = http;
-        _http.Timeout = TimeSpan.FromSeconds(25);
+        _http.Timeout = TimeSpan.FromSeconds(90);
         _session = session;
         _cacheStore = cacheStore;
         _quickSearch = quickSearch;
@@ -543,7 +543,7 @@ public sealed class EnrollmentManagementService
 
     // --- Authentic Intake Procedure ---
 
-    public async Task<ApiResult<IntakeStudentContextDto>> GetIntakeStudentContextAsync(string studentId, CancellationToken ct = default)
+    public async Task<ApiResult<IntakeStudentContextDto>> GetIntakeStudentContextAsync(string studentId, string? schoolYear = null, int? semester = null, CancellationToken ct = default)
     {
         if (IsOfflinePreview)
         {
@@ -590,7 +590,13 @@ public sealed class EnrollmentManagementService
                 BillingConfiguration: new EnrollmentBillingConfigDto(2400, 3500, 3500, 550, 1200, "lecture_only", 0.5, "combined_units", "flat_subject")));
         }
 
-        var url = $"{BaseUrl}/api/v1/admin/enrollments/intake/student-context/{Uri.EscapeDataString(studentId)}";
+        var queryParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(schoolYear))
+            queryParts.Add($"school_year={Uri.EscapeDataString(schoolYear)}");
+        if (semester.HasValue && semester.Value > 0)
+            queryParts.Add($"semester={semester.Value}");
+        var query = queryParts.Count > 0 ? "?" + string.Join("&", queryParts) : string.Empty;
+        var url = $"{BaseUrl}/api/v1/admin/enrollments/intake/student-context/{Uri.EscapeDataString(studentId)}{query}";
         var res = await SendAsync(HttpMethod.Get, url, EnrollmentManagementJsonContext.Default.IntakeStudentContextEnvelope, null, null, ct);
         return res.IsSuccess && res.Data?.Data is not null
             ? ApiResult<IntakeStudentContextDto>.Success(res.Data.Data)
@@ -646,7 +652,7 @@ public sealed class EnrollmentManagementService
             : ApiResult<List<IntakeSubjectDto>>.Failure(res.ErrorMessage ?? "Unable to load curriculum subjects.", status: res.StatusCode);
     }
 
-    public async Task<ApiResult<List<IntakeSectionDto>>> GetIntakeSubjectSectionsAsync(string subjectId, string courseId, CancellationToken ct = default)
+    public async Task<ApiResult<List<IntakeSectionDto>>> GetIntakeSubjectSectionsAsync(string subjectId, string courseId, string? schoolYear = null, int? semester = null, CancellationToken ct = default)
     {
         if (IsOfflinePreview)
         {
@@ -715,6 +721,10 @@ public sealed class EnrollmentManagementService
         }
 
         var url = $"{BaseUrl}/api/v1/admin/enrollments/intake/subject-sections?subject_id={Uri.EscapeDataString(subjectId)}&course_id={Uri.EscapeDataString(courseId)}";
+        if (!string.IsNullOrWhiteSpace(schoolYear))
+            url += $"&school_year={Uri.EscapeDataString(schoolYear)}";
+        if (semester.HasValue && semester.Value > 0)
+            url += $"&semester={semester.Value}";
         var res = await SendAsync(HttpMethod.Get, url, EnrollmentManagementJsonContext.Default.IntakeSectionsEnvelope, null, null, ct);
         return res.IsSuccess
             ? ApiResult<List<IntakeSectionDto>>.Success(res.Data?.Data ?? [])
@@ -1948,8 +1958,30 @@ public sealed class EnrollmentManagementService
     {
         if (IsOfflinePreview) return ApiResult<string>.Success($"Batch enrolled {request.StudentIds.Count} student(s) (preview).");
         var url = $"{BaseUrl}/api/v1/admin/enrollments/batch";
-        var res = await SendAsync(HttpMethod.Post, url, EnrollmentManagementJsonContext.Default.ApiErrorResponse, request, EnrollmentManagementJsonContext.Default.BatchEnrollmentExecuteRequest, ct);
-        return res.IsSuccess ? ApiResult<string>.Success(res.Data?.Message ?? "Batch enrollment finished.") : ApiResult<string>.Failure(res.ErrorMessage ?? "Batch enrollment failed.", status: res.StatusCode);
+        var res = await SendAsync(HttpMethod.Post, url, EnrollmentManagementJsonContext.Default.BatchExecutionEnvelope, request, EnrollmentManagementJsonContext.Default.BatchEnrollmentExecuteRequest, ct);
+        if (!res.IsSuccess)
+            return ApiResult<string>.Failure(res.ErrorMessage ?? "Batch enrollment failed.", status: res.StatusCode);
+
+        var data = res.Data?.Data;
+        if (data is null)
+            return ApiResult<string>.Success(res.Data?.Message ?? "Batch enrollment finished.");
+
+        var summary = $"Enrolled {data.EnrolledCount}, skipped {data.SkippedCount}, failed {data.FailedCount}.";
+        var failures = data.Results?
+            .Where(r => string.Equals(r.Status, "failed", StringComparison.OrdinalIgnoreCase))
+            .Take(5)
+            .Select(r => $"{(string.IsNullOrWhiteSpace(r.StudentName) ? $"Student #{r.StudentId}" : r.StudentName)}: {r.Message}")
+            .ToList();
+
+        if (failures is { Count: > 0 })
+        {
+            var extra = data.FailedCount > failures.Count ? $" (+{data.FailedCount - failures.Count} more)" : string.Empty;
+            summary += $" Issues: {string.Join(" | ", failures)}{extra}";
+        }
+
+        return data.EnrolledCount == 0 && data.FailedCount > 0
+            ? ApiResult<string>.Failure(summary, status: res.StatusCode)
+            : ApiResult<string>.Success(summary);
     }
 
     public async Task<ApiResult<EnrollmentPeriodDto>> GetEnrollmentPeriodAsync(CancellationToken ct = default)
