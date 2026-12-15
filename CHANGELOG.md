@@ -4,6 +4,16 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.32.0] - 2026-12-15
+
+### Added
+- **Web-Portal-Matching Program/Course → Subject Assignment (`ClassDetailsEditorControl`, `AcademicsPage`, `ClassDetailPage`)**: Added a unified Fluent 2 class editor supporting College multi-select **Associated Programs / Courses** (`course_codes`) cascading into filtered multi-select **Associated Subjects** (`subject_ids`) with auto-generated editable `subject_code`, primary `subject_id`, unanimous year inference, and automatic fallback Year Level expansion for multi-year shared classes, plus **Senior High (SHS)** cascading **Track → Strand → Subject** and Grade Level pickers backed by `GET /api/v1/admin/records/classes-form-options` and `PATCH /api/v1/admin/records/classes/{classId}`.
+- **Auditable Schedule & Class Change History (`ClassDetailPage`)**: Surfaced live server-side Spatie `activity_log` and `class_schedule_changes` records directly inside the Class Dossier's **Schedule & Class Audit History** panel (showing `Created`, `Updated`, and `Deleted` badges, actor, timestamp, and change summary) alongside `Associated Programs` / `SHS Track & Strand` metadata in the dossier header and right operational rail.
+- **Redesigned Classes & Class Dossier Editing Experience**: Added a docked side-by-side Fluent 2 Quick Edit Inspector on `AcademicsPage` (with `Class Details` and `Schedule & Rooms` tabs, opaque slide-over fallback on narrower windows, and pinned `Save Changes` footer), a slide-in `Edit Class Details` drawer on `ClassDetailPage`, and expanded unit coverage in `ClassDossierSchedule.Tests` (86 checks).
+
+### Changed
+- **Streamlined Class Actions**: Removed the redundant `Enroll Student` header action in `ClassDetailPage` in favor of a primary `Edit Class` trigger, polished Dark & Light theme contrast on triage pills and drawer surfaces, and ensured Quick Edit opens cleanly scrolled to the top curriculum controls.
+
 ## [0.31.0] - 2026-12-15
 
 ### Added
