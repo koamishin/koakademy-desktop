@@ -4,6 +4,14 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.0] - 2026-12-15
+
+### Fixed
+- **Enrollment Intake, Edit, Batch & Term Propagation (`EnrollmentManagementService.cs`, `EnrollmentCreatePage.xaml.cs`, `EnrollmentEditPage.xaml.cs`, `EnrollmentBatchPage.xaml.cs`)**: Raised enrollment HTTP timeout to 90s, forwarded explicit `school_year` and `semester` parameters to student-context and section lookup endpoints, parsed full per-student batch execution results, preserved `₱0` miscellaneous fees, reloaded sections on program/semester changes, re-hydrated saved draft section schedules and timetables, wired `F5` refresh on `EnrollmentsPage`, and refreshed Period/Waitlist/Batch pages on campus or term switches.
+- **Compound Schedule Day Parsing & Timetable Plotting (`ScheduleConflictEngine.cs`, `WeeklyTimetableControl.xaml.cs`)**: Added `ExpandDays()` to parse compact and delimited multi-day strings (`MWF`, `TTh`, `M/W/F`, `Mon, Wed`) consistently across both conflict detection and Mon–Sat weekly timetable block plotting.
+- **SHS Grade 11/12 Support, Cashier Guardrails & Role Scoping (`QuickCreateStudentDialog.xaml`, `EnrollmentDetailPage.xaml.cs`, `EnrollmentBatchPage.xaml`)**: Added Grade 11 (SHS) and Grade 12 (SHS) support across Quick-Create Student, Batch Cohort, and Transfer year controls, restricted `Quick Enroll` to `super_admin`/`developer`, preserved cashier form state across theme changes, and enforced positive settlement and separate-fee receipt validation.
+- **Assessment & Official Receipt PDF Accuracy (`EnrollmentAssessmentPdf.Institutional.cs`, `EnrollmentCounterPdf.cs`)**: Stamped cancelled assessments with a `CANCELLED / VOID` badge, suppressed `Discount (0%)` lines, surfaced `Total Payments Posted` whenever payments exist, and rendered itemized settlement breakdowns on official counter receipts.
+
 ## [0.33.0] - 2026-12-15
 
 ### Added
