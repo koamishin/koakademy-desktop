@@ -4,6 +4,18 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.30.0] - 2026-12-15
+
+### Added
+- **Fluent Action Deck Checklist Workspace (`StudentDetailPage`)**: Redesigned the student Checklist & Grades workflow into a calm Fluent 2 Action Deck featuring a pinned 5-item workspace Pivot bar, a collapsed-by-default contextual Action Banner & Term Publishing/Clearance Drawer, a 3-tile KPI ribbon (`Overall GWA` with visual counted-vs-excluded proportion bar and collapsible inline `Math` preview, `Progress` circular ring gauge, and interactive `Portal Visibility Filter` pills), fused Year GWA inside the year tabs bar, inline per-semester Publish/Clearance actions, and crisp left status rails.
+- **Desktop Grading & Grade Release Policy Settings (`SettingsPage`)**: Added a dedicated **Grading & Release** settings category backed by `/api/v1/admin/settings/grading` so admins can configure Manual Publish vs. Direct Visibility, Clearance Requirements, Partial/Force Publish, Active Grade Holds enforcement, GWA formulas, and school-configured Excluded Keywords (such as `NSTP`) directly from Desktop without leaving the app.
+- **Transparent GWA Calculation Breakdown (`GwaBreakdownDialog` & `ChecklistGwa`)**: Added interactive step-by-step GWA breakdown dialogs showing the exact weighted sum, divisor, per-subject `Grade × Units = Contribution` rows, and explicit callouts distinguishing school-configured keyword/subject exclusions (such as `NSTP`) from hardcoded behavior — with 35 automated checks in `ChecklistGwa.Tests`.
+- **Full Grading, Publishing, Clearance & Policy Auditability**: Recorded local workstation audit entries via `WorkstationActivityService` for every checklist grade edit, term clearance change, publish/force-publish, unpublish, notification retry, and grading/release policy save, paired with live server-side Spatie `activity_log` records surfaced directly inside the Student **Audit Trail** tab and linked from the Release Drawer.
+
+### Changed
+- **Simplified & Calmed Checklist Visual Hierarchy**: Eliminated redundant clearance banners, hid zero-count visibility filter chips until needed, stripped noisy `Subject:` prefixes from missing-grade summaries with `+N more` overflow + full hover tooltips, fused Year GWA cleanly into the year tabs bar, and calmed default `Internal` and `Passed` row styles so `Admin Grade`, `Student Sees`, and `Excl. ("NSTP")` stand out at a glance.
+- **Actionable Post-Save Guidance (`ChecklistSubjectEditorDialog`)**: Added clear live workflow hints showing whether a saved grade is immediately visible, held as an unpublished draft, or waiting on semester clearance — plus direct shortcuts to open Grading & Release Policy or publish the term.
+
 ## [0.29.0] - 2026-12-14
 
 ### Added
