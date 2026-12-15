@@ -382,6 +382,14 @@ public sealed record GradingPolicyBandDto(
     [property: JsonPropertyName("color")] string? Color = null,
     [property: JsonPropertyName("sort_order")] int SortOrder = 0);
 
+public sealed record GradingPolicyComponentDto(
+    [property: JsonPropertyName("id")] string? Id = null,
+    [property: JsonPropertyName("key")] string Key = "",
+    [property: JsonPropertyName("label")] string Label = "",
+    [property: JsonPropertyName("weight")] double Weight = 0,
+    [property: JsonPropertyName("required")] bool Required = true,
+    [property: JsonPropertyName("sort_order")] int SortOrder = 0);
+
 public sealed record GradingPolicyConfigDto(
     [property: JsonPropertyName("name")] string? Name = null,
     [property: JsonPropertyName("input_type")] string InputType = "numeric",
@@ -406,7 +414,10 @@ public sealed record GradingPolicyConfigDto(
     [property: JsonPropertyName("transferee_conversion_method")] string TransfereeConversionMethod = "formula",
     [property: JsonPropertyName("excluded_keywords")] List<string>? ExcludedKeywords = null,
     [property: JsonPropertyName("excluded_subject_ids")] List<int>? ExcludedSubjectIds = null,
-    [property: JsonPropertyName("bands")] List<GradingPolicyBandDto>? Bands = null);
+    [property: JsonPropertyName("bands")] List<GradingPolicyBandDto>? Bands = null,
+    [property: JsonPropertyName("components")] List<GradingPolicyComponentDto>? Components = null,
+    [property: JsonPropertyName("policy_version_id")] int? PolicyVersionId = null,
+    [property: JsonPropertyName("policy_version")] int? PolicyVersion = null);
 
 public sealed record StudentSubjectVisibilityDto(
     [property: JsonPropertyName("state")] string State,

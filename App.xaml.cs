@@ -101,6 +101,10 @@ public partial class App : Application
             .AddHttpMessageHandler<SecureApiDelegatingHandler>()
             .AddHttpMessageHandler<ConditionalGetEtagHandler>()
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddHttpClient<GradingSettingsService>()
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<SecureConnectionService>().GetSharedSocketsHandler())
+            .AddHttpMessageHandler<SecureApiDelegatingHandler>()
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddSingleton<DocumentOcrService>();
         services.AddHttpClient("GitHubUpdates");
         services.AddHttpClient("ServerBranding");

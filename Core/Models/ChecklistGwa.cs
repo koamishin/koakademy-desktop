@@ -31,7 +31,54 @@ internal sealed record ChecklistGwaPolicy(
     string TransfereeConversionMethod = "formula",
     IReadOnlyList<string>? ExcludedKeywords = null,
     IReadOnlyList<int>? ExcludedSubjectIds = null,
-    IReadOnlyList<ChecklistGwaBand>? Bands = null);
+    IReadOnlyList<ChecklistGwaBand>? Bands = null,
+    string? PolicyName = null,
+    int? PolicyVersion = null,
+    string RetakeStrategy = "latest");
+
+internal sealed record ChecklistGwaExclusionMatch(
+    string Kind,
+    string? Keyword,
+    string ShortLabel,
+    string Reason);
+
+internal sealed record ChecklistGwaBreakdownRow(
+    string Code,
+    string Title,
+    double Units,
+    string? RawGrade,
+    double? EffectiveScore,
+    string? ScoreNote,
+    double WeightUsed,
+    double? Contribution,
+    string Category,
+    string BadgeLabel,
+    string Reason,
+    string? Outcome);
+
+internal sealed record ChecklistGwaBreakdownRule(
+    string Label,
+    string Value,
+    bool IsHighlight = false);
+
+internal sealed record ChecklistGwaBreakdown(
+    ChecklistGwaSummary Summary,
+    double WeightedSum,
+    double Divisor,
+    string DivisorLabel,
+    double? RawGwa,
+    string Formula,
+    string FormulaLabel,
+    string FormulaExpression,
+    string PolicyName,
+    int? PolicyVersion,
+    IReadOnlyList<string> ExcludedKeywords,
+    int ExcludedSubjectIdsCount,
+    IReadOnlyList<ChecklistGwaBreakdownRule> ActiveRules,
+    IReadOnlyList<ChecklistGwaBreakdownRow> IncludedRows,
+    IReadOnlyList<ChecklistGwaBreakdownRow> ExcludedPolicyRows,
+    IReadOnlyList<ChecklistGwaBreakdownRow> ExcludedStatusRows,
+    IReadOnlyList<ChecklistGwaBreakdownRow> PendingRows);
 
 internal sealed record ChecklistGwaSubjectInput(
     string? SubjectId,
@@ -124,6 +171,28 @@ internal static class ChecklistGwa
         return totalUnits > 0 ? (double)Math.Round(weightedSum / totalUnits, 2, MidpointRounding.AwayFromZero) : null;
     }
 
+    internal static string? FindMatchedExcludedKeyword(ChecklistGwaSubjectInput item, ChecklistGwaPolicy? policy)
+    {
+        if (policy?.ExcludedKeywords is not { Count: > 0 } keywords)
+            return null;
+
+        var haystack = $"{item.Code ?? string.Empty} {item.Title ?? string.Empty}".Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(haystack))
+            return null;
+
+        foreach (var kw in keywords)
+        {
+            var trimmed = kw?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed)
+                && haystack.Contains(trimmed.ToLowerInvariant(), StringComparison.Ordinal))
+            {
+                return trimmed;
+            }
+        }
+
+        return null;
+    }
+
     internal static bool IsExcludedFromGwa(ChecklistGwaSubjectInput item, ChecklistGwaPolicy? policy)
     {
         if (policy is null)
@@ -136,21 +205,79 @@ internal static class ChecklistGwa
             return true;
         }
 
-        if (policy.ExcludedKeywords is { Count: > 0 } keywords)
+        return FindMatchedExcludedKeyword(item, policy) is not null;
+    }
+
+    internal static ChecklistGwaExclusionMatch? GetExclusionMatch(ChecklistGwaSubjectInput item, ChecklistGwaPolicy? policy)
+    {
+        var includeCredited = policy?.IncludeCreditedInGwa ?? true;
+        var excludeZeroUnits = policy?.ExcludeZeroUnitSubjects ?? true;
+
+        if (policy?.ExcludedSubjectIds is { Count: > 0 } excludedIds
+            && int.TryParse(item.SubjectId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sid)
+            && excludedIds.Contains(sid))
         {
-            var haystack = $"{item.Code ?? string.Empty} {item.Title ?? string.Empty}".Trim().ToLowerInvariant();
-            if (!string.IsNullOrWhiteSpace(haystack))
-            {
-                foreach (var kw in keywords)
-                {
-                    var needle = kw?.Trim().ToLowerInvariant();
-                    if (!string.IsNullOrWhiteSpace(needle) && haystack.Contains(needle, StringComparison.Ordinal))
-                        return true;
-                }
-            }
+            return new ChecklistGwaExclusionMatch(
+                Kind: "excluded_subject",
+                Keyword: null,
+                ShortLabel: "Excluded by policy",
+                Reason: "Explicitly exempted in your school's Grading Policy subject exclusions (configured setting, not hardcoded).");
         }
 
-        return false;
+        if (FindMatchedExcludedKeyword(item, policy) is { } matchedKeyword)
+        {
+            return new ChecklistGwaExclusionMatch(
+                Kind: "excluded_keyword",
+                Keyword: matchedKeyword,
+                ShortLabel: $"Excl. (\"{matchedKeyword}\")",
+                Reason: $"Excluded because \"{matchedKeyword}\" is listed in your school's Grading Policy keyword exclusions (configured setting, not hardcoded).");
+        }
+
+        if (string.Equals(item.Classification, "non_credited", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ChecklistGwaExclusionMatch(
+                Kind: "non_credited",
+                Keyword: null,
+                ShortLabel: "Non-credited",
+                Reason: "Non-credited external subjects are recorded for reference only and do not count toward GWA.");
+        }
+
+        if (string.Equals(item.Classification, "credited", StringComparison.OrdinalIgnoreCase) && !includeCredited)
+        {
+            return new ChecklistGwaExclusionMatch(
+                Kind: "credited_disabled",
+                Keyword: null,
+                ShortLabel: "Credited excl.",
+                Reason: "Excluded because your school's Grading Policy has \"Include credited / transfer subjects\" turned OFF.");
+        }
+
+        var units = ValidUnits(item.Units) ?? 0m;
+        if (excludeZeroUnits && units <= 0m)
+        {
+            return new ChecklistGwaExclusionMatch(
+                Kind: "zero_units",
+                Keyword: null,
+                ShortLabel: "0 units",
+                Reason: "Excluded because this subject has 0 units and your school's Grading Policy excludes 0-unit subjects.");
+        }
+
+        return null;
+    }
+
+    internal static string BuildFormulaTooltip(ChecklistGwaPolicy? policy)
+    {
+        var formula = policy?.GwaFormula ?? "weighted_units";
+        var expr = formula.ToLowerInvariant() switch
+        {
+            "unweighted" => "Unweighted Mean: sum(Grade) / subject count",
+            "weighted_subjects" => "Weighted by Units / Subjects: sum(Grade x Units) / subject count",
+            _ => "Standard Weighted (Units): sum(Grade x Units) / sum(Graded Units)",
+        };
+        var keywords = (policy?.ExcludedKeywords ?? []).Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k.Trim()).ToList();
+        var exclNote = keywords.Count > 0
+            ? $" | Configured exclusions: {string.Join(", ", keywords)} (not hardcoded)"
+            : string.Empty;
+        return $"{expr}{exclNote}. Click 'How it's calculated' to see every included and excluded subject.";
     }
 
     internal static bool IsTransfereeDecimalGrade(decimal numericGrade, string? classification, ChecklistGwaPolicy? policy)
@@ -407,7 +534,7 @@ internal static class ChecklistGwa
         return units;
     }
 
-    internal static ChecklistGwaSummary ComputeSummary(
+    internal static ChecklistGwaBreakdown ComputeBreakdown(
         IEnumerable<ChecklistGwaSubjectInput> subjects,
         ChecklistGwaPolicy? policy = null)
     {
@@ -433,13 +560,42 @@ internal static class ChecklistGwa
         var gwaEligibleCount = 0;
         var excludedFromGwaCount = 0;
 
+        var includedRows = new List<ChecklistGwaBreakdownRow>();
+        var excludedPolicyRows = new List<ChecklistGwaBreakdownRow>();
+        var excludedStatusRows = new List<ChecklistGwaBreakdownRow>();
+        var pendingRows = new List<ChecklistGwaBreakdownRow>();
+
+        var idx = 0;
         foreach (var item in subjects)
         {
+            idx++;
+            var code = !string.IsNullOrWhiteSpace(item.Code) ? item.Code.Trim() : $"SUBJ-{idx}";
+            var title = !string.IsNullOrWhiteSpace(item.Title) ? item.Title.Trim() : code;
+            var rawGradeToken = HasRecordedToken(item.GradeSymbol)
+                ? item.GradeSymbol!.Trim()
+                : (HasRecordedToken(item.Grade) ? item.Grade!.Trim() : null);
+
             if (string.Equals(item.Classification, "non_credited", StringComparison.OrdinalIgnoreCase))
+            {
+                excludedPolicyRows.Add(new ChecklistGwaBreakdownRow(
+                    Code: code,
+                    Title: title,
+                    Units: Math.Max(0, double.IsFinite(item.Units) ? item.Units : 0),
+                    RawGrade: rawGradeToken,
+                    EffectiveScore: null,
+                    ScoreNote: null,
+                    WeightUsed: 0,
+                    Contribution: null,
+                    Category: "excluded_policy",
+                    BadgeLabel: "Non-credited",
+                    Reason: "Non-credited external subjects are recorded for reference only and do not count toward GWA.",
+                    Outcome: item.GradeOutcome));
                 continue;
+            }
 
             var validUnits = ValidUnits(item.Units);
             var units = validUnits ?? 0m;
+            var unitsDouble = (double)units;
 
             // Always include every curriculum subject in checklist totals & earned units.
             totalSubjects++;
@@ -457,22 +613,24 @@ internal static class ChecklistGwa
                 earnedUnits += earned;
             }
 
-            // GWA calculation respects school grading policy exclusions and rules.
-            if (IsExcludedFromGwa(item, policy))
+            // Policy exclusions (keyword, explicit subject ID, credited disabled, 0-unit).
+            var exclusion = GetExclusionMatch(item, policy);
+            if (exclusion is not null)
             {
                 excludedFromGwaCount++;
-                continue;
-            }
-
-            if (string.Equals(item.Classification, "credited", StringComparison.OrdinalIgnoreCase) && !includeCredited)
-            {
-                excludedFromGwaCount++;
-                continue;
-            }
-
-            if (excludeZeroUnits && units <= 0m)
-            {
-                excludedFromGwaCount++;
+                excludedPolicyRows.Add(new ChecklistGwaBreakdownRow(
+                    Code: code,
+                    Title: title,
+                    Units: unitsDouble,
+                    RawGrade: rawGradeToken,
+                    EffectiveScore: null,
+                    ScoreNote: null,
+                    WeightUsed: 0,
+                    Contribution: null,
+                    Category: "excluded_policy",
+                    BadgeLabel: exclusion.ShortLabel,
+                    Reason: exclusion.Reason,
+                    Outcome: outcome));
                 continue;
             }
 
@@ -483,25 +641,65 @@ internal static class ChecklistGwa
             }
 
             if (outcome is "dropped" or "non_credit")
+            {
+                var numericCheck = NumericGrade(item.Grade, item.GradeSymbol);
+                var isZeroDrop = outcome == "dropped" && policy?.ZeroIsDropped == true && numericCheck == 0m;
+                excludedStatusRows.Add(new ChecklistGwaBreakdownRow(
+                    Code: code,
+                    Title: title,
+                    Units: unitsDouble,
+                    RawGrade: rawGradeToken,
+                    EffectiveScore: null,
+                    ScoreNote: null,
+                    WeightUsed: 0,
+                    Contribution: null,
+                    Category: "excluded_status",
+                    BadgeLabel: outcome == "non_credit" ? "Non-credit band" : "Dropped",
+                    Reason: outcome == "non_credit"
+                        ? "Not counted because this grade maps to a Non-credit achievement band in the active Grading Policy."
+                        : isZeroDrop
+                            ? "Not counted because grade 0 is treated as Dropped under the active Grading Policy."
+                            : "Dropped and withdrawn subjects are excluded from GWA.",
+                    Outcome: outcome));
                 continue;
+            }
+
             if (outcome == "incomplete" && !string.Equals(treatIncompleteAs, "fail", StringComparison.OrdinalIgnoreCase))
+            {
+                excludedStatusRows.Add(new ChecklistGwaBreakdownRow(
+                    Code: code,
+                    Title: title,
+                    Units: unitsDouble,
+                    RawGrade: rawGradeToken,
+                    EffectiveScore: null,
+                    ScoreNote: null,
+                    WeightUsed: 0,
+                    Contribution: null,
+                    Category: "excluded_status",
+                    BadgeLabel: "Incomplete (INC)",
+                    Reason: "Not counted because Incomplete (INC) grades are excluded until completed under the active Grading Policy.",
+                    Outcome: outcome));
                 continue;
+            }
 
             var numericGrade = NumericGrade(item.Grade, item.GradeSymbol);
             var band = ResolveBand(item.Grade, item.GradeSymbol, item.Classification, policy);
             var isTransfereeDecimal = numericGrade is { } ng && IsTransfereeDecimalGrade(ng, item.Classification, policy);
 
             decimal? gradeValue = null;
+            string? scoreNote = null;
             if (string.Equals(metric, "quality_points", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(inputType, "symbol", StringComparison.OrdinalIgnoreCase))
             {
                 if (TryParseGrade(item.GradeQualityPoints, out var qp))
                 {
                     gradeValue = qp;
+                    scoreNote = rawGradeToken is not null ? $"Quality points for {rawGradeToken}" : "Band quality points";
                 }
                 else if (band?.QualityPoints is { } bandQp && double.IsFinite(bandQp))
                 {
                     gradeValue = (decimal)bandQp;
+                    scoreNote = rawGradeToken is not null ? $"Quality points for {rawGradeToken}" : "Band quality points";
                 }
                 else if (numericGrade is { } n && !isTransfereeDecimal)
                 {
@@ -512,6 +710,7 @@ internal static class ChecklistGwa
             {
                 var (_, equivalent) = ConvertTransfereePointToPercentage(tGrade, policy);
                 gradeValue = equivalent;
+                scoreNote = $"Transferee {tGrade.ToString("0.##", CultureInfo.InvariantCulture)} \u2192 {equivalent.ToString("0.##", CultureInfo.InvariantCulture)}% eq.";
             }
             else if (numericGrade is { } directGrade)
             {
@@ -523,47 +722,98 @@ internal static class ChecklistGwa
             }
 
             if (gradeValue is null)
+            {
+                pendingRows.Add(new ChecklistGwaBreakdownRow(
+                    Code: code,
+                    Title: title,
+                    Units: unitsDouble,
+                    RawGrade: rawGradeToken,
+                    EffectiveScore: null,
+                    ScoreNote: null,
+                    WeightUsed: 0,
+                    Contribution: null,
+                    Category: "pending",
+                    BadgeLabel: rawGradeToken is not null ? "Non-numeric grade" : (item.IsEnrolled ? "Pending grade" : "Not taken"),
+                    Reason: rawGradeToken is not null
+                        ? $"Grade \"{rawGradeToken}\" has no numeric or quality-point value configured for GWA."
+                        : item.IsEnrolled
+                            ? "Enrolled, but no numeric grade is recorded yet."
+                            : "Subject not taken or graded yet.",
+                    Outcome: outcome));
                 continue;
+            }
 
             if (!includeFailed && outcome != "pass")
+            {
+                excludedStatusRows.Add(new ChecklistGwaBreakdownRow(
+                    Code: code,
+                    Title: title,
+                    Units: unitsDouble,
+                    RawGrade: rawGradeToken,
+                    EffectiveScore: (double)gradeValue.Value,
+                    ScoreNote: scoreNote,
+                    WeightUsed: 0,
+                    Contribution: null,
+                    Category: "excluded_status",
+                    BadgeLabel: "Failed (excl.)",
+                    Reason: "Not counted because your school's Grading Policy has \"Include failed grades in GWA\" turned OFF.",
+                    Outcome: outcome ?? "fail"));
                 continue;
-
-            if (string.Equals(formula, "unweighted", StringComparison.OrdinalIgnoreCase))
-            {
-                weightedSum += gradeValue.Value;
-            }
-            else
-            {
-                weightedSum += gradeValue.Value * units;
             }
 
+            var isUnweighted = string.Equals(formula, "unweighted", StringComparison.OrdinalIgnoreCase);
+            var contribution = isUnweighted ? gradeValue.Value : gradeValue.Value * units;
+            weightedSum += contribution;
             gwaGradedUnits += units;
             gwaGradedCount++;
+
+            includedRows.Add(new ChecklistGwaBreakdownRow(
+                Code: code,
+                Title: title,
+                Units: unitsDouble,
+                RawGrade: rawGradeToken ?? gradeValue.Value.ToString("0.##", CultureInfo.InvariantCulture),
+                EffectiveScore: (double)gradeValue.Value,
+                ScoreNote: scoreNote,
+                WeightUsed: isUnweighted ? 1.0 : unitsDouble,
+                Contribution: (double)contribution,
+                Category: "included",
+                BadgeLabel: "Included",
+                Reason: isUnweighted
+                    ? $"Counted with equal weight ({gradeValue.Value.ToString("0.##", CultureInfo.InvariantCulture)})."
+                    : $"{gradeValue.Value.ToString("0.##", CultureInfo.InvariantCulture)} \u00D7 {unitsDouble:0.##}u = {contribution.ToString("0.##", CultureInfo.InvariantCulture)}",
+                Outcome: outcome));
         }
 
         decimal divisor;
+        string divisorLabel;
         if (string.Equals(formula, "weighted_units", StringComparison.OrdinalIgnoreCase))
         {
             divisor = gwaGradedUnits;
+            divisorLabel = $"{(double)gwaGradedUnits:0.##} graded unit{(gwaGradedUnits == 1m ? "" : "s")}";
         }
         else if (string.Equals(divisorBasis, "graded_subjects", StringComparison.OrdinalIgnoreCase))
         {
             divisor = gwaGradedCount;
+            divisorLabel = $"{gwaGradedCount} graded subject{(gwaGradedCount == 1 ? "" : "s")}";
         }
         else if (string.Equals(divisorBasis, "curriculum_subjects", StringComparison.OrdinalIgnoreCase))
         {
             divisor = gwaEligibleCount;
+            divisorLabel = $"{gwaEligibleCount} curriculum subject{(gwaEligibleCount == 1 ? "" : "s")}";
         }
         else
         {
-            divisor = gwaEnrolledCount > 0 ? gwaEnrolledCount : gwaGradedCount;
+            var enrolledOrGraded = gwaEnrolledCount > 0 ? gwaEnrolledCount : gwaGradedCount;
+            divisor = enrolledOrGraded;
+            divisorLabel = $"{enrolledOrGraded} enrolled subject{(enrolledOrGraded == 1 ? "" : "s")}";
         }
 
+        double? rawGwa = divisor > 0m && gwaGradedCount > 0 ? (double)(weightedSum / divisor) : null;
         double? gwa = divisor > 0m && gwaGradedCount > 0
             ? (double)Math.Round(weightedSum / divisor, decimalPlaces, MidpointRounding.AwayFromZero)
             : null;
 
-        return new ChecklistGwaSummary(
+        var summary = new ChecklistGwaSummary(
             Gwa: gwa,
             GradedCount: gradedSubjects,
             TotalCount: totalSubjects,
@@ -571,7 +821,84 @@ internal static class ChecklistGwa
             TotalUnits: (double)Math.Round(totalUnits, 2, MidpointRounding.AwayFromZero),
             ExcludedFromGwaCount: excludedFromGwaCount,
             DecimalPlaces: decimalPlaces);
+
+        var formulaLabel = formula.ToLowerInvariant() switch
+        {
+            "unweighted" => "Unweighted Mean",
+            "weighted_subjects" => "Weighted by Units \u00F7 Subjects",
+            _ => "Standard Weighted (by Units)",
+        };
+        var formulaExpression = formula.ToLowerInvariant() switch
+        {
+            "unweighted" => "\u03A3(Grade) \u00F7 Subject Count",
+            "weighted_subjects" => "\u03A3(Grade \u00D7 Units) \u00F7 Subject Count",
+            _ => "\u03A3(Grade \u00D7 Units) \u00F7 \u03A3(Graded Units)",
+        };
+
+        var excludedKeywords = (policy?.ExcludedKeywords ?? [])
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Select(k => k.Trim())
+            .ToList();
+        var excludedSubjectIdsCount = policy?.ExcludedSubjectIds?.Count ?? 0;
+
+        var retakeLabel = (policy?.RetakeStrategy ?? "latest").ToLowerInvariant() switch
+        {
+            "highest" => "Highest / best attempt used",
+            "first" => "First graded attempt kept",
+            "all" => "All attempts counted",
+            _ => "Latest attempt replaces prior",
+        };
+        var directionLabel = string.Equals(policy?.Direction, "lower_is_better", StringComparison.OrdinalIgnoreCase)
+            ? "lower is better"
+            : "higher is better";
+
+        var rules = new List<ChecklistGwaBreakdownRule>
+        {
+            new("Formula", $"{formulaLabel} ({formulaExpression})"),
+            new("Grade Metric", string.Equals(metric, "quality_points", StringComparison.OrdinalIgnoreCase) || string.Equals(inputType, "symbol", StringComparison.OrdinalIgnoreCase)
+                ? "Band Quality Points"
+                : $"Numeric Grade ({policy?.NumericMin ?? 0}\u2013{policy?.NumericMax ?? 100}, {directionLabel})"),
+            new("Retakes", retakeLabel),
+            new("Failed Grades", includeFailed ? "Included in GWA" : "Excluded from GWA", IsHighlight: !includeFailed),
+            new("Credited Subjects", includeCredited ? "Included in GWA" : "Excluded from GWA", IsHighlight: !includeCredited),
+            new("Incomplete (INC)", string.Equals(treatIncompleteAs, "fail", StringComparison.OrdinalIgnoreCase) ? "Treated as failing" : "Excluded until completed"),
+            new("0-Unit Subjects", excludeZeroUnits ? "Excluded from GWA" : "Included"),
+            new("Keyword Exclusions", excludedKeywords.Count > 0
+                ? $"{string.Join(", ", excludedKeywords)} (configured in Grading Policy)"
+                : "None configured", IsHighlight: excludedKeywords.Count > 0),
+        };
+        if (excludedSubjectIdsCount > 0)
+        {
+            rules.Add(new ChecklistGwaBreakdownRule(
+                "Subject Exclusions",
+                $"{excludedSubjectIdsCount} specific subject{(excludedSubjectIdsCount == 1 ? "" : "s")} exempted in Grading Policy",
+                IsHighlight: true));
+        }
+
+        return new ChecklistGwaBreakdown(
+            Summary: summary,
+            WeightedSum: (double)weightedSum,
+            Divisor: (double)divisor,
+            DivisorLabel: divisorLabel,
+            RawGwa: rawGwa,
+            Formula: formula,
+            FormulaLabel: formulaLabel,
+            FormulaExpression: formulaExpression,
+            PolicyName: string.IsNullOrWhiteSpace(policy?.PolicyName) ? "School Grading Policy" : policy!.PolicyName!,
+            PolicyVersion: policy?.PolicyVersion,
+            ExcludedKeywords: excludedKeywords,
+            ExcludedSubjectIdsCount: excludedSubjectIdsCount,
+            ActiveRules: rules,
+            IncludedRows: includedRows,
+            ExcludedPolicyRows: excludedPolicyRows,
+            ExcludedStatusRows: excludedStatusRows,
+            PendingRows: pendingRows);
     }
+
+    internal static ChecklistGwaSummary ComputeSummary(
+        IEnumerable<ChecklistGwaSubjectInput> subjects,
+        ChecklistGwaPolicy? policy = null) =>
+        ComputeBreakdown(subjects, policy).Summary;
 
     private static bool HasRecordedToken(string? value)
     {

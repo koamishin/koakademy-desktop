@@ -95,3 +95,17 @@ Expect("Passed college row displays full units", 3.0,
     ChecklistGwa.DisplayUnits(3, "90", null, "pass", "Completed", "internal", isCollege: true, nstpPolicy));
 Expect("Failed SHS row preserves units", 3.0,
     ChecklistGwa.DisplayUnits(3, "65", null, "fail", "Failed", "internal", isCollege: false, nstpPolicy));
+
+var breakdown = ChecklistGwa.ComputeBreakdown(nineSubjects, nstpPolicy);
+Expect("Breakdown includes 8 eligible subjects", 8, breakdown.IncludedRows.Count);
+Expect("Breakdown tracks 1 policy-excluded subject", 1, breakdown.ExcludedPolicyRows.Count);
+Expect("Breakdown identifies NSTP 1 as excluded", "NSTP 1", breakdown.ExcludedPolicyRows[0].Code);
+Expect("Breakdown weighted sum matches 2047", 2047.0, breakdown.WeightedSum);
+Expect("Breakdown divisor matches 23 units", 23.0, breakdown.Divisor);
+Expect("Exclusion match captures configured keyword NSTP", "NSTP",
+    ChecklistGwa.GetExclusionMatch(nineSubjects[7], nstpPolicy)?.Keyword);
+if (!breakdown.ExcludedPolicyRows[0].Reason.Contains("not hardcoded", StringComparison.OrdinalIgnoreCase))
+{
+    throw new InvalidOperationException($"Expected configured/not-hardcoded explanation, got: {breakdown.ExcludedPolicyRows[0].Reason}");
+}
+Console.WriteLine("PASS: Breakdown explains NSTP exclusion as configured policy, not hardcoded");

@@ -2,8 +2,10 @@ using System.Globalization;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Views.Common;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace KoAkademyDesktop.Views.Students;
 
@@ -30,6 +32,44 @@ internal static class ChecklistSubjectEditorDialog
     {
         var history = subject?.History ?? [];
         var root = new StackPanel { Spacing = 10, MinWidth = 460 };
+
+        // Current student visibility status banner (updates live when switching attempts)
+        var visibilityBar = new InfoBar { IsClosable = false, IsOpen = false };
+        root.Children.Add(visibilityBar);
+
+        // Plain-English "What happens when you save" workflow guidance
+        if (!forceNonCredited)
+        {
+            var policy = detail.GradeReleaseSettings;
+            var requirePublish = policy?.RequirePublish ?? true;
+            var requireClearance = policy?.RequireClearance ?? false;
+            var enforceHolds = policy?.EnforceGradeHolds ?? true;
+            var hasBlockingHold = enforceHolds && (detail.ActiveHolds?.Any(h => h.BlocksGradeRelease) == true);
+
+            var saveHintText = hasBlockingHold
+                ? "What happens when you save: The grade is saved, but stays hidden from the student while an active blocking hold is on their account."
+                : requirePublish
+                    ? "What happens when you save: Saving records an admin draft (hidden from the student). Click Publish or Force publish in the Checklist's Grade Visibility card to show it to the student — or turn OFF Manual Publish in Settings → Grading & Release."
+                    : requireClearance
+                        ? "What happens when you save: Direct visibility mode is ON — saving makes this grade visible as soon as the student's semester clearance is approved."
+                        : "What happens when you save: Direct visibility mode is ON — saving makes this grade visible to the student immediately.";
+
+            root.Children.Add(new Border
+            {
+                Padding = new Thickness(11, 8, 11, 8),
+                CornerRadius = new CornerRadius(6),
+                Background = Application.Current.Resources["KoSurfaceSubtleBrush"] as Brush,
+                BorderBrush = Application.Current.Resources["KoHairlineBorderBrush"] as Brush,
+                BorderThickness = new Thickness(1),
+                Child = new TextBlock
+                {
+                    Text = saveHintText,
+                    FontSize = 11.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush,
+                },
+            });
+        }
 
         ComboBox? takeCombo = null;
         if (!forceNonCredited && subject is not null && history.Count > 0)
@@ -233,6 +273,35 @@ internal static class ChecklistSubjectEditorDialog
             semCombo.IsEnabled = isNew;
             saveError.IsOpen = false;
             SyncExtVisibility();
+
+            // Update live Student Visibility status banner for the selected attempt
+            var vis = !forceNonCredited && !isNew ? (selected?.Visibility ?? subject?.Visibility) : null;
+            if (vis is not null)
+            {
+                var st = (vis.State ?? string.Empty).ToLowerInvariant();
+                visibilityBar.Title = st switch
+                {
+                    "visible" => $"Student currently sees: {vis.StudentGradeSymbol ?? vis.StudentGrade ?? "Posted"}",
+                    "modified" => $"Outdated — student still sees: {vis.StudentGradeSymbol ?? vis.StudentGrade ?? "previous grade"}",
+                    "blocked_by_hold" => "Posted — blocked by active student hold",
+                    "awaiting_clearance" => "Posted — waiting on semester clearance",
+                    "draft" or "unpublished" => "Draft — hidden from student",
+                    _ => "No admin grade recorded yet",
+                };
+                visibilityBar.Message = vis.Reason;
+                visibilityBar.Severity = st switch
+                {
+                    "visible" => InfoBarSeverity.Success,
+                    "blocked_by_hold" => InfoBarSeverity.Error,
+                    "modified" or "awaiting_clearance" => InfoBarSeverity.Warning,
+                    _ => InfoBarSeverity.Informational,
+                };
+                visibilityBar.IsOpen = true;
+            }
+            else
+            {
+                visibilityBar.IsOpen = false;
+            }
         }
 
         LoadAttempt();
@@ -329,9 +398,28 @@ internal static class ChecklistSubjectEditorDialog
 
         if (result == ContentDialogResult.Primary && saved?.IsSuccess == true)
         {
+            var serverMsg = saved.Data;
+            var hasGradeInput = !string.IsNullOrWhiteSpace(gradeBox.Text);
+            if (!forceNonCredited && hasGradeInput
+                && (string.IsNullOrWhiteSpace(serverMsg) || string.Equals(serverMsg.Trim(), "Subject record saved.", StringComparison.OrdinalIgnoreCase)))
+            {
+                var rel = detail.GradeReleaseSettings;
+                var reqPub = rel?.RequirePublish ?? true;
+                var reqClear = rel?.RequireClearance ?? false;
+                var enforceHolds = rel?.EnforceGradeHolds ?? true;
+                var hasHold = enforceHolds && (detail.ActiveHolds?.Any(h => h.BlocksGradeRelease) == true);
+                serverMsg = hasHold
+                    ? "Grade saved, but hidden while an active grade-release hold is on this student."
+                    : reqPub
+                        ? "Grade saved as draft (hidden from student). Click Publish or Force publish in the Checklist Grade Visibility panel to release it."
+                        : reqClear
+                            ? "Grade saved. It will be visible to the student as soon as semester clearance is approved."
+                            : "Grade saved and visible to the student immediately.";
+            }
+
             return new ChecklistSubjectEditResult(
                 Changed: true,
-                Message: saved.Data ?? "Subject record saved.",
+                Message: serverMsg ?? "Subject record saved.",
                 IsError: false);
         }
 

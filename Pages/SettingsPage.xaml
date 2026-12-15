@@ -3,6 +3,7 @@
     x:Class="KoAkademyDesktop.Pages.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:common="using:KoAkademyDesktop.Views.Common"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
@@ -140,6 +141,38 @@
                                 <StackPanel Grid.Column="2" Spacing="1">
                                     <TextBlock FontSize="13" FontWeight="SemiBold" Text="Printers &amp; Hardware" />
                                     <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Receipts, PDF, QR scanner" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
+
+                        <Button
+                            x:Name="CatGradingBtn"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            Padding="10,9"
+                            AutomationProperties.Name="Grading and Release Settings"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="CategoryNavButton_Click"
+                            CornerRadius="6"
+                            Tag="grading">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="3" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    x:Name="CatGradingIndicator"
+                                    Width="3"
+                                    Height="18"
+                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                    CornerRadius="2"
+                                    Visibility="Collapsed" />
+                                <FontIcon Grid.Column="1" FontSize="15" Glyph="&#xE82D;" />
+                                <StackPanel Grid.Column="2" Spacing="1">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="Grading &amp; Release" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Publish, clearance, GWA, NSTP" />
                                 </StackPanel>
                             </Grid>
                         </Button>
@@ -2035,6 +2068,363 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <!-- CATEGORY 7: GRADING & GRADE RELEASE POLICY              -->
+                <!-- ═══════════════════════════════════════════════════════ -->
+                <StackPanel x:Name="GradingPanel" Spacing="16" Visibility="Collapsed">
+                    <InfoBar x:Name="GradingSettingsInfoBar" IsClosable="True" IsOpen="False" Severity="Informational" />
+
+                    <Border Style="{StaticResource KoSettingsCardStyle}">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="GradingPolicyScopeText" FontSize="13.5" FontWeight="SemiBold" Text="Active Institution Grading Policy" />
+                                    <Border Padding="7,2" CornerRadius="10" Background="{ThemeResource KoSurfaceSubtleBrush}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="GradingPolicyVersionBadgeText" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Loading..." />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock
+                                    Style="{StaticResource KoCaptionMutedStyle}"
+                                    Text="Changes sync directly with your KoAkademy server and apply across both Desktop and the Web Portal."
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <ProgressRing x:Name="GradingSettingsLoadingRing" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
+                                <Button x:Name="RefreshGradingSettingsButton" Click="RefreshGradingSettingsButton_Click" Content="Reload from Server" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Section 1: Final Grade Release & Student Visibility -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Final Grade Release &amp; Student Visibility" />
+
+                        <Border Padding="13,10" Background="{ThemeResource KoInfoSoftBrush}" BorderBrush="{ThemeResource KoInfoBrush}" BorderThickness="1" CornerRadius="8">
+                            <StackPanel Spacing="3">
+                                <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource KoInfoBrush}" Text="Active Student Visibility Rule" />
+                                <TextBlock x:Name="GradingVisibilityRulePreviewText" FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" Text="Loading active visibility rules..." />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE898;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Require Manual Publish" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Turn OFF to let students directly see admin-entered checklist grades without publishing or force-publishing." TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="GradeRequirePublishToggle" Grid.Column="2" VerticalAlignment="Center" OffContent="Direct" OnContent="Required" Toggled="GradeReleaseToggle_Toggled" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE72E;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Require Grade-Release Clearance" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Students must have approved clearance for current and future semesters before viewing grades (past semesters do not require clearance)." TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="GradeRequireClearanceToggle" Grid.Column="2" VerticalAlignment="Center" OffContent="Optional" OnContent="Required" Toggled="GradeReleaseToggle_Toggled" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xE945;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Allow Force Publish with Missing Grades" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Allow staff to force-publish available grades even when other enrolled subjects are still ungraded." TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="GradeAllowPartialPublishToggle" Grid.Column="2" VerticalAlignment="Center" OffContent="Off" OnContent="Allowed" Toggled="GradeReleaseToggle_Toggled" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource KoSettingsIconBoxStyle}">
+                                    <FontIcon FontSize="15" Glyph="&#xEA18;" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Enforce Grade-Release Holds" />
+                                    <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Active student holds flagged as 'Blocks grade release' hide grades until the hold is released." TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="GradeEnforceHoldsToggle" Grid.Column="2" VerticalAlignment="Center" OffContent="Advisory" OnContent="Enforced" Toggled="GradeReleaseToggle_Toggled" />
+                            </Grid>
+                        </Border>
+
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+                            <Button
+                                x:Name="SaveGradeReleaseSettingsButton"
+                                AutomationProperties.Name="Save Grade Release Settings"
+                                Click="SaveGradeReleaseSettingsButton_Click"
+                                Content="Save Release Settings"
+                                Style="{StaticResource AccentButtonStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Section 2: GWA Calculation Rules & Exemptions (NSTP & Subjects) -->
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="GWA Calculation Rules &amp; Exemptions" />
+
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="12">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="140" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="GradingPolicyNameBox" Grid.Column="0" Header="Policy Name" PlaceholderText="Default grading policy" />
+                                    <NumberBox
+                                        x:Name="GradingDecimalsBox"
+                                        Grid.Column="1"
+                                        Header="Display Decimals"
+                                        Minimum="0"
+                                        Maximum="2"
+                                        Value="2"
+                                        SpinButtonPlacementMode="Compact" />
+                                </Grid>
+
+                                <Grid ColumnSpacing="12" RowSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <ComboBox
+                                        x:Name="GradingFormulaComboBox"
+                                        Grid.Row="0"
+                                        Grid.Column="0"
+                                        HorizontalAlignment="Stretch"
+                                        Header="GWA Formula"
+                                        SelectionChanged="GradingFormulaComboBox_SelectionChanged">
+                                        <ComboBoxItem Content="Standard Weighted (Units): Σ(Grade × Units) ÷ Σ(Units)" Tag="weighted_units" />
+                                        <ComboBoxItem Content="Weighted by Units ÷ Subjects" Tag="weighted_subjects" />
+                                        <ComboBoxItem Content="Unweighted Mean: Σ(Grade) ÷ Subjects" Tag="unweighted" />
+                                    </ComboBox>
+
+                                    <ComboBox
+                                        x:Name="GradingMetricComboBox"
+                                        Grid.Row="0"
+                                        Grid.Column="1"
+                                        HorizontalAlignment="Stretch"
+                                        Header="Grade Metric for GWA">
+                                        <ComboBoxItem Content="Raw Numeric Grade (0–100 or 1.0–5.0)" Tag="numeric_grade" />
+                                        <ComboBoxItem Content="Band Quality Points (GPA Equivalents)" Tag="quality_points" />
+                                    </ComboBox>
+
+                                    <ComboBox
+                                        x:Name="GradingRetakeComboBox"
+                                        Grid.Row="1"
+                                        Grid.Column="0"
+                                        HorizontalAlignment="Stretch"
+                                        Header="Retake / Repeat Rule">
+                                        <ComboBoxItem Content="Latest attempt replaces prior attempts" Tag="latest" />
+                                        <ComboBoxItem Content="Highest / best grade achieved is used" Tag="highest" />
+                                        <ComboBoxItem Content="First attempt with a grade is kept" Tag="first" />
+                                        <ComboBoxItem Content="All attempts count in cumulative GWA" Tag="all" />
+                                    </ComboBox>
+
+                                    <ComboBox
+                                        x:Name="GradingIncompleteComboBox"
+                                        Grid.Row="1"
+                                        Grid.Column="1"
+                                        HorizontalAlignment="Stretch"
+                                        Header="Incomplete (INC) Treatment">
+                                        <ComboBoxItem Content="Exclude from GWA until completed" Tag="exclude" />
+                                        <ComboBoxItem Content="Treat as failing grade in GWA" Tag="fail" />
+                                    </ComboBox>
+
+                                    <ComboBox
+                                        x:Name="GradingDivisorBasisComboBox"
+                                        Grid.Row="2"
+                                        Grid.Column="0"
+                                        Grid.ColumnSpan="2"
+                                        HorizontalAlignment="Stretch"
+                                        Header="Subject Divisor Basis (used for subject-divisor formulas)"
+                                        Visibility="Collapsed">
+                                        <ComboBoxItem Content="Total enrolled subjects in the term" Tag="enrolled_subjects" />
+                                        <ComboBoxItem Content="Graded subjects only" Tag="graded_subjects" />
+                                        <ComboBoxItem Content="All curriculum prospectus subjects" Tag="curriculum_subjects" />
+                                    </ComboBox>
+                                </Grid>
+
+                                <Grid ColumnSpacing="12" RowSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <Border Grid.Row="0" Grid.Column="0" Padding="11,9" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Spacing="1">
+                                                <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Include Failed Grades in GWA" />
+                                                <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Count failing marks in the average." TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <ToggleSwitch x:Name="GradingIncludeFailedToggle" Grid.Column="1" MinWidth="0" OffContent="" OnContent="" />
+                                        </Grid>
+                                    </Border>
+
+                                    <Border Grid.Row="0" Grid.Column="1" Padding="11,9" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Spacing="1">
+                                                <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Include Credited / Transfer Subjects" />
+                                                <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Count transferred subjects in GWA." TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <ToggleSwitch x:Name="GradingIncludeCreditedToggle" Grid.Column="1" MinWidth="0" OffContent="" OnContent="" />
+                                        </Grid>
+                                    </Border>
+
+                                    <Border Grid.Row="1" Grid.Column="0" Padding="11,9" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Spacing="1">
+                                                <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Treat Grade 0 as Dropped" />
+                                                <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Otherwise numeric 0 counts as failing." TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <ToggleSwitch x:Name="GradingZeroDroppedToggle" Grid.Column="1" MinWidth="0" OffContent="" OnContent="" />
+                                        </Grid>
+                                    </Border>
+
+                                    <Border Grid.Row="1" Grid.Column="1" Padding="11,9" Background="{ThemeResource KoSurfaceSubtleBrush}" CornerRadius="6">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Spacing="1">
+                                                <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="Exclude 0-Unit Subjects" />
+                                                <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Skip 0-unit courses automatically." TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <ToggleSwitch x:Name="GradingExcludeZeroUnitToggle" Grid.Column="1" MinWidth="0" OffContent="" OnContent="" />
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Keyword Exclusions (e.g., NSTP — configurable, NOT hardcoded!) -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="10">
+                                <StackPanel Spacing="2">
+                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Keyword Exclusions from GWA (e.g., NSTP)" />
+                                    <TextBlock
+                                        Style="{StaticResource KoCaptionMutedStyle}"
+                                        Text="Subjects whose code or title matches any keyword below remain on the checklist and earn units, but are excluded from GWA. Nothing is hardcoded — add or remove keywords like NSTP or PE here."
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <common:FlowWrapPanel x:Name="GradingKeywordsPanel" HorizontalSpacing="6" VerticalSpacing="6" />
+
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        x:Name="GradingKeywordInputBox"
+                                        PlaceholderText="Type a keyword to exclude (e.g., NSTP, ROTC, OJT)..."
+                                        KeyDown="GradingKeywordInputBox_KeyDown" />
+                                    <Button x:Name="AddGradingKeywordButton" Grid.Column="1" Click="AddGradingKeywordButton_Click" Content="Add Keyword" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Specific Subject Exclusions -->
+                        <Border Style="{StaticResource KoSettingsCardStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Specific Subject Exclusions" />
+                                        <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Exempt individual curriculum subjects from GWA without affecting other programs." TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Padding="8,3" CornerRadius="10" Background="{ThemeResource KoSurfaceSubtleBrush}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="GradingExcludedSubjectsCountText" FontSize="11" FontWeight="SemiBold" Text="0 selected" />
+                                    </Border>
+                                </Grid>
+
+                                <TextBox
+                                    x:Name="GradingSubjectSearchBox"
+                                    PlaceholderText="Search courses or subjects to exclude..."
+                                    TextChanged="GradingSubjectSearchBox_TextChanged" />
+
+                                <Border
+                                    MaxHeight="240"
+                                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <StackPanel x:Name="GradingCoursesListPanel" Padding="10" Spacing="8" />
+                                    </ScrollViewer>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+                            <Button
+                                x:Name="SaveGradingPolicyButton"
+                                AutomationProperties.Name="Publish Grading Policy Version"
+                                Click="SaveGradingPolicyButton_Click"
+                                Content="Publish New Policy Version"
+                                Style="{StaticResource AccentButtonStyle}" />
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
             </StackPanel>

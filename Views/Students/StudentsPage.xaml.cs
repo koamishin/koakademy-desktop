@@ -85,7 +85,6 @@ public sealed partial class StudentsPage : Page
     private string _masterChecklistSearch = string.Empty;
     private int? _masterChecklistSelectedYear;
     private bool _isHydratingMasterChecklist;
-    private static readonly SolidColorBrush ChecklistPassedBgBrush = new(Windows.UI.Color.FromArgb(255, 22, 163, 74));
     private static readonly SolidColorBrush ChecklistDangerSolidBgBrush = new(Windows.UI.Color.FromArgb(255, 220, 38, 38));
     private static readonly SolidColorBrush ChecklistWhiteBrush = new(Microsoft.UI.Colors.White);
     private static readonly SolidColorBrush ChecklistTransparentBrush = new(Microsoft.UI.Colors.Transparent);

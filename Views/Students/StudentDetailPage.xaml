@@ -14,7 +14,7 @@
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Padding" Value="14,10,14,10" />
+            <Setter Property="Padding" Value="0,8,14,8" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="{ThemeResource KoHairlineBorderBrush}" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
@@ -230,26 +230,165 @@
         <!-- Page Feedback InfoBar -->
         <InfoBar x:Name="PageInfoBar" Grid.Row="1" Margin="20,8,20,0" IsClosable="True" IsOpen="False" Severity="Success" />
 
-        <!-- 2. Two-Column Body matching web show.tsx (75% Main Workspace + 25% Right Sidebar) -->
+        <!-- 2. Two-Column Body: Main Fluent Action Deck Workspace + Contextual Sidebar -->
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="304" />
+                <ColumnDefinition Width="296" />
             </Grid.ColumnDefinitions>
 
             <ProgressRing x:Name="LoadingRing" Grid.ColumnSpan="2" Width="36" Height="36" HorizontalAlignment="Center" VerticalAlignment="Center" IsActive="False" Visibility="Collapsed" />
 
-            <!-- LEFT MAIN COLUMN: StudentDetailsCard -> 8-Tab Bar -> AcademicScheduleDashboard -> StudentChecklistSection -->
-            <ScrollViewer
-                x:Name="MainWorkspaceScroller"
-                Grid.Column="0"
-                HorizontalScrollBarVisibility="Disabled"
-                HorizontalScrollMode="Disabled"
-                VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="MainWorkspaceStack" Padding="20,16,20,32" Spacing="16">
+            <!-- LEFT MAIN COLUMN: Pinned 5-Item Fluent 2 Workspace Pivot + Focused View Stage -->
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
 
-                    <!-- SECTION 1: Student Details Card (Exact parity with student-details-card.tsx + StudentInlineEdit + Signature) -->
-                    <Border Padding="0" Style="{StaticResource KoCardBorderStyle}">
+                <!-- Pinned Fluent 2 Workspace Pivot Bar (5 focused sections, always reachable in 1 click) -->
+                <Border
+                    Grid.Row="0"
+                    Padding="16,5,16,0"
+                    Background="{ThemeResource KoHeaderSurfaceBrush}"
+                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                    BorderThickness="0,0,0,1">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <Button
+                                x:Name="PivotBtnOverview"
+                                Padding="8,6,8,0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                CornerRadius="6,6,0,0"
+                                Click="WorkspacePivotButton_Click"
+                                Tag="overview">
+                                <StackPanel Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE77B;" />
+                                        <TextBlock x:Name="PivotOverviewLabel" FontSize="12" FontWeight="SemiBold" Text="Overview" />
+                                    </StackPanel>
+                                    <Border x:Name="PivotOverviewIndicator" Height="2.5" CornerRadius="2" Background="{ThemeResource KoBrandAccentBrush}" Visibility="Visible" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                x:Name="PivotBtnChecklist"
+                                Padding="8,6,8,0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                CornerRadius="6,6,0,0"
+                                Click="WorkspacePivotButton_Click"
+                                Tag="checklist">
+                                <StackPanel Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE73A;" />
+                                        <TextBlock x:Name="PivotChecklistLabel" FontSize="12" Text="Checklist &amp; Grades" />
+                                        <Border
+                                            x:Name="ChecklistPendingBadge"
+                                            Padding="5,1"
+                                            CornerRadius="10"
+                                            Background="{ThemeResource KoWarningSoftBrush}"
+                                            BorderBrush="{ThemeResource KoWarningBrush}"
+                                            BorderThickness="1"
+                                            VerticalAlignment="Center"
+                                            Visibility="Collapsed">
+                                            <TextBlock x:Name="ChecklistPendingBadgeText" FontSize="10" FontWeight="Bold" Foreground="{ThemeResource KoWarningBrush}" Text="0" />
+                                        </Border>
+                                    </StackPanel>
+                                    <Border x:Name="PivotChecklistIndicator" Height="2.5" CornerRadius="2" Background="{ThemeResource KoBrandAccentBrush}" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                x:Name="PivotBtnSchedule"
+                                Padding="8,6,8,0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                CornerRadius="6,6,0,0"
+                                Click="WorkspacePivotButton_Click"
+                                Tag="schedule">
+                                <StackPanel Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE787;" />
+                                        <TextBlock x:Name="PivotScheduleLabel" FontSize="12" Text="Schedule" />
+                                    </StackPanel>
+                                    <Border x:Name="PivotScheduleIndicator" Height="2.5" CornerRadius="2" Background="{ThemeResource KoBrandAccentBrush}" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                x:Name="PivotBtnFinance"
+                                Padding="8,6,8,0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                CornerRadius="6,6,0,0"
+                                Click="WorkspacePivotButton_Click"
+                                Tag="finance">
+                                <StackPanel Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE8C7;" />
+                                        <TextBlock x:Name="PivotFinanceLabel" FontSize="12" Text="Finance &amp; Clearance" />
+                                        <Border
+                                            x:Name="FinanceClearanceBadge"
+                                            Padding="5,1"
+                                            CornerRadius="10"
+                                            Background="{ThemeResource KoWarningSoftBrush}"
+                                            BorderBrush="{ThemeResource KoWarningBrush}"
+                                            BorderThickness="1"
+                                            VerticalAlignment="Center"
+                                            Visibility="Collapsed">
+                                            <TextBlock x:Name="FinanceClearanceBadgeText" FontSize="10" FontWeight="Bold" Foreground="{ThemeResource KoWarningBrush}" Text="0" />
+                                        </Border>
+                                    </StackPanel>
+                                    <Border x:Name="PivotFinanceIndicator" Height="2.5" CornerRadius="2" Background="{ThemeResource KoBrandAccentBrush}" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                x:Name="PivotBtnDocuments"
+                                Padding="8,6,8,0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                CornerRadius="6,6,0,0"
+                                Click="WorkspacePivotButton_Click"
+                                Tag="documents">
+                                <StackPanel Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
+                                        <TextBlock x:Name="PivotDocumentsLabel" FontSize="12" Text="Documents &amp; Audit" />
+                                        <Border
+                                            x:Name="DocsPendingBadge"
+                                            Padding="5,1"
+                                            CornerRadius="10"
+                                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                            BorderThickness="1"
+                                            VerticalAlignment="Center"
+                                            Visibility="Collapsed">
+                                            <TextBlock x:Name="DocsPendingBadgeText" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="0" />
+                                        </Border>
+                                    </StackPanel>
+                                    <Border x:Name="PivotDocumentsIndicator" Height="2.5" CornerRadius="2" Background="{ThemeResource KoBrandAccentBrush}" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+
+                <ScrollViewer
+                    x:Name="MainWorkspaceScroller"
+                    Grid.Row="1"
+                    HorizontalScrollBarVisibility="Disabled"
+                    HorizontalScrollMode="Disabled"
+                    VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="MainWorkspaceStack" Padding="20,16,20,32" Spacing="14">
+
+                        <!-- WORKSPACE 1: OVERVIEW (Student Details + Focused 4-Tab Profile Details) -->
+                        <StackPanel x:Name="WorkspaceOverviewPanel" Spacing="14" Visibility="Visible">
+
+                            <!-- SECTION 1: Student Details Card -->
+                            <Border Padding="0" Style="{StaticResource KoCardBorderStyle}">
                         <StackPanel Spacing="0">
                             <!-- Card Header -->
                             <Border Padding="16,12" BorderBrush="{ThemeResource KoHairlineBorderBrush}" BorderThickness="0,0,0,1">
@@ -388,7 +527,7 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- SECTION 2: 8-Tab Bar (Exact parity with web student-tabs.tsx: all 8 tabs visible on ONE row!) -->
+                    <!-- SECTION 2: Focused Profile Sub-Tabs (Academic | Parents | School | Contact) -->
                     <StackPanel x:Name="DetailTabsAnchor" Spacing="12">
                         <Border
                             Padding="4"
@@ -396,64 +535,36 @@
                             BorderBrush="{ThemeResource KoHairlineBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="8">
-                            <Grid x:Name="TabsBarGrid" ColumnSpacing="3">
+                            <Grid x:Name="TabsBarGrid" ColumnSpacing="4">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
 
-                                <Button x:Name="TabBtnAcademic" Grid.Column="0" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="academic">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE7BE;" />
-                                        <TextBlock FontSize="11.5" Text="Academic" TextTrimming="CharacterEllipsis" />
+                                <Button x:Name="TabBtnAcademic" Grid.Column="0" Height="30" Padding="8,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="6" Tag="academic">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconIndigoBrush}" Glyph="&#xE7BE;" />
+                                        <TextBlock FontSize="12" Text="Academic" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Button>
-                                <Button x:Name="TabBtnParents" Grid.Column="1" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="parents">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE716;" />
-                                        <TextBlock FontSize="11.5" Text="Parents" TextTrimming="CharacterEllipsis" />
+                                <Button x:Name="TabBtnParents" Grid.Column="1" Height="30" Padding="8,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="6" Tag="parents">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconTealBrush}" Glyph="&#xE716;" />
+                                        <TextBlock FontSize="12" Text="Parents" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Button>
-                                <Button x:Name="TabBtnSchool" Grid.Column="2" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="education">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE82D;" />
-                                        <TextBlock FontSize="11.5" Text="School" TextTrimming="CharacterEllipsis" />
+                                <Button x:Name="TabBtnSchool" Grid.Column="2" Height="30" Padding="8,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="6" Tag="education">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE82D;" />
+                                        <TextBlock FontSize="12" Text="Education" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Button>
-                                <Button x:Name="TabBtnContact" Grid.Column="3" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="contact">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE77B;" />
-                                        <TextBlock FontSize="11.5" Text="Contact" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="TabBtnDocuments" Grid.Column="4" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="documents">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
-                                        <TextBlock x:Name="TabDocumentsLabel" FontSize="11.5" Text="Documents" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="TabBtnTuition" Grid.Column="5" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="tuition">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE8C7;" />
-                                        <TextBlock FontSize="11.5" Text="Tuition" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="TabBtnClearance" Grid.Column="6" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="clearance">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE73E;" />
-                                        <TextBlock x:Name="TabClearanceLabel" FontSize="11.5" Text="Clearance" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="TabBtnAudit" Grid.Column="7" Height="30" Padding="4,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="5" Tag="audit">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon FontSize="11" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE81C;" />
-                                        <TextBlock FontSize="11.5" Text="Audit Trail" TextTrimming="CharacterEllipsis" />
+                                <Button x:Name="TabBtnContact" Grid.Column="3" Height="30" Padding="8,0" HorizontalAlignment="Stretch" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="6" Tag="contact">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconCyanBrush}" Glyph="&#xE77B;" />
+                                        <TextBlock FontSize="12" Text="Contact &amp; Equity" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Button>
                             </Grid>
@@ -555,9 +666,37 @@
                                 </StackPanel>
                             </Border>
                         </StackPanel>
+                    </StackPanel>
+                    </StackPanel>
+                    <!-- END WORKSPACE 1: OVERVIEW -->
+
+                    <!-- WORKSPACE 5: DOCUMENTS & AUDIT -->
+                    <StackPanel x:Name="WorkspaceDocumentsPanel" Spacing="12" Visibility="Collapsed">
+                        <Border
+                            Padding="4"
+                            HorizontalAlignment="Left"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Button x:Name="TabBtnDocuments" Height="28" Padding="12,0" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="6" Tag="documents">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
+                                        <TextBlock x:Name="TabDocumentsLabel" FontSize="12" Text="Documents" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="TabBtnAudit" Height="28" Padding="12,0" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="6" Tag="audit">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE81C;" />
+                                        <TextBlock FontSize="12" Text="Audit Trail" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
 
                         <!-- TAB 5: DOCUMENTS -->
-                        <StackPanel x:Name="PanelDocuments" Spacing="14" Visibility="Collapsed">
+                        <StackPanel x:Name="PanelDocuments" Spacing="14" Visibility="Visible">
                             <Border Padding="14" Style="{StaticResource KoCardBorderStyle}">
                                 <Grid ColumnSpacing="14">
                                     <Grid.ColumnDefinitions>
@@ -607,8 +746,52 @@
                             </Border>
                         </StackPanel>
 
+                        <!-- TAB 8: AUDIT TRAIL -->
+                        <StackPanel x:Name="PanelAudit" Spacing="14" Visibility="Collapsed">
+                            <Border x:Name="IdChangesCard" Padding="16" Style="{StaticResource KoCardBorderStyle}" Visibility="Collapsed">
+                                <StackPanel Spacing="10">
+                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="Student ID Change History" />
+                                    <StackPanel x:Name="IdChangesPanel" Spacing="6" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Padding="16" Style="{StaticResource KoCardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="Student Audit Trail" />
+                                    <StackPanel x:Name="AuditTrailPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                    <!-- END WORKSPACE 5: DOCUMENTS & AUDIT -->
+
+                    <!-- WORKSPACE 4: FINANCE & TERM CLEARANCE -->
+                    <StackPanel x:Name="WorkspaceFinancePanel" Spacing="12" Visibility="Collapsed">
+                        <Border
+                            Padding="4"
+                            HorizontalAlignment="Left"
+                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Button x:Name="TabBtnTuition" Height="28" Padding="12,0" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="6" Tag="tuition">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE8C7;" />
+                                        <TextBlock FontSize="12" Text="Tuition &amp; Billing" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="TabBtnClearance" Height="28" Padding="12,0" BorderThickness="1" Click="DetailTabButton_Click" CornerRadius="6" Tag="clearance">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE73E;" />
+                                        <TextBlock x:Name="TabClearanceLabel" FontSize="12" Text="Term Clearance" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
                         <!-- TAB 6: TUITION (Financial Dashboard) -->
-                        <StackPanel x:Name="PanelTuition" Spacing="14" Visibility="Collapsed">
+                        <StackPanel x:Name="PanelTuition" Spacing="14" Visibility="Visible">
                             <Grid ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -657,12 +840,39 @@
                             </Border>
                         </StackPanel>
 
-                        <!-- TAB 7: CLEARANCE & GRADE RELEASES -->
+                        <!-- TAB 7: TERM CLEARANCE STATUS & HOLDS -->
                         <StackPanel x:Name="PanelClearance" Spacing="14" Visibility="Collapsed">
                             <Border x:Name="GradePolicyCard" Padding="14" Style="{StaticResource KoCardBorderStyle}">
-                                <StackPanel Spacing="8">
-                                    <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Grade release and clearance" />
-                                    <StackPanel x:Name="GradePolicyBadgesPanel" Orientation="Horizontal" Spacing="8" />
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="Term Clearance &amp; Grade-Release Gate" />
+                                            <TextBlock
+                                                FontSize="11.5"
+                                                Style="{StaticResource KoCaptionMutedStyle}"
+                                                Text="Publishing, force-publishing, retraction, and student previews are unified in the Checklist below."
+                                                TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Button Height="28" Padding="10,0" Click="JumpToChecklistSection_Click">
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <FontIcon FontSize="11" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE74B;" />
+                                                    <TextBlock FontSize="11.5" Text="Checklist Publishing" />
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Height="28" Padding="10,0" Click="OpenGradingPolicySettings_Click">
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <FontIcon FontSize="11" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE713;" />
+                                                    <TextBlock FontSize="11.5" Text="Configure Policy" />
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                    <common:FlowWrapPanel x:Name="GradePolicyBadgesPanel" HorizontalSpacing="6" VerticalSpacing="6" />
                                 </StackPanel>
                             </Border>
 
@@ -675,27 +885,11 @@
 
                             <StackPanel x:Name="GradeReleasePeriodsPanel" Spacing="12" />
                         </StackPanel>
-
-                        <!-- TAB 8: AUDIT TRAIL (Dedicated tab matching web student-tabs.tsx) -->
-                        <StackPanel x:Name="PanelAudit" Spacing="14" Visibility="Collapsed">
-                            <Border x:Name="IdChangesCard" Padding="16" Style="{StaticResource KoCardBorderStyle}" Visibility="Collapsed">
-                                <StackPanel Spacing="10">
-                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="Student ID Change History" />
-                                    <StackPanel x:Name="IdChangesPanel" Spacing="6" />
-                                </StackPanel>
-                            </Border>
-
-                            <Border Padding="16" Style="{StaticResource KoCardBorderStyle}">
-                                <StackPanel Spacing="10">
-                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="Student Audit Trail" />
-                                    <StackPanel x:Name="AuditTrailPanel" Spacing="8" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
                     </StackPanel>
+                    <!-- END WORKSPACE 4: FINANCE & TERM CLEARANCE -->
 
-                    <!-- SECTION 3: Academic Schedule Dashboard (Always visible below tabs, exact parity with web show.tsx) -->
-                    <Border Padding="16" Style="{StaticResource KoCardBorderStyle}">
+                    <!-- WORKSPACE 3: ACADEMIC SCHEDULE -->
+                    <Border x:Name="WorkspaceSchedulePanel" Padding="16" Style="{StaticResource KoCardBorderStyle}" Visibility="Collapsed">
                         <StackPanel Spacing="12">
                             <Grid ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
@@ -833,10 +1027,10 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- SECTION 4: Curriculum Checklist & Grades (Exact parity with KoAkademy web student-checklist-section.tsx) -->
-                    <StackPanel x:Name="PanelChecklist" Spacing="14">
-                        <!-- 4.1 Header Row: Title + Admin/Student Segmented Toggle | Right Action Buttons -->
-                        <Grid x:Name="ChecklistHeaderGrid" ColumnSpacing="12" RowSpacing="10" SizeChanged="ChecklistHeaderGrid_SizeChanged">
+                    <!-- WORKSPACE 2: FLUENT ACTION DECK — CHECKLIST & GRADES -->
+                    <StackPanel x:Name="PanelChecklist" Spacing="12" Visibility="Collapsed">
+                        <!-- 2.1 Header Row: Title + Admin Live / Student Sees Segmented Pill | Right Actions -->
+                        <Grid x:Name="ChecklistHeaderGrid" ColumnSpacing="12" RowSpacing="8" SizeChanged="ChecklistHeaderGrid_SizeChanged">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition x:Name="ChecklistHeaderLeftCol" Width="*" />
                                 <ColumnDefinition x:Name="ChecklistHeaderRightCol" Width="Auto" />
@@ -846,8 +1040,8 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <common:FlowWrapPanel x:Name="ChecklistHeaderLeftGroup" Grid.Row="0" Grid.Column="0" HorizontalSpacing="12" VerticalSpacing="8">
-                                <TextBlock FontSize="17" FontWeight="Bold" VerticalAlignment="Center" Text="Checklist" />
+                            <common:FlowWrapPanel x:Name="ChecklistHeaderLeftGroup" Grid.Row="0" Grid.Column="0" HorizontalSpacing="12" VerticalSpacing="6">
+                                <TextBlock FontSize="17" FontWeight="Bold" VerticalAlignment="Center" Text="Checklist &amp; Grades" />
                                 <Border
                                     Padding="3"
                                     Background="{ThemeResource KoSurfaceSubtleBrush}"
@@ -862,7 +1056,7 @@
                                             BorderThickness="1"
                                             CornerRadius="6"
                                             Click="ChecklistModeAdmin_Click">
-                                            <TextBlock x:Name="ModeAdminButtonText" FontSize="12" Text="Admin View (Live)" />
+                                            <TextBlock x:Name="ModeAdminButtonText" FontSize="12" Text="Admin Live" />
                                         </Button>
                                         <Button
                                             x:Name="ModeStudentButton"
@@ -874,7 +1068,7 @@
                                             Click="ChecklistModeStudent_Click">
                                             <StackPanel Orientation="Horizontal" Spacing="5">
                                                 <FontIcon x:Name="ModeStudentButtonIcon" FontSize="11.5" Glyph="&#xE7B3;" />
-                                                <TextBlock x:Name="ModeStudentButtonText" FontSize="12" Text="Student View Preview" />
+                                                <TextBlock x:Name="ModeStudentButtonText" FontSize="12" Text="Student Sees" />
                                             </StackPanel>
                                         </Button>
                                     </StackPanel>
@@ -882,112 +1076,305 @@
                             </common:FlowWrapPanel>
 
                             <common:FlowWrapPanel x:Name="ChecklistHeaderRightGroup" Grid.Row="0" Grid.Column="1" HorizontalSpacing="6" VerticalSpacing="6" VerticalAlignment="Center">
-                                <Button Height="30" Padding="10,0" AutomationProperties.Name="Grade releases and clearance" Click="JumpToClearanceTab_Click">
+                                <Button Height="30" Padding="10,0" AutomationProperties.Name="Configure Grading and Release Policy" Click="OpenGradingPolicySettings_Click">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE73E;" />
-                                        <TextBlock FontSize="12" Text="Grade releases &amp; clearance" />
+                                        <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconAmberBrush}" Glyph="&#xE713;" />
+                                        <TextBlock FontSize="12" Text="Policy" />
                                     </StackPanel>
                                 </Button>
                                 <Button Height="30" Padding="10,0" AutomationProperties.Name="Transcript of Records" Click="PrintTor_Click">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
                                         <FontIcon FontSize="11.5" Foreground="{ThemeResource KoIconPurpleBrush}" Glyph="&#xE8A5;" />
-                                        <TextBlock FontSize="12" Text="Transcript of Records" />
+                                        <TextBlock FontSize="12" Text="Transcript" />
                                     </StackPanel>
                                 </Button>
                                 <Button Height="30" Padding="10,0" AutomationProperties.Name="Add Non-Credited Subject" Click="AddNonCredited_Click">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
                                         <FontIcon FontSize="11" Foreground="{ThemeResource KoIconEmeraldBrush}" Glyph="&#xE710;" />
-                                        <TextBlock FontSize="12" Text="Add Non-Credited Subject" />
+                                        <TextBlock FontSize="12" Text="Non-Credited" />
                                     </StackPanel>
                                 </Button>
                             </common:FlowWrapPanel>
                         </Grid>
 
-                        <!-- 4.2 Student View Preview Callout Banner -->
+                        <!-- 2.2 Student View Preview Banner -->
                         <Border
                             x:Name="ChecklistStudentPreviewBanner"
-                            Padding="14,10"
+                            Padding="12,9"
                             Background="{ThemeResource KoInfoSoftBrush}"
                             BorderBrush="{ThemeResource KoInfoBrush}"
                             BorderThickness="1"
                             CornerRadius="8"
                             Visibility="Collapsed">
-                            <StackPanel Spacing="3">
-                                <StackPanel Orientation="Horizontal" Spacing="7">
-                                    <FontIcon FontSize="13" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE7B3;" />
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Margin="0,2,0,0" VerticalAlignment="Top" FontSize="14" Foreground="{ThemeResource KoInfoBrush}" Glyph="&#xE7B3;" />
+                                <StackPanel Grid.Column="1" Spacing="2">
                                     <TextBlock
                                         x:Name="ChecklistStudentPreviewTitleText"
-                                        FontSize="13"
+                                        FontSize="12.5"
                                         FontWeight="SemiBold"
                                         Foreground="{ThemeResource KoInfoBrush}"
-                                        Text="Previewing what student currently sees on the Student Portal"
+                                        Text="Student Portal Preview"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        FontSize="11.5"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="Hidden drafts, unpublished edits, and uncleared semesters are masked exactly as the student sees them. Click any row to edit its live admin record."
                                         TextWrapping="Wrap" />
                                 </StackPanel>
-                                <TextBlock
-                                    FontSize="12"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="Draft grades, unpublished edits, ungraded subjects, and uncleared semesters are hidden or show their previously published values. Click any row to edit its live admin record."
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
+                            </Grid>
                         </Border>
 
-                        <!-- 4.3 Quick Grade Release & Force Publish Bar -->
-                        <Border x:Name="ChecklistQuickPublishCard" Padding="0" Style="{StaticResource KoCardBorderStyle}" Visibility="Collapsed">
-                            <StackPanel Spacing="0">
-                                <Grid x:Name="ChecklistQuickPublishHeaderGrid" Padding="14,11" ColumnSpacing="12" RowSpacing="8" SizeChanged="ChecklistQuickPublishHeaderGrid_SizeChanged">
+                        <!-- 2.3 Single Calm Contextual Action InfoBar + Collapsible Term Release & Clearance Drawer -->
+                        <StackPanel x:Name="ChecklistQuickPublishCard" Spacing="8" Visibility="Collapsed">
+                            <Border x:Name="ChecklistActionBannerBorder" Padding="12,10" CornerRadius="8" BorderThickness="1">
+                                <Grid ColumnSpacing="12" RowSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon x:Name="ChecklistActionBannerIcon" Margin="0,2,0,0" VerticalAlignment="Top" FontSize="15" Glyph="&#xE946;" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ChecklistActionBannerTitle" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="ChecklistActionBannerBody" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button
+                                            x:Name="ChecklistReleaseDrawerToggleBtn"
+                                            Height="30"
+                                            Padding="12,0"
+                                            Click="ToggleChecklistReleaseDrawer_Click"
+                                            Style="{StaticResource KoPrimaryButtonStyle}">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <TextBlock x:Name="ChecklistReleaseDrawerToggleText" FontSize="12" FontWeight="SemiBold" Text="Review &amp; Publish" />
+                                                <FontIcon x:Name="ChecklistReleaseDrawerChevron" FontSize="10" Glyph="&#xE70D;" />
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- Collapsible Term Publishing & Clearance Drawer (Collapsed by default so checklist sits above the fold!) -->
+                            <Border
+                                x:Name="ChecklistReleaseDrawerBorder"
+                                Padding="12"
+                                CornerRadius="8"
+                                Background="{ThemeResource KoSurfaceCardBrush}"
+                                BorderBrush="{ThemeResource KoBrandAccentBrush}"
+                                BorderThickness="1"
+                                Visibility="Collapsed">
+                                <StackPanel Spacing="10">
+                                    <Grid x:Name="ChecklistQuickPublishHeaderGrid" ColumnSpacing="10" RowSpacing="6" SizeChanged="ChecklistQuickPublishHeaderGrid_SizeChanged">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition x:Name="ChecklistQuickPublishBadgesCol" Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="1">
+                                            <TextBlock x:Name="ChecklistQuickPublishTitleText" FontSize="13" FontWeight="SemiBold" Text="Term Publishing &amp; Clearance Queue" />
+                                            <TextBlock x:Name="ChecklistQuickPublishSubtitleText" FontSize="11.5" Style="{StaticResource KoCaptionMutedStyle}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <common:FlowWrapPanel x:Name="ChecklistVisibilityStatBadgesPanel" HorizontalSpacing="6" VerticalSpacing="4" VerticalAlignment="Center" />
+                                            <Button Height="24" Padding="8,0" Click="JumpToAuditTab_Click" ToolTipService.ToolTip="View every grade, publish, and clearance change in the student's Audit Trail">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <FontIcon FontSize="10.5" Foreground="{ThemeResource KoIconOrangeBrush}" Glyph="&#xE81C;" />
+                                                    <TextBlock FontSize="11" Text="Audit Trail" />
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                    <StackPanel x:Name="ChecklistQuickPublishPeriodsPanel" Spacing="7" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- 2.4 3-Tile Fluent 2 Visual KPI Ribbon (Overall GWA + ProgressRing + Portal Visibility Filter) -->
+                        <Grid x:Name="ChecklistKpiRibbonGrid" ColumnSpacing="10" RowSpacing="10" SizeChanged="ChecklistKpiRibbonGrid_SizeChanged">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="KpiCol0" Width="1.25*" />
+                                <ColumnDefinition x:Name="KpiCol1" Width="1*" />
+                                <ColumnDefinition x:Name="KpiCol2" Width="1.25*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Tile 1: Overall GWA + Visual Contribution Bar + Inline Inspect Math -->
+                            <Border x:Name="KpiGwaTile" Grid.Row="0" Grid.Column="0" Padding="11,9" Style="{StaticResource KoCardBorderStyle}">
+                                <StackPanel Spacing="6">
+                                    <Grid ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="KpiGwaEyebrowText" VerticalAlignment="Center" Style="{StaticResource KoEyebrowStyle}" Text="OVERALL GWA" TextTrimming="CharacterEllipsis" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                                            <Button
+                                                x:Name="KpiInspectMathBtn"
+                                                Height="23"
+                                                Padding="7,0"
+                                                CornerRadius="5"
+                                                AutomationProperties.Name="Inspect inline GWA equation"
+                                                ToolTipService.ToolTip="Inspect inline GWA calculation equation"
+                                                Click="ToggleChecklistInlineMath_Click">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock FontSize="11" FontWeight="SemiBold" Text="Math" />
+                                                    <FontIcon x:Name="KpiInspectMathChevron" FontSize="9" Glyph="&#xE70D;" />
+                                                </StackPanel>
+                                            </Button>
+                                            <Button
+                                                x:Name="KpiFullBreakdownBtn"
+                                                Width="23"
+                                                Height="23"
+                                                Padding="0"
+                                                CornerRadius="5"
+                                                AutomationProperties.Name="View GWA calculation breakdown for Overall GWA"
+                                                ToolTipService.ToolTip="Open full GWA Calculation Breakdown dialog"
+                                                Click="OpenOverallGwaBreakdown_Click">
+                                                <FontIcon FontSize="11" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE8A7;" />
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                    <StackPanel Spacing="1">
+                                        <TextBlock x:Name="KpiGwaValueText" FontSize="22" FontWeight="Bold" LineHeight="24" Style="{StaticResource KoMonoTextStyle}" Text="—" />
+                                        <TextBlock x:Name="KpiGwaSubText" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="0 counted" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <!-- Proportional GWA Bar (Counted emerald + Policy-Excluded amber) -->
+                                    <Grid x:Name="KpiGwaBarGrid" Height="6" CornerRadius="3" Background="{ThemeResource KoSurfaceSubtleBrush}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition x:Name="KpiGwaBarCountedCol" Width="1*" />
+                                            <ColumnDefinition x:Name="KpiGwaBarExcludedCol" Width="0*" />
+                                            <ColumnDefinition x:Name="KpiGwaBarEmptyCol" Width="0*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Background="{ThemeResource KoSuccessBrush}" CornerRadius="3,0,0,3" />
+                                        <Border Grid.Column="1" Background="{ThemeResource KoWarningBrush}" CornerRadius="0,3,3,0" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Tile 2: Curriculum Progress with Native Fluent 2 ProgressRing -->
+                            <Border x:Name="KpiProgressTile" Grid.Row="0" Grid.Column="1" Padding="11,9" Style="{StaticResource KoCardBorderStyle}">
+                                <StackPanel Spacing="7">
+                                    <Grid ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource KoEyebrowStyle}" Text="PROGRESS" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="KpiProgressPctText" Grid.Column="1" VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="0%" />
+                                    </Grid>
+                                    <StackPanel Orientation="Horizontal" Spacing="11" VerticalAlignment="Center">
+                                        <Grid Width="36" Height="36">
+                                            <Ellipse Stroke="{ThemeResource KoHairlineBorderBrush}" StrokeThickness="3.5" />
+                                            <ProgressRing x:Name="KpiProgressRing" Width="36" Height="36" IsIndeterminate="False" Maximum="100" Minimum="0" Value="0" />
+                                        </Grid>
+                                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                                            <TextBlock x:Name="KpiSubjectsCountText" FontSize="13.5" FontWeight="Bold" Style="{StaticResource KoMonoTextStyle}" Text="0 / 0 subj" />
+                                            <TextBlock x:Name="KpiUnitsCountText" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="0 / 0 units earned" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Tile 3: Portal Visibility Bar + Interactive Quick Filter Chips -->
+                            <Border x:Name="KpiVisibilityTile" Grid.Row="0" Grid.Column="2" Padding="12,10" Style="{StaticResource KoCardBorderStyle}">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="PORTAL VISIBILITY FILTER" />
+                                    <Grid x:Name="KpiVisBarGrid" Height="6" ColumnSpacing="2" CornerRadius="3" Background="{ThemeResource KoSurfaceSubtleBrush}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition x:Name="KpiVisBarLiveCol" Width="0*" />
+                                            <ColumnDefinition x:Name="KpiVisBarDraftCol" Width="0*" />
+                                            <ColumnDefinition x:Name="KpiVisBarBlockedCol" Width="0*" />
+                                            <ColumnDefinition x:Name="KpiVisBarMissingCol" Width="1*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Background="{ThemeResource KoSuccessBrush}" CornerRadius="3" />
+                                        <Border Grid.Column="1" Background="{ThemeResource KoWarningBrush}" CornerRadius="3" />
+                                        <Border Grid.Column="2" Background="{ThemeResource KoDangerBrush}" CornerRadius="3" />
+                                        <Border Grid.Column="3" Background="{ThemeResource KoHairlineBorderBrush}" CornerRadius="3" />
+                                    </Grid>
+                                    <common:FlowWrapPanel x:Name="ChecklistFilterChipsPanel" HorizontalSpacing="5" VerticalSpacing="5">
+                                        <Button x:Name="FilterVisAllBtn" Height="24" Padding="9,0" CornerRadius="12" Click="ChecklistFilter_Click" Tag="all" Content="All" />
+                                        <Button x:Name="FilterVisVisibleBtn" Height="24" Padding="9,0" CornerRadius="12" Click="ChecklistFilter_Click" Tag="visible" Content="0 Live" />
+                                        <Button x:Name="FilterVisNeedsPublishBtn" Height="24" Padding="9,0" CornerRadius="12" Click="ChecklistFilter_Click" Tag="needs_publish" Content="0 Draft" />
+                                        <Button x:Name="FilterVisAwaitingClearanceBtn" Height="24" Padding="9,0" CornerRadius="12" Click="ChecklistFilter_Click" Tag="awaiting_clearance" Content="0 Blocked" />
+                                        <Button x:Name="FilterVisMissingGradeBtn" Height="24" Padding="9,0" CornerRadius="12" Click="ChecklistFilter_Click" Tag="missing_grade" Content="0 Missing" />
+                                        <Button x:Name="FilterVisExcludedBtn" Height="24" Padding="9,0" CornerRadius="12" Click="ChecklistFilter_Click" Tag="excluded" Content="0 Excl." />
+                                    </common:FlowWrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- 2.5 Collapsible Inline GWA Math Strip (Toggled by Inspect Math on Tile 1) -->
+                        <Border
+                            x:Name="ChecklistInlineMathDrawer"
+                            Padding="12,10"
+                            CornerRadius="8"
+                            Background="{ThemeResource KoSurfaceCardBrush}"
+                            BorderBrush="{ThemeResource KoBrandAccentBrush}"
+                            BorderThickness="1"
+                            Visibility="Collapsed">
+                            <StackPanel Spacing="7">
+                                <Grid ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
-                                        <ColumnDefinition x:Name="ChecklistQuickPublishBadgesCol" Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-                                    <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2">
-                                        <TextBlock x:Name="ChecklistQuickPublishTitleText" FontSize="13.5" FontWeight="SemiBold" Text="Student Grade Visibility &amp; Quick Publish" />
-                                        <TextBlock x:Name="ChecklistQuickPublishSubtitleText" FontSize="12" Style="{StaticResource KoCaptionMutedStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="InlineMathEquationText" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Style="{StaticResource KoMonoTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button Height="26" Padding="9,0" Click="OpenOverallGwaBreakdown_Click">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <FontIcon FontSize="11" Foreground="{ThemeResource KoIconBlueBrush}" Glyph="&#xE8EF;" />
+                                                <TextBlock FontSize="11.5" Text="Full Breakdown" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Height="26" Padding="9,0" Click="OpenGradingPolicySettings_Click">
+                                            <TextBlock FontSize="11.5" Text="Edit Policy" />
+                                        </Button>
                                     </StackPanel>
-                                    <common:FlowWrapPanel x:Name="ChecklistVisibilityStatBadgesPanel" Grid.Row="0" Grid.Column="1" HorizontalSpacing="6" VerticalSpacing="6" VerticalAlignment="Center" />
                                 </Grid>
-                                <StackPanel x:Name="ChecklistQuickPublishPeriodsPanel" Padding="14,0,14,12" Spacing="6" />
+                                <Border x:Name="InlineMathPolicyCallout" Padding="9,6" CornerRadius="6" Background="{ThemeResource KoWarningSoftBrush}" BorderBrush="{ThemeResource KoWarningBrush}" BorderThickness="1" Visibility="Collapsed">
+                                    <TextBlock x:Name="InlineMathPolicyCalloutText" FontSize="11.5" Foreground="{ThemeResource KoWarningBrush}" TextWrapping="Wrap" />
+                                </Border>
+                                <TextBlock x:Name="InlineMathContributorsText" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
 
-                        <!-- 4.4 Inline Overall GWA Summary Bar -->
-                        <Border
-                            x:Name="ChecklistOverallGwaHost"
-                            Padding="12,8"
-                            Background="{ThemeResource KoSurfaceSubtleBrush}"
-                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="6" />
-
-                        <!-- 4.5 Visibility Quick Filter Chips -->
-                        <common:FlowWrapPanel x:Name="ChecklistFilterChipsPanel" HorizontalSpacing="6" VerticalSpacing="6">
-                            <Button x:Name="FilterVisAllBtn" Height="28" Padding="12,0" CornerRadius="14" Click="ChecklistFilter_Click" Tag="all" Content="All subjects" />
-                            <Button x:Name="FilterVisNeedsPublishBtn" Height="28" Padding="12,0" CornerRadius="14" Click="ChecklistFilter_Click" Tag="needs_publish" Content="Needs publish (0)" />
-                            <Button x:Name="FilterVisAwaitingClearanceBtn" Height="28" Padding="12,0" CornerRadius="14" Click="ChecklistFilter_Click" Tag="awaiting_clearance" Content="Awaiting clearance (0)" />
-                            <Button x:Name="FilterVisMissingGradeBtn" Height="28" Padding="12,0" CornerRadius="14" Click="ChecklistFilter_Click" Tag="missing_grade" Content="Missing grade (0)" />
-                            <Button x:Name="FilterVisVisibleBtn" Height="28" Padding="12,0" CornerRadius="14" Click="ChecklistFilter_Click" Tag="visible" Content="Visible to student (0)" />
-                        </common:FlowWrapPanel>
-
-                        <!-- 4.6 Year-Level Tabs Bar (1st Year | 2nd Year | 3rd Year | 4th Year) -->
+                        <!-- 2.6 Year-Level Tabs Bar + Compact Inline Year GWA (1st Year | 2nd Year | 3rd Year | 4th Year  |  Year GWA) -->
                         <Border
                             x:Name="ChecklistYearTabsContainer"
-                            Padding="4"
+                            Padding="6,4"
                             Background="{ThemeResource KoSurfaceSubtleBrush}"
                             BorderBrush="{ThemeResource KoHairlineBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="8"
                             Visibility="Collapsed">
-                            <common:FlowWrapPanel x:Name="ChecklistYearTabsPanel" HorizontalSpacing="4" VerticalSpacing="4" />
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <common:FlowWrapPanel x:Name="ChecklistYearTabsPanel" Grid.Column="0" HorizontalSpacing="4" VerticalSpacing="4" VerticalAlignment="Center" />
+                                <StackPanel x:Name="ChecklistYearGwaInlineHost" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" />
+                            </Grid>
                         </Border>
 
-                        <!-- 4.7 Active Year Content (Year GWA Summary Bar + Semester Table Cards) -->
-                        <StackPanel x:Name="ChecklistGroupsPanel" Spacing="16" />
+                        <!-- 2.7 Active Year Content (Year GWA Summary Bar + Semester Cards with Left Status Rails & Inline Release Buttons) -->
+                        <StackPanel x:Name="ChecklistGroupsPanel" Spacing="14" />
                     </StackPanel>
-                </StackPanel>
-            </ScrollViewer>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
 
             <!-- RIGHT CONTEXTUAL SIDEBAR (Exact web StudentSidebar 6-card order) -->
             <Border

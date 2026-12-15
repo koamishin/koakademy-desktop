@@ -120,6 +120,11 @@ public sealed class StudentManagementService
         }
     }
 
+    public static void InvalidateAllDetailCaches()
+    {
+        DetailCache.Clear();
+    }
+
     public void InvalidateCaches(bool includeOptions = false)
     {
         var prefix = $"{ScopeKey}|";
@@ -5369,25 +5374,33 @@ public sealed class StudentManagementService
             TransfereeConversionMethod: config.TransfereeConversionMethod,
             ExcludedKeywords: config.ExcludedKeywords,
             ExcludedSubjectIds: config.ExcludedSubjectIds,
-            Bands: bands);
+            Bands: bands,
+            PolicyName: config.Name,
+            PolicyVersion: config.PolicyVersion,
+            RetakeStrategy: config.RetakeStrategy);
     }
 
-    internal static ChecklistGwaSummary ComputeChecklistSummary(
+    internal static ChecklistGwaExclusionMatch? GetChecklistGwaExclusion(
+        StudentChecklistSubjectDto subject,
+        GradingPolicyConfigDto? config = null) =>
+        ChecklistGwa.GetExclusionMatch(ToSubjectInput(subject), ToChecklistPolicy(config));
+
+    internal static ChecklistGwaBreakdown ComputeChecklistBreakdown(
         IEnumerable<StudentChecklistSubjectDto> subjects,
         GradingPolicyConfigDto? config = null)
     {
         var policy = ToChecklistPolicy(config);
         var subjectList = subjects as IList<StudentChecklistSubjectDto> ?? subjects.ToList();
         var baseInputs = subjectList.Select(ToSubjectInput);
-        var baseSummary = ChecklistGwa.ComputeSummary(baseInputs, policy);
+        var baseBreakdown = ChecklistGwa.ComputeBreakdown(baseInputs, policy);
 
         if (string.Equals(config?.RetakeStrategy, "all", StringComparison.OrdinalIgnoreCase))
         {
             var expandedInputs = subjectList.SelectMany(s => s.History is { Count: > 1 }
-                ? s.History.Select(h => new ChecklistGwaSubjectInput(
+                ? s.History.Select((h, idx) => new ChecklistGwaSubjectInput(
                     SubjectId: s.Id,
                     Code: s.Code,
-                    Title: s.Title,
+                    Title: $"{s.Title} (Take {s.History.Count - idx})",
                     Units: s.Units,
                     Grade: h.Grade,
                     GradeSymbol: h.GradeSymbol,
@@ -5397,16 +5410,24 @@ public sealed class StudentManagementService
                     IsEnrolled: true,
                     Status: null))
                 : (ChecklistGwaSubjectInput[])[ToSubjectInput(s)]);
-            var gwaOnly = ChecklistGwa.ComputeSummary(expandedInputs, policy);
-            return baseSummary with
+            var expandedBreakdown = ChecklistGwa.ComputeBreakdown(expandedInputs, policy);
+            return expandedBreakdown with
             {
-                Gwa = gwaOnly.Gwa,
-                ExcludedFromGwaCount = gwaOnly.ExcludedFromGwaCount,
+                Summary = baseBreakdown.Summary with
+                {
+                    Gwa = expandedBreakdown.Summary.Gwa,
+                    ExcludedFromGwaCount = expandedBreakdown.Summary.ExcludedFromGwaCount,
+                },
             };
         }
 
-        return baseSummary;
+        return baseBreakdown;
     }
+
+    internal static ChecklistGwaSummary ComputeChecklistSummary(
+        IEnumerable<StudentChecklistSubjectDto> subjects,
+        GradingPolicyConfigDto? config = null) =>
+        ComputeChecklistBreakdown(subjects, config).Summary;
 
     private static ChecklistGwaSubjectInput ToSubjectInput(StudentChecklistSubjectDto s) =>
         new(

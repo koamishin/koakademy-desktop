@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
+using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
@@ -43,6 +44,9 @@ public sealed partial class SettingsPage : Page
         new("Document Laser Printer & Silent PDF Print", "hardware", "Printers & Hardware", "laser pdf silent print cor soa grades"),
         new("Enrollment Assessment PDF", "hardware", "Printers & Hardware", "assessment document layout timetable paper logo signature"),
         new("USB Barcode & QR Student ID Scanner", "hardware", "Printers & Hardware", "barcode qr scanner usb walkup"),
+        new("Final Grade Release & Student Visibility (Manual Publish / Clearance / Holds)", "grading", "Grading & Release", "grade release publish clearance hidden draft student visibility holds direct"),
+        new("GWA Formula, Retakes & Calculation Rules", "grading", "Grading & Release", "gwa formula weighted unweighted retake incomplete failed credited decimals"),
+        new("Excluded Keywords (NSTP) & Subject Exemptions", "grading", "Grading & Release", "nstp exclude keyword exemption subject gwa pe rotc"),
         new("TLS 1.2 / 1.3 & SPKI Certificate Pinning", "security", "Security & Connection", "tls https ssl certificate pin spki cipher security"),
         new("Encrypt Offline Cache (Windows DPAPI)", "security", "Security & Connection", "dpapi encrypt cache privacy"),
         new("Windows Hello & Auto-Lock Idle Workstation", "security", "Security & Connection", "windows hello pin biometric idle lock timeout"),
@@ -92,6 +96,7 @@ public sealed partial class SettingsPage : Page
         _updateService = App.Services.GetRequiredService<AppUpdateService>();
         _feedback = App.Services.GetRequiredService<AppFeedbackService>();
         _assessmentDocuments = App.Services.GetRequiredService<DesktopDocumentService>();
+        _gradingSettingsService = App.Services.GetRequiredService<GradingSettingsService>();
 
         Loaded += SettingsPage_Loaded;
         Unloaded += SettingsPage_Unloaded;
@@ -115,7 +120,10 @@ public sealed partial class SettingsPage : Page
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        if (e.Parameter is "notifications") _activeCategory = "notifications";
+        if (e.Parameter is string category && !string.IsNullOrWhiteSpace(category))
+        {
+            _activeCategory = category.Trim().ToLowerInvariant();
+        }
     }
 
     private void SettingsPage_Unloaded(object sender, RoutedEventArgs e)
@@ -246,6 +254,7 @@ public sealed partial class SettingsPage : Page
         PersonalizationPanel.Visibility = categoryTag == "personalization" ? Visibility.Visible : Visibility.Collapsed;
         WorkspacePanel.Visibility = categoryTag == "workspace" ? Visibility.Visible : Visibility.Collapsed;
         HardwarePanel.Visibility = categoryTag == "hardware" ? Visibility.Visible : Visibility.Collapsed;
+        GradingPanel.Visibility = categoryTag == "grading" ? Visibility.Visible : Visibility.Collapsed;
         SecurityPanel.Visibility = categoryTag == "security" ? Visibility.Visible : Visibility.Collapsed;
         NotificationsPanel.Visibility = categoryTag == "notifications" ? Visibility.Visible : Visibility.Collapsed;
         ServerPanel.Visibility = categoryTag == "server" ? Visibility.Visible : Visibility.Collapsed;
@@ -255,6 +264,7 @@ public sealed partial class SettingsPage : Page
             ("personalization", CatPersonalizationBtn, CatPersonalizationIndicator, "\uE790", "Personalization", "Customize app theme, live Fluent accent color, window surface material, and layout comfort."),
             ("workspace", CatWorkspaceBtn, CatWorkspaceIndicator, "\uE737", "Workspace & Startup", "Control landing tabs, default module views, time format, counter audio cues, and portable backups."),
             ("hardware", CatHardwareBtn, CatHardwareIndicator, "\uE749", "Printers & Hardware", "Configure thermal receipt printers, RJ11 cash drawer kick, silent PDF laser printing, and USB QR scanners."),
+            ("grading", CatGradingBtn, CatGradingIndicator, "\uE82D", "Grading & Release", "Configure student grade visibility, manual publish & clearance gates, GWA calculation formula, and keyword exemptions like NSTP."),
             ("security", CatSecurityBtn, CatSecurityIndicator, "\uEA18", "Security & Connection", "Inspect live TLS 1.2/1.3 handshakes, pin server keys, encrypt offline cache, and manage workstation locks."),
             ("notifications", CatNotificationsBtn, CatNotificationsIndicator, "\uEA8F", "Notifications & Cache", "Manage system tray presence, Windows 11 toast alerts, and local offline resilience snapshots."),
             ("server", CatServerBtn, CatServerIndicator, "\uE774", "Server & Updates", "Switch institution servers, sync app icon & name branding, manage your session, and check for releases."),
@@ -273,6 +283,11 @@ public sealed partial class SettingsPage : Page
                 CategoryTitleText.Text = item.Title;
                 CategorySubtitleText.Text = item.Subtitle;
             }
+        }
+
+        if (string.Equals(categoryTag, "grading", StringComparison.OrdinalIgnoreCase) && !_gradingSettingsLoaded)
+        {
+            _ = LoadGradingSettingsAsync();
         }
 
         ContentScrollViewer.ChangeView(null, 0, null, disableAnimation: true);
