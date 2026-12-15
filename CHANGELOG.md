@@ -4,6 +4,13 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.33.0] - 2026-12-15
+
+### Added
+- **Dedicated IT & Operations NOC Telemetry Console (`AdminOverviewPage.ItMonitor.cs`)**: Replaced the standard 4-card desk template on the **IT & Monitor** desk with a dedicated Fluent 2 telemetry wall featuring a live NOC posture & runtime stack strip (`PHP`, `Laravel`, `DB`, `Cache`, `Queue`, `Session`, `WS`, memory, and a **Live 30s** auto-refresh toggle), 5 semantic vital instrument tiles, a **Multi-Platform Traffic & Adoption (7D)** studio with clickable series isolation (`All`, `Web`, `Mobile`, `Desktop`) and `Total Curve` switcher, an interactive searchable **Live Online Users Console** with Students/Faculty/Admins role-distribution bar and per-user client version pills, a **Client Fleet & Release Matrix** (`Latest` vs. `Update`), dual **Disk Used + MFA Active / Queue Health** ring gauges with failed-job diagnostics, and a severity-filtered **Live Security & Audit Stream**.
+- **Native WinUI 3 Multi-Platform Stacked Bar Chart (`KoStackedPlatformChartControl`)**: Added a theme-reactive 3-platform stacked column chart (`Web` Emerald, `Mobile` Cobalt, `Desktop` Violet) in `KoDashboardCharts.cs` with daily bar totals, hover breakdowns, `Avg / Peak` readout, and automatic Y-axis rescaling when isolating a single platform.
+- **First-Class Desktop Presence Telemetry & Reverb Presence Channel**: Attached `X-KoAkademy-App-Version` and `X-KoAkademy-App-Variant` headers in `SecureApiDelegatingHandler`, triggered immediate `/api/v1/auth/heartbeat` pings on connect, reconnect, and workstation unlock in `MainWindow`, joined Reverb's `presence-online-users` channel in `RealtimeNotificationStreamClient`, and added automatic `/api/v1/admin/presence` fallback enrichment plus 77 passing `AdminDashboardContracts.Tests` checks covering all telemetry DTOs and numeric IDs.
+
 ## [0.32.0] - 2026-12-15
 
 ### Added
