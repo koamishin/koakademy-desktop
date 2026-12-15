@@ -12,7 +12,8 @@ public sealed record TimetableSubjectInput(
     string Instructor,
     List<ScheduleSlotDto> Schedules,
     int PaletteIndex,
-    bool HasSeat = true);
+    bool HasSeat = true,
+    bool IsMuted = false);
 
 public sealed record ScheduleConflictDto(
     string SubjectAKey,
@@ -41,7 +42,9 @@ public sealed record PositionedTimetableBlock(
     bool HasConflict,
     int PaletteIndex,
     int Lane,
-    int LaneCount);
+    int LaneCount,
+    bool IsMuted = false,
+    int SlotIndex = 0);
 
 public static partial class ScheduleConflictEngine
 {
@@ -269,7 +272,9 @@ public static partial class ScheduleConflictEngine
         bool IsOnline,
         bool ChecksConflicts,
         bool HasConflict,
-        int PaletteIndex);
+        int PaletteIndex,
+        bool IsMuted = false,
+        int SlotIndex = 0);
 
     public static List<PositionedTimetableBlock> LayoutDayBlocks(IReadOnlyList<RawDayBlock> blocks)
     {
@@ -280,6 +285,7 @@ public static partial class ScheduleConflictEngine
 
         var sorted = blocks
             .OrderBy(b => b.StartMin)
+            .ThenBy(b => b.IsMuted ? 1 : 0)
             .ThenByDescending(b => b.EndMin)
             .ToList();
 
@@ -350,7 +356,9 @@ public static partial class ScheduleConflictEngine
                     b.HasConflict,
                     b.PaletteIndex,
                     lane,
-                    totalLanes));
+                    totalLanes,
+                    b.IsMuted,
+                    b.SlotIndex));
             }
         }
 

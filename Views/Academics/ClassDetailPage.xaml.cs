@@ -10,14 +10,17 @@ using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
+using KoAkademyDesktop.Views.Enrollments.Controls;
 using KoAkademyDesktop.Views.Students;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.System;
@@ -43,6 +46,12 @@ public sealed partial class ClassDetailPage : Page
     private bool _exportingRosterExcel;
     private readonly HashSet<int> _selectedGradeEnrollmentIds = [];
     private readonly Dictionary<int, (TextBox Prelim, TextBox Midterm, TextBox Finals)> _gradeInputs = [];
+    private List<ClassRoomTimetableTab> _roomTimetableTabs = [];
+    private string? _selectedRoomTabKey;
+    private bool _showOtherRoomSchedules = true;
+    private bool _suppressRoomTabChange;
+    private bool _isDialogOpen;
+    private Dictionary<(string SubjectKey, int SlotIndex), ClassTimetableSlotMeta> _timetableSlotLookup = [];
 
     private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
 
@@ -52,6 +61,8 @@ public sealed partial class ClassDetailPage : Page
         _classService = App.Services.GetRequiredService<ClassManagementService>();
         _session = App.Services.GetRequiredService<AppSessionContext>();
         _feedback = App.Services.GetRequiredService<AppFeedbackService>();
+
+        DossierTimetableControl.BlockClicked += DossierTimetableControl_BlockClicked;
 
         Loaded += ClassDetailPage_Loaded;
         ActualThemeChanged += (_, _) =>
@@ -78,6 +89,9 @@ public sealed partial class ClassDetailPage : Page
             if (_classId != classId)
             {
                 _bundle = null;
+                _selectedRoomTabKey = null;
+                _roomTimetableTabs = [];
+                _timetableSlotLookup = [];
                 _selectedGradeEnrollmentIds.Clear();
                 SetDossierLoading(false);
             }
@@ -148,6 +162,10 @@ public sealed partial class ClassDetailPage : Page
 
             // Keep the displayed section and its action target together. A failed switch
             // leaves the previous section intact, including its roster and action target.
+            if (_classId != requestedClassId)
+            {
+                _selectedRoomTabKey = null;
+            }
             _classId = requestedClassId;
             _bundle = res.Data;
             _selectedGradeEnrollmentIds.Clear();
@@ -240,9 +258,17 @@ public sealed partial class ClassDetailPage : Page
             ? (activeCount > cap ? $"+{activeCount - cap} over capacity" : $"{Math.Max(0, cap - activeCount)} open seat(s) remaining")
             : "Unlimited section capacity";
 
+        var distinctPhysicalRooms = _bundle.Schedules
+            .Where(s => !s.IsOnline && !ClassManagementService.IsMissingValue(s.RoomName))
+            .Select(s => s.RoomName!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
         HealthSchedHoursText.Text = $"{_bundle.ScheduledHours:0.#}h / wk";
-        HealthSchedSubText.Text = $"{(string.IsNullOrWhiteSpace(d.RoomName) ? "Room TBA" : d.RoomName)}" +
-            (string.IsNullOrWhiteSpace(d.Building) ? string.Empty : $" · {d.Building}");
+        HealthSchedSubText.Text = distinctPhysicalRooms.Count > 1
+            ? $"{distinctPhysicalRooms[0]} +{distinctPhysicalRooms.Count - 1} more ({string.Join(", ", distinctPhysicalRooms)})"
+            : $"{(string.IsNullOrWhiteSpace(d.RoomName) ? "Room TBA" : d.RoomName)}" +
+              (string.IsNullOrWhiteSpace(d.Building) ? string.Empty : $" · {d.Building}");
         HealthSchedBadge.Background = BrushOf(_bundle.HasConflict ? "KoDangerSoftBrush" : (_bundle.Schedules.Count == 0 ? "KoWarningSoftBrush" : "KoSuccessSoftBrush"));
         HealthSchedBadgeText.Foreground = BrushOf(_bundle.HasConflict ? "KoDangerBrush" : (_bundle.Schedules.Count == 0 ? "KoWarningBrush" : "KoSuccessBrush"));
         HealthSchedBadgeText.Text = _bundle.HasConflict ? "Conflict" : (_bundle.Schedules.Count == 0 ? "Unscheduled" : "All Clear");
@@ -282,8 +308,16 @@ public sealed partial class ClassDetailPage : Page
         // Right Operational Rail
         RailFacultyNameText.Text = string.IsNullOrWhiteSpace(d.FacultyName) ? "Unassigned" : d.FacultyName;
         RailFacultyEmailText.Text = string.IsNullOrWhiteSpace(d.FacultyEmail) ? "No email on file" : d.FacultyEmail;
-        RailRoomNameText.Text = string.IsNullOrWhiteSpace(d.RoomName) ? "Room TBA" : d.RoomName;
-        RailBuildingText.Text = string.IsNullOrWhiteSpace(d.Building) ? (d.DeliveryMode ?? "Main Campus") : d.Building;
+        if (distinctPhysicalRooms.Count > 1)
+        {
+            RailRoomNameText.Text = $"{distinctPhysicalRooms[0]} (+{distinctPhysicalRooms.Count - 1} more)";
+            RailBuildingText.Text = string.Join(" · ", distinctPhysicalRooms);
+        }
+        else
+        {
+            RailRoomNameText.Text = string.IsNullOrWhiteSpace(d.RoomName) ? "Room TBA" : d.RoomName;
+            RailBuildingText.Text = string.IsNullOrWhiteSpace(d.Building) ? (d.DeliveryMode ?? "Main Campus") : d.Building;
+        }
 
         RenderRailSchedules();
         _renderedTabs.Clear();
@@ -659,18 +693,587 @@ public sealed partial class ClassDetailPage : Page
             }
         }
 
-        // Visual Weekly Timetable
-        var dtoSlots = _bundle.Schedules.Select(ClassDossierSchedule.ToTimetableSlot).ToList();
+        // Visual Weekly Timetable with Current Room Occupancy & Multi-Room Tabs
+        _roomTimetableTabs = ClassDossierRoomTimetable.BuildTabs(
+            _bundle.Detail,
+            _bundle.Schedules,
+            _bundle.AllCampusSchedules,
+            _bundle.AvailableRooms);
 
-        var input = new TimetableSubjectInput(
-            _bundle.Detail.Id,
-            _bundle.Detail.SubjectCode,
-            _bundle.Detail.SubjectTitle,
-            _bundle.Detail.Section,
-            _bundle.Detail.FacultyName ?? "TBA",
-            dtoSlots,
-            0);
-        DossierTimetableControl.SetSubjects(dtoSlots.Count > 0 ? new TimetableSubjectInput[] { input } : Array.Empty<TimetableSubjectInput>());
+        if (_roomTimetableTabs.Count == 0)
+        {
+            _selectedRoomTabKey = null;
+            TimetableRoomTabsHost.Visibility = Visibility.Collapsed;
+            TimetableRoomTabs.Items.Clear();
+            TimetableRoomContextStrip.Visibility = Visibility.Collapsed;
+            TimetableLegendPanel.Visibility = Visibility.Collapsed;
+            ShowOtherRoomSchedulesCheck.Visibility = Visibility.Collapsed;
+            _timetableSlotLookup = [];
+            DossierTimetableControl.RoomContextLabel = null;
+            DossierTimetableControl.SetSubjects(Array.Empty<TimetableSubjectInput>());
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_selectedRoomTabKey)
+            || !_roomTimetableTabs.Any(t => string.Equals(t.Key, _selectedRoomTabKey, StringComparison.OrdinalIgnoreCase)))
+        {
+            _selectedRoomTabKey = _roomTimetableTabs[0].Key;
+        }
+
+        _suppressRoomTabChange = true;
+        try
+        {
+            TimetableRoomTabs.Items.Clear();
+            if (_roomTimetableTabs.Count > 1)
+            {
+                SelectorBarItem? activeSelectorItem = null;
+                foreach (var tab in _roomTimetableTabs)
+                {
+                    var label = tab.IsPhysicalRoom
+                        ? $"{tab.Title} ({tab.TotalPlotSlots})"
+                        : $"{tab.Title} ({tab.CurrentClassSlots.Count})";
+
+                    var glyph = tab.IsAllClassSlotsTab
+                        ? "\uE787"
+                        : (tab.IsPhysicalRoom ? "\uE80F" : "\uE774");
+
+                    var item = new SelectorBarItem
+                    {
+                        Tag = tab.Key,
+                        Text = label,
+                        Icon = new FontIcon
+                        {
+                            Glyph = glyph,
+                            Foreground = BrushOf("KoIconNeutralBrush"),
+                        },
+                        IsSelected = string.Equals(tab.Key, _selectedRoomTabKey, StringComparison.OrdinalIgnoreCase),
+                    };
+
+                    var tip = tab.IsPhysicalRoom
+                        ? $"{tab.Title}{(string.IsNullOrWhiteSpace(tab.Building) ? "" : $" · {tab.Building}")}\n"
+                          + $"{tab.CurrentClassSlots.Count} slot(s) for this class · {tab.OtherRoomSlots.Count} other room schedule(s)"
+                        : tab.IsAllClassSlotsTab
+                            ? $"Combined view of all {tab.CurrentClassSlots.Count} slot(s) for this class across rooms"
+                            : $"{tab.Title} · {tab.CurrentClassSlots.Count} slot(s) for this class";
+                    ToolTipService.SetToolTip(item, tip);
+
+                    TimetableRoomTabs.Items.Add(item);
+                    if (item.IsSelected) activeSelectorItem = item;
+                }
+
+                TimetableRoomTabs.SelectedItem = activeSelectorItem ?? TimetableRoomTabs.Items.FirstOrDefault();
+                TimetableRoomTabsHost.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TimetableRoomTabsHost.Visibility = Visibility.Collapsed;
+            }
+        }
+        finally
+        {
+            _suppressRoomTabChange = false;
+        }
+
+        RenderActiveRoomTimetable();
+    }
+
+    private ClassRoomTimetableTab? GetActiveRoomTimetableTab() =>
+        _roomTimetableTabs.FirstOrDefault(t => string.Equals(t.Key, _selectedRoomTabKey, StringComparison.OrdinalIgnoreCase))
+        ?? _roomTimetableTabs.FirstOrDefault();
+
+    private void RenderActiveRoomTimetable()
+    {
+        if (_bundle is null) return;
+
+        var activeTab = GetActiveRoomTimetableTab();
+        if (activeTab is null)
+        {
+            _timetableSlotLookup = [];
+            DossierTimetableControl.RoomContextLabel = null;
+            DossierTimetableControl.SetSubjects(Array.Empty<TimetableSubjectInput>());
+            return;
+        }
+
+        var (_, _, currentAccent, _) = WeeklyTimetableControl.GetSubjectPalette(this, 0);
+        var (_, _, mutedAccent, _, _) = WeeklyTimetableControl.GetMutedPalette(this);
+        LegendCurrentDot.Background = currentAccent;
+        LegendOtherDot.Background = mutedAccent;
+
+        if (activeTab.IsPhysicalRoom)
+        {
+            ShowOtherRoomSchedulesCheck.Visibility = Visibility.Visible;
+            if (ShowOtherRoomSchedulesCheck.IsChecked != _showOtherRoomSchedules)
+            {
+                _suppressRoomTabChange = true;
+                try
+                {
+                    ShowOtherRoomSchedulesCheck.IsChecked = _showOtherRoomSchedules;
+                }
+                finally
+                {
+                    _suppressRoomTabChange = false;
+                }
+            }
+
+            TimetableLegendPanel.Visibility = _showOtherRoomSchedules ? Visibility.Visible : Visibility.Collapsed;
+            LegendOtherLabel.Text = $"Other classes in {activeTab.RoomName}";
+
+            var contextParts = new List<string> { activeTab.RoomName ?? activeTab.Title };
+            if (!string.IsNullOrWhiteSpace(activeTab.Building))
+            {
+                contextParts.Add(activeTab.Building);
+            }
+            if (activeTab.RoomCapacity is > 0)
+            {
+                contextParts.Add($"Cap {activeTab.RoomCapacity}");
+            }
+            contextParts.Add($"{activeTab.CurrentClassSlots.Count} {(activeTab.CurrentClassSlots.Count == 1 ? "slot" : "slots")} for this class");
+            contextParts.Add(activeTab.OtherRoomSlots.Count > 0
+                ? $"{activeTab.OtherRoomSlots.Count} other room {(activeTab.OtherRoomSlots.Count == 1 ? "schedule" : "schedules")}"
+                : "No other classes scheduled");
+
+            TimetableRoomContextText.Text = string.Join(" · ", contextParts);
+            TimetableRoomContextStrip.Visibility = Visibility.Visible;
+
+            AddSlotInActiveRoomBtn.Visibility = !string.IsNullOrWhiteSpace(activeTab.RoomId)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            AddSlotInActiveRoomBtnText.Text = $"Add Slot in {activeTab.RoomName}";
+
+            DossierTimetableControl.RoomContextLabel = _showOtherRoomSchedules ? activeTab.RoomName : null;
+        }
+        else
+        {
+            ShowOtherRoomSchedulesCheck.Visibility = Visibility.Collapsed;
+            TimetableLegendPanel.Visibility = Visibility.Collapsed;
+            TimetableRoomContextStrip.Visibility = Visibility.Collapsed;
+            DossierTimetableControl.RoomContextLabel = null;
+        }
+
+        var built = ClassDossierRoomTimetable.BuildTabTimetableInputs(
+            _bundle.Detail,
+            activeTab,
+            includeOtherRoomSchedules: _showOtherRoomSchedules);
+        _timetableSlotLookup = built.SlotLookup;
+        DossierTimetableControl.SetSubjects(built.Inputs);
+    }
+
+    private void TimetableRoomTabs_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (_suppressRoomTabChange || !IsLoaded) return;
+        var tag = sender.SelectedItem?.Tag?.ToString();
+        if (string.IsNullOrWhiteSpace(tag) || string.Equals(tag, _selectedRoomTabKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _selectedRoomTabKey = tag;
+        RenderActiveRoomTimetable();
+    }
+
+    private void ShowOtherRoomSchedulesCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressRoomTabChange || !IsLoaded) return;
+        _showOtherRoomSchedules = ShowOtherRoomSchedulesCheck.IsChecked == true;
+        RenderActiveRoomTimetable();
+    }
+
+    private async void AddSlotInActiveRoomBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var activeTab = GetActiveRoomTimetableTab();
+        await OpenScheduleSlotEditorAsync(preselectedRoomId: activeTab?.RoomId);
+    }
+
+    private void DossierTimetableControl_BlockClicked(TimetableBlockClickArgs args)
+    {
+        if (_bundle is null || !IsLoaded) return;
+        if (!_timetableSlotLookup.TryGetValue((args.SubjectKey, args.SlotIndex), out var meta)) return;
+
+        ShowTimetableBlockQuickActionsFlyout(args, meta);
+    }
+
+    private void ShowTimetableBlockQuickActionsFlyout(TimetableBlockClickArgs args, ClassTimetableSlotMeta meta)
+    {
+        if (!args.AnchorElement.IsLoaded || args.AnchorElement.XamlRoot is null) return;
+
+        var slot = meta.Slot;
+        var flyout = new Flyout
+        {
+            Placement = FlyoutPlacementMode.RightEdgeAlignedTop,
+        };
+
+        var root = new StackPanel
+        {
+            Width = 304,
+            Spacing = 10,
+            RequestedTheme = ActualTheme,
+        };
+
+        // 1. Header: Code, Section, Role/Conflict Badge, Subject Title
+        var headerStack = new StackPanel { Spacing = 3 };
+        var topRow = new Grid { ColumnSpacing = 6 };
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var codeWrap = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var codeText = string.IsNullOrWhiteSpace(slot.SubjectCode) ? args.Block.SubjectCode : slot.SubjectCode;
+        var sectionText = string.IsNullOrWhiteSpace(slot.Section) ? args.Block.Section : slot.Section;
+        codeWrap.Children.Add(new TextBlock
+        {
+            Text = codeText,
+            FontFamily = MonoFont,
+            FontSize = 13.5,
+            FontWeight = FontWeights.Bold,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        if (!string.IsNullOrWhiteSpace(sectionText))
+        {
+            codeWrap.Children.Add(CreatePill($"Sec {sectionText}", "KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush"));
+        }
+        Grid.SetColumn(codeWrap, 0);
+        topRow.Children.Add(codeWrap);
+
+        var statusPill = args.HasConflict
+            ? CreatePill("Room Clash", "KoDangerSoftBrush", "KoDangerBrush")
+            : meta.IsCurrentClass
+                ? CreatePill("This Class", "KoInfoSoftBrush", "KoInfoBrush")
+                : CreatePill("Other Class", "KoSurfaceSubtleBrush", "TextFillColorSecondaryBrush");
+        Grid.SetColumn(statusPill, 1);
+        topRow.Children.Add(statusPill);
+        headerStack.Children.Add(topRow);
+
+        var titleText = string.IsNullOrWhiteSpace(slot.SubjectTitle) ? args.Block.SubjectTitle : slot.SubjectTitle;
+        if (!string.IsNullOrWhiteSpace(titleText))
+        {
+            headerStack.Children.Add(new TextBlock
+            {
+                Text = titleText,
+                FontSize = 12,
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+        root.Children.Add(headerStack);
+
+        // 2. Schedule Details Card
+        var dayDisplay = ScheduleConflictEngine.NormalizeDay(slot.Day);
+        if (string.IsNullOrWhiteSpace(dayDisplay)) dayDisplay = slot.Day;
+        var timeDisplay = !string.IsNullOrWhiteSpace(slot.TimeRange)
+            ? slot.TimeRange
+            : (!string.IsNullOrWhiteSpace(slot.StartTime24) && !string.IsNullOrWhiteSpace(slot.EndTime24)
+                ? $"{slot.StartTime24}–{slot.EndTime24}"
+                : args.Block.TimeLabel);
+        var roomDisplay = slot.IsOnline
+            ? (string.IsNullOrWhiteSpace(slot.DeliveryMode) ? "Online" : slot.DeliveryMode)
+            : $"{(string.IsNullOrWhiteSpace(slot.RoomName) ? "Room TBA" : slot.RoomName)}"
+              + (string.IsNullOrWhiteSpace(slot.Building) ? "" : $" · {slot.Building}")
+              + (string.IsNullOrWhiteSpace(slot.DeliveryMode) ? "" : $" ({slot.DeliveryMode})");
+        var instructorDisplay = string.IsNullOrWhiteSpace(slot.FacultyName) ? "Unassigned (TBA)" : slot.FacultyName;
+
+        var detailsPanel = new StackPanel { Spacing = 6 };
+        detailsPanel.Children.Add(CreateFlyoutDetailRow("\uE823", $"{dayDisplay} · {timeDisplay}"));
+        detailsPanel.Children.Add(CreateFlyoutDetailRow(slot.IsOnline ? "\uE774" : "\uE80F", roomDisplay));
+        detailsPanel.Children.Add(CreateFlyoutDetailRow("\uE77B", instructorDisplay));
+        if (slot.Capacity > 0 || slot.EnrolledCount > 0)
+        {
+            var seatText = slot.Capacity > 0
+                ? $"{slot.EnrolledCount} / {slot.Capacity} students enrolled"
+                : $"{slot.EnrolledCount} students enrolled";
+            detailsPanel.Children.Add(CreateFlyoutDetailRow("\uE716", seatText));
+        }
+
+        root.Children.Add(new Border
+        {
+            Padding = new Thickness(10, 8, 10, 8),
+            Background = BrushOf("KoSurfaceSubtleBrush"),
+            BorderBrush = BrushOf("KoHairlineBorderBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Child = detailsPanel,
+        });
+
+        // 3. Quick Actions
+        root.Children.Add(new TextBlock
+        {
+            Text = "QUICK ACTIONS",
+            FontSize = 10,
+            FontWeight = FontWeights.SemiBold,
+            CharacterSpacing = 60,
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+        });
+
+        var actionsStack = new StackPanel { Spacing = 5 };
+        var hasValidSlotId = int.TryParse(slot.Id, out var slotId) && slotId > 0;
+        var hasValidTargetClassId = int.TryParse(slot.ClassId, out var slotClassId) && slotClassId > 0;
+        var hasEditableTimes = slot.StartTime24 is not null && slot.EndTime24 is not null && slot.DeliveryModeRaw is not null;
+
+        if (!meta.IsCurrentClass)
+        {
+            if (hasValidTargetClassId)
+            {
+                var openDossierBtn = CreateFlyoutActionButton("Open Class Dossier", "\uE82D", isPrimary: true);
+                openDossierBtn.Click += (_, _) =>
+                {
+                    flyout.Hide();
+                    OpenClassDossierTab(slot, "schedule");
+                };
+                actionsStack.Children.Add(openDossierBtn);
+
+                var openRosterBtn = CreateFlyoutActionButton("View Class Roster", "\uE716");
+                openRosterBtn.Click += (_, _) =>
+                {
+                    flyout.Hide();
+                    OpenClassDossierTab(slot, "roster");
+                };
+                actionsStack.Children.Add(openRosterBtn);
+            }
+
+            if (hasValidSlotId && hasValidTargetClassId && hasEditableTimes)
+            {
+                var editOtherBtn = CreateFlyoutActionButton(
+                    args.HasConflict ? "Reschedule Slot (Resolve Clash)" : "Edit This Schedule Slot",
+                    "\uE70F");
+                editOtherBtn.Click += async (_, _) =>
+                {
+                    flyout.Hide();
+                    await OpenScheduleSlotEditorAsync(
+                        scheduleId: slotId,
+                        slot: slot,
+                        targetClassId: slotClassId,
+                        targetClassLabel: $"{codeText} · Sec {sectionText}");
+                };
+                actionsStack.Children.Add(editOtherBtn);
+            }
+
+            var copyBtn = CreateFlyoutActionButton("Copy Schedule Details", "\uE8C8");
+            copyBtn.Click += (_, _) =>
+            {
+                flyout.Hide();
+                CopySlotDetailsToClipboard(slot);
+            };
+            actionsStack.Children.Add(copyBtn);
+
+            if (hasValidSlotId && hasValidTargetClassId)
+            {
+                var removeOtherBtn = CreateFlyoutActionButton("Remove Slot from Room", "\uE74D", isDanger: true);
+                removeOtherBtn.Click += async (_, _) =>
+                {
+                    flyout.Hide();
+                    await ConfirmAndDeleteScheduleSlotAsync(
+                        slotId,
+                        slotClassId,
+                        $"{codeText} (Sec {sectionText})",
+                        $"{dayDisplay} ({timeDisplay})");
+                };
+                actionsStack.Children.Add(removeOtherBtn);
+            }
+        }
+        else
+        {
+            if (hasValidSlotId && hasEditableTimes)
+            {
+                var editSelfBtn = CreateFlyoutActionButton("Edit This Schedule Slot", "\uE70F", isPrimary: true);
+                editSelfBtn.Click += async (_, _) =>
+                {
+                    flyout.Hide();
+                    await OpenScheduleSlotEditorAsync(scheduleId: slotId, slot: slot);
+                };
+                actionsStack.Children.Add(editSelfBtn);
+            }
+
+            if (!slot.IsOnline && !string.IsNullOrWhiteSpace(slot.RoomId))
+            {
+                var addInRoomBtn = CreateFlyoutActionButton($"Add Another Slot in {slot.RoomName ?? "Room"}", "\uE710");
+                addInRoomBtn.Click += async (_, _) =>
+                {
+                    flyout.Hide();
+                    await OpenScheduleSlotEditorAsync(preselectedRoomId: slot.RoomId);
+                };
+                actionsStack.Children.Add(addInRoomBtn);
+            }
+
+            var copySelfBtn = CreateFlyoutActionButton("Copy Schedule Details", "\uE8C8");
+            copySelfBtn.Click += (_, _) =>
+            {
+                flyout.Hide();
+                CopySlotDetailsToClipboard(slot);
+            };
+            actionsStack.Children.Add(copySelfBtn);
+
+            if (hasValidSlotId)
+            {
+                var removeSelfBtn = CreateFlyoutActionButton("Remove This Slot", "\uE74D", isDanger: true);
+                removeSelfBtn.Click += async (_, _) =>
+                {
+                    flyout.Hide();
+                    await ConfirmAndDeleteScheduleSlotAsync(
+                        slotId,
+                        _classId,
+                        $"{codeText} (Sec {sectionText})",
+                        $"{dayDisplay} ({timeDisplay})");
+                };
+                actionsStack.Children.Add(removeSelfBtn);
+            }
+        }
+
+        root.Children.Add(actionsStack);
+        flyout.Content = root;
+        flyout.ShowAt(args.AnchorElement);
+    }
+
+    private Grid CreateFlyoutDetailRow(string glyph, string text)
+    {
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var icon = new FontIcon
+        {
+            Glyph = glyph,
+            FontSize = 11.5,
+            Foreground = BrushOf("KoIconNeutralBrush"),
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 2, 0, 0),
+        };
+        Grid.SetColumn(icon, 0);
+        row.Children.Add(icon);
+
+        var tb = new TextBlock
+        {
+            Text = text,
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(tb, 1);
+        row.Children.Add(tb);
+        return row;
+    }
+
+    private Button CreateFlyoutActionButton(string label, string glyph, bool isPrimary = false, bool isDanger = false)
+    {
+        var btn = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Height = 30,
+            Padding = new Thickness(10, 0, 10, 0),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    new FontIcon
+                    {
+                        Glyph = glyph,
+                        FontSize = 11.5,
+                        Foreground = isPrimary
+                            ? BrushOf("KoPrimaryButtonFgBrush")
+                            : (isDanger ? BrushOf("KoDangerBrush") : BrushOf("KoIconNeutralBrush")),
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                    new TextBlock
+                    {
+                        Text = label,
+                        FontSize = 11.5,
+                        FontWeight = isPrimary ? FontWeights.SemiBold : FontWeights.Normal,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                },
+            },
+        };
+
+        if (isPrimary && Application.Current.Resources.TryGetValue("KoPrimaryButtonStyle", out var styleObj) && styleObj is Style primaryStyle)
+        {
+            btn.Style = primaryStyle;
+        }
+        else if (isDanger)
+        {
+            btn.Foreground = BrushOf("KoDangerBrush");
+        }
+
+        return btn;
+    }
+
+    private void CopySlotDetailsToClipboard(CampusScheduleSlotDto slot)
+    {
+        try
+        {
+            var summary = ClassDossierRoomTimetable.FormatScheduleClipboardText(slot);
+            var pkg = new DataPackage();
+            pkg.SetText(summary);
+            Clipboard.SetContent(pkg);
+            SetLocalFeedback($"Copied to clipboard: {summary}", InfoBarSeverity.Informational);
+        }
+        catch
+        {
+            ShowFeedback("Could not copy schedule details to clipboard.", InfoBarSeverity.Warning);
+        }
+    }
+
+    private async Task ConfirmAndDeleteScheduleSlotAsync(
+        int scheduleId,
+        int targetClassId,
+        string classLabel,
+        string slotLabel)
+    {
+        if (XamlRoot is null || _isDialogOpen) return;
+
+        _isDialogOpen = true;
+        bool confirmed;
+        try
+        {
+            confirmed = await ActionModalHelper.ConfirmAsync(
+                XamlRoot,
+                "Remove Schedule Slot?",
+                $"Delete the {slotLabel} meeting slot from {classLabel}?",
+                "Remove Slot",
+                isDanger: true);
+        }
+        finally
+        {
+            _isDialogOpen = false;
+        }
+
+        if (!confirmed) return;
+
+        using var progress = _feedback.BeginProgress("Removing Slot", $"Deleting {slotLabel} from {classLabel}...");
+        var r = await _classService.DeleteScheduleSlotAsync(scheduleId, targetClassId);
+        if (r.IsSuccess)
+        {
+            var ok = $"Removed {slotLabel} from {classLabel}.";
+            progress.CompleteSuccess("Slot Removed", ok);
+            SetLocalFeedback(ok, InfoBarSeverity.Success);
+            await LoadDossierAsync(forceRefresh: true, forceRefreshWorkspace: true);
+        }
+        else
+        {
+            var err = r.ErrorMessage ?? "Could not delete slot.";
+            progress.CompleteError("Remove Failed", err);
+            SetLocalFeedback(err, InfoBarSeverity.Error);
+        }
+    }
+
+    private void OpenClassDossierTab(CampusScheduleSlotDto slot, string initialTab)
+    {
+        var code = string.IsNullOrWhiteSpace(slot.SubjectCode) ? "CLASS" : slot.SubjectCode;
+        var sec = string.IsNullOrWhiteSpace(slot.Section) ? "A" : slot.Section;
+        var navArgs = new ClassDetailNavArgs(slot.ClassId, code, sec, initialTab);
+        if (App.MainWindowInstance is not null)
+        {
+            App.MainWindowInstance.OpenPageInTab(
+                "academics",
+                typeof(ClassDetailPage),
+                navArgs,
+                $"{code} · Sec {sec}",
+                "\uE82D",
+                forceNewTab: true);
+        }
+        else
+        {
+            Frame.Navigate(typeof(ClassDetailPage), navArgs);
+        }
     }
 
     // ───────────────────────────────────────────────────────────────────────
@@ -1728,12 +2331,19 @@ public sealed partial class ClassDetailPage : Page
     private async void AddScheduleSlotBtn_Click(object sender, RoutedEventArgs e) =>
         await OpenScheduleSlotEditorAsync();
 
-    private async Task OpenScheduleSlotEditorAsync(int? scheduleId = null, CampusScheduleSlotDto? slot = null)
+    private async Task OpenScheduleSlotEditorAsync(
+        int? scheduleId = null,
+        CampusScheduleSlotDto? slot = null,
+        int? targetClassId = null,
+        string? targetClassLabel = null,
+        string? preselectedRoomId = null)
     {
-        var classId = _classId;
-        if (XamlRoot is null || _bundle is not { } bundle || !IsShowingClass(classId)) return;
+        var currentDossierClassId = _classId;
+        var effectiveClassId = targetClassId ?? currentDossierClassId;
+        if (_isDialogOpen || XamlRoot is null || _bundle is not { } bundle || !IsShowingClass(currentDossierClassId)) return;
 
         var editing = scheduleId.HasValue;
+        var editingOtherClass = editing && effectiveClassId != currentDossierClassId;
         var errBar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
         var dayCombo = new ComboBox { Header = "Day", HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var d in new[] { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" })
@@ -1768,6 +2378,12 @@ public sealed partial class ClassDetailPage : Page
             }
             roomCombo.SelectedItem = roomItem;
         }
+        else if (!string.IsNullOrWhiteSpace(preselectedRoomId))
+        {
+            var preselected = roomCombo.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(item => string.Equals(item.Tag as string, preselectedRoomId, StringComparison.OrdinalIgnoreCase));
+            roomCombo.SelectedItem = preselected ?? (roomCombo.Items.Count > 1 ? roomCombo.Items[1] : roomCombo.Items[0]);
+        }
         else
         {
             roomCombo.SelectedIndex = roomCombo.Items.Count > 1 ? 1 : 0;
@@ -1781,9 +2397,13 @@ public sealed partial class ClassDetailPage : Page
         var endBox = new TextBox { Header = "End (HH:mm) *", Text = slot?.EndTime24 ?? "10:30" };
         var forceCheck = new CheckBox { Content = "Force save even if conflict detected", Visibility = editing ? Visibility.Collapsed : Visibility.Visible };
 
+        var dialogTitle = editingOtherClass && !string.IsNullOrWhiteSpace(targetClassLabel)
+            ? $"Edit Slot — {targetClassLabel}"
+            : (editing ? "Edit Weekly Schedule Slot" : "Add Weekly Schedule Slot");
+
         var dlg = new ContentDialog
         {
-            Title = editing ? "Edit Weekly Schedule Slot" : "Add Weekly Schedule Slot",
+            Title = dialogTitle,
             Content = new StackPanel { Spacing = 10, MinWidth = 400, Children = { errBar, dayCombo, startBox, endBox, deliveryCombo, roomCombo, forceCheck } },
             PrimaryButtonText = editing ? "Save Changes" : "Add Slot",
             CloseButtonText = "Cancel",
@@ -1795,7 +2415,7 @@ public sealed partial class ClassDetailPage : Page
         var saved = false;
         dlg.PrimaryButtonClick += async (_, args) =>
         {
-            if (!IsShowingClass(classId)) { args.Cancel = true; return; }
+            if (!IsShowingClass(currentDossierClassId)) { args.Cancel = true; return; }
             errBar.IsOpen = false;
             var startMin = ScheduleConflictEngine.ParseTimeToMinutes(startBox.Text.Trim());
             var endMin = ScheduleConflictEngine.ParseTimeToMinutes(endBox.Text.Trim());
@@ -1826,8 +2446,8 @@ public sealed partial class ClassDetailPage : Page
                 var endIso = $"{endMin / 60:00}:{endMin % 60:00}";
 
                 var r = scheduleId is int id
-                    ? await _classService.UpdateScheduleSlotAsync(id, classId, new UpdateClassScheduleRequest(day, startIso, endIso, rid, delivery, slot?.Status))
-                    : await _classService.AddScheduleSlotAsync(new StoreClassScheduleRequest(classId, day, startIso, endIso, rid, delivery, "published", forceCheck.IsChecked == true));
+                    ? await _classService.UpdateScheduleSlotAsync(id, effectiveClassId, new UpdateClassScheduleRequest(day, startIso, endIso, rid, delivery, slot?.Status))
+                    : await _classService.AddScheduleSlotAsync(new StoreClassScheduleRequest(effectiveClassId, day, startIso, endIso, rid, delivery, "published", forceCheck.IsChecked == true));
                 if (!r.IsSuccess)
                 {
                     args.Cancel = true;
@@ -1844,9 +2464,23 @@ public sealed partial class ClassDetailPage : Page
             }
         };
 
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary && saved)
+        _isDialogOpen = true;
+        ContentDialogResult dlgResult;
+        try
         {
-            ShowFeedback(editing ? "Schedule slot updated." : "Added weekly schedule slot.", InfoBarSeverity.Success);
+            dlgResult = await dlg.ShowAsync();
+        }
+        finally
+        {
+            _isDialogOpen = false;
+        }
+
+        if (dlgResult == ContentDialogResult.Primary && saved)
+        {
+            var msg = editingOtherClass && !string.IsNullOrWhiteSpace(targetClassLabel)
+                ? $"Updated schedule slot for {targetClassLabel}."
+                : (editing ? "Schedule slot updated." : "Added weekly schedule slot.");
+            ShowFeedback(msg, InfoBarSeverity.Success);
             await LoadDossierAsync(forceRefresh: true, forceRefreshWorkspace: true);
         }
     }
@@ -1969,4 +2603,45 @@ public sealed partial class ClassDetailPage : Page
 
     private static double? ParseDouble(string? s) =>
         double.TryParse((s ?? string.Empty).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
+
+#if DEBUG
+    internal void ScrollToTimetableForPreview()
+    {
+        SelectTabByTag("schedule");
+        DossierBody.UpdateLayout();
+        if (DossierBody.Content is UIElement bodyContent)
+        {
+            var pt = TimetableCardBorder.TransformToVisual(bodyContent).TransformPoint(new Windows.Foundation.Point(0, 0));
+            DossierBody.ChangeView(null, Math.Max(0, pt.Y - 8), null, disableAnimation: true);
+        }
+        else
+        {
+            DossierBody.ChangeView(null, DossierBody.ScrollableHeight, null, disableAnimation: true);
+        }
+    }
+
+    internal bool SelectRoomTabByIndexForPreview(int index)
+    {
+        if (index < 0 || index >= _roomTimetableTabs.Count) return false;
+        _selectedRoomTabKey = _roomTimetableTabs[index].Key;
+        if (index < TimetableRoomTabs.Items.Count)
+        {
+            _suppressRoomTabChange = true;
+            try
+            {
+                TimetableRoomTabs.SelectedItem = TimetableRoomTabs.Items[index];
+            }
+            finally
+            {
+                _suppressRoomTabChange = false;
+            }
+        }
+        RenderActiveRoomTimetable();
+        ScrollToTimetableForPreview();
+        return true;
+    }
+
+    internal bool OpenFirstMutedBlockQuickActionsForPreview() =>
+        DossierTimetableControl.TriggerFirstMutedBlockClickForPreview();
+#endif
 }

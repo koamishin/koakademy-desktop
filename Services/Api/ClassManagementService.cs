@@ -817,6 +817,20 @@ public sealed class ClassManagementService
             : null;
 
         var schedules = ClassDossierSchedule.ResolveSlots(detail, enrichedRow?.Schedules);
+        var availableRooms = snapData?.Rooms ?? [];
+        var campusSchedules = snapData?.CampusSchedules ?? [];
+
+        // Fetch complete per-room schedules for every physical room assigned to this class so large
+        // campuses (>400 total schedule rows) never truncate sibling bookings in the current room(s).
+        var referencedRoomIds = ClassDossierRoomTimetable.ResolveReferencedRoomIds(detail, schedules, availableRooms);
+        if (referencedRoomIds.Count > 0)
+        {
+            var freshRoomSlots = await FetchRoomSchedulesForRoomsAsync(referencedRoomIds.Take(6), ct).ConfigureAwait(false);
+            if (freshRoomSlots.Count > 0)
+            {
+                campusSchedules = ClassDossierRoomTimetable.MergeCampusSchedules(campusSchedules, freshRoomSlots);
+            }
+        }
 
         var siblings = snapData?.Classes
             .Where(c => string.Equals(c.SubjectCode, detail.SubjectCode, StringComparison.OrdinalIgnoreCase))
@@ -831,11 +845,39 @@ public sealed class ClassManagementService
             GradeStats: stats,
             ReleaseStatus: releaseItem,
             SiblingSections: siblings,
-            AvailableRooms: snapData?.Rooms ?? [],
-            AllCampusSchedules: snapData?.CampusSchedules ?? [],
+            AvailableRooms: availableRooms,
+            AllCampusSchedules: campusSchedules,
             HasConflict: enrichedRow?.HasAnyConflict ?? false,
             ConflictSummary: enrichedRow?.ConflictSummary,
             ScheduledHours: ClassDossierSchedule.WeeklyHours(schedules)));
+    }
+
+    private async Task<List<CampusScheduleSlotDto>> FetchRoomSchedulesForRoomsAsync(
+        IEnumerable<string> roomIds,
+        CancellationToken ct)
+    {
+        var tasks = roomIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(id => SendGetAsync(
+                $"/api/v1/admin/records/room-schedules?term=current&room_id={Uri.EscapeDataString(id)}",
+                ClassManagementJsonContext.Default.RoomSchedulesEnvelope,
+                ct))
+            .ToList();
+
+        if (tasks.Count == 0) return [];
+
+        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+        var collected = new List<CampusScheduleSlotDto>();
+        foreach (var res in results)
+        {
+            if (res.IsSuccess && res.Data?.Data is { TermScope: "current", Schedules: { Count: > 0 } rows })
+            {
+                collected.AddRange(rows);
+            }
+        }
+
+        return collected;
     }
 
     public static ClassGradeStatisticsDto? ComputeLocalGradeStatistics(
@@ -1841,11 +1883,11 @@ public sealed class ClassManagementService
 
             _previewClasses =
             [
-                new("201", "CS 301", "Software Engineering", "BSCS-3A", "Prof. Rafael Navarro", "Lab 204", "Mon/Wed 9:00 AM–10:30 AM", 4, 40),
+                new("201", "CS 301", "Software Engineering", "BSCS-3A", "Prof. Rafael Navarro", "Lab 204", "Mon/Wed 9:00 AM–10:30 AM · Fri 1:00 PM–3:00 PM", 4, 40),
                 new("202", "CS 301", "Software Engineering", "BSCS-3B", "Dr. Marco Aquino", "Lab 102", "Tue/Thu 9:00 AM–10:30 AM", 2, 40),
                 new("203", "IT 102", "Computer Programming 1", "BSIT-1B", "Prof. Andrea Bautista", "Lab 102", "Tue/Thu 1:00 PM–2:30 PM", 38, 35),
                 new("204", "ACC 201", "Intermediate Accounting", "BSA-2A", "Prof. Liza Soriano", "Room 305", "Mon/Wed 1:30 PM–3:00 PM", 28, 40),
-                new("205", "CS 402", "Artificial Intelligence", "BSCS-4A", "TBA", "Lab 204", "Mon/Wed 9:30 AM–11:00 AM", 22, 30),
+                new("205", "CS 402", "Artificial Intelligence", "BSCS-4A", "TBA", "Lab 204", "Mon 9:30 AM–11:00 AM · Thu 10:00 AM–12:00 PM", 22, 30),
                 new("206", "STEM 111", "Pre-Calculus", "SHS-STEM-11A", "Prof. Andrea Bautista", "Room 201", "Schedule TBA", 31, 35),
                 new("207", "GE 104", "Ethics & Civic Responsibility", "BSCS-1A", "Prof. Liza Soriano", "Online", "Fri 10:00 AM–1:00 PM", 35, 45),
             ];
@@ -1854,12 +1896,18 @@ public sealed class ClassManagementService
             [
                 new("801", "201", "10", "301", "Monday", "Mon", "9:00 AM", "10:30 AM", "09:00", "10:30", "9:00 AM – 10:30 AM", "CS 301", "Software Engineering", "BSCS-3A", "Prof. Rafael Navarro", "Lab 204", "IT Wing", "Face To Face", "face_to_face", "published", 4, 40),
                 new("802", "201", "10", "301", "Wednesday", "Wed", "9:00 AM", "10:30 AM", "09:00", "10:30", "9:00 AM – 10:30 AM", "CS 301", "Software Engineering", "BSCS-3A", "Prof. Rafael Navarro", "Lab 204", "IT Wing", "Face To Face", "face_to_face", "published", 4, 40),
+                new("810", "201", "12", "301", "Friday", "Fri", "1:00 PM", "3:00 PM", "13:00", "15:00", "1:00 PM – 3:00 PM", "CS 301", "Software Engineering", "BSCS-3A", "Prof. Rafael Navarro", "Room 305", "Main Academic", "Face To Face", "face_to_face", "published", 4, 40),
                 new("803", "202", "11", "304", "Tuesday", "Tue", "9:00 AM", "10:30 AM", "09:00", "10:30", "9:00 AM – 10:30 AM", "CS 301", "Software Engineering", "BSCS-3B", "Dr. Marco Aquino", "Lab 102", "IT Wing", "Face To Face", "face_to_face", "published", 2, 40),
                 new("804", "202", "11", "304", "Thursday", "Thu", "9:00 AM", "10:30 AM", "09:00", "10:30", "9:00 AM – 10:30 AM", "CS 301", "Software Engineering", "BSCS-3B", "Dr. Marco Aquino", "Lab 102", "IT Wing", "Face To Face", "face_to_face", "published", 2, 40),
                 new("805", "203", "11", "302", "Tuesday", "Tue", "1:00 PM", "2:30 PM", "13:00", "14:30", "1:00 PM – 2:30 PM", "IT 102", "Computer Programming 1", "BSIT-1B", "Prof. Andrea Bautista", "Lab 102", "IT Wing", "Face To Face", "face_to_face", "published", 38, 35),
                 new("806", "203", "11", "302", "Thursday", "Thu", "1:00 PM", "2:30 PM", "13:00", "14:30", "1:00 PM – 2:30 PM", "IT 102", "Computer Programming 1", "BSIT-1B", "Prof. Andrea Bautista", "Lab 102", "IT Wing", "Face To Face", "face_to_face", "published", 38, 35),
+                new("811", "203", "10", "302", "Friday", "Fri", "8:00 AM", "10:00 AM", "08:00", "10:00", "8:00 AM – 10:00 AM", "IT 102", "Computer Programming 1", "BSIT-1B", "Prof. Andrea Bautista", "Lab 204", "IT Wing", "Face To Face", "face_to_face", "published", 38, 35),
                 new("807", "204", "12", "303", "Monday", "Mon", "1:30 PM", "3:00 PM", "13:30", "15:00", "1:30 PM – 3:00 PM", "ACC 201", "Intermediate Accounting", "BSA-2A", "Prof. Liza Soriano", "Room 305", "Main Academic", "Face To Face", "face_to_face", "published", 28, 40),
+                new("812", "204", "12", "303", "Wednesday", "Wed", "1:30 PM", "3:00 PM", "13:30", "15:00", "1:30 PM – 3:00 PM", "ACC 201", "Intermediate Accounting", "BSA-2A", "Prof. Liza Soriano", "Room 305", "Main Academic", "Face To Face", "face_to_face", "published", 28, 40),
+                new("813", "204", "10", "303", "Tuesday", "Tue", "2:00 PM", "3:30 PM", "14:00", "15:30", "2:00 PM – 3:30 PM", "ACC 201", "Intermediate Accounting", "BSA-2A", "Prof. Liza Soriano", "Lab 204", "IT Wing", "Face To Face", "face_to_face", "published", 28, 40),
                 new("808", "205", "10", "", "Monday", "Mon", "9:30 AM", "11:00 AM", "09:30", "11:00", "9:30 AM – 11:00 AM", "CS 402", "Artificial Intelligence", "BSCS-4A", "TBA", "Lab 204", "IT Wing", "Face To Face", "face_to_face", "published", 22, 30),
+                new("814", "205", "12", "", "Thursday", "Thu", "10:00 AM", "12:00 PM", "10:00", "12:00", "10:00 AM – 12:00 PM", "CS 402", "Artificial Intelligence", "BSCS-4A", "TBA", "Room 305", "Main Academic", "Face To Face", "face_to_face", "published", 22, 30),
+                new("815", "205", "11", "", "Wednesday", "Wed", "10:30 AM", "12:00 PM", "10:30", "12:00", "10:30 AM – 12:00 PM", "CS 402", "Artificial Intelligence", "BSCS-4A", "TBA", "Lab 102", "IT Wing", "Face To Face", "face_to_face", "published", 22, 30),
                 new("809", "207", "", "303", "Friday", "Fri", "10:00 AM", "1:00 PM", "10:00", "13:00", "10:00 AM – 1:00 PM", "GE 104", "Ethics & Civic Responsibility", "BSCS-1A", "Prof. Liza Soriano", "Online", "", "Online Synchronous", "online_synchronous", "published", 35, 45),
             ];
 

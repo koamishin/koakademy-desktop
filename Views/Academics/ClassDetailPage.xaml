@@ -324,10 +324,109 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource KoCardBorderStyle}" Padding="10">
-                                    <StackPanel Spacing="6">
-                                        <TextBlock Style="{StaticResource KoEyebrowStyle}" FontSize="10.5" Text="WEEKLY TIMETABLE GRID" />
-                                        <enrollControls:WeeklyTimetableControl x:Name="DossierTimetableControl" />
+                                <Border x:Name="TimetableCardBorder" Style="{StaticResource KoCardBorderStyle}" Padding="10">
+                                    <StackPanel Spacing="8">
+                                        <!-- Timetable Header + Legend + Room Occupancy Toggle -->
+                                        <Grid Padding="4,2,4,0" ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <common:FlowWrapPanel Grid.Column="0" HorizontalSpacing="12" VerticalSpacing="4" VerticalAlignment="Center">
+                                                <TextBlock
+                                                    Style="{StaticResource KoEyebrowStyle}"
+                                                    FontSize="10.5"
+                                                    Text="WEEKLY TIMETABLE GRID"
+                                                    VerticalAlignment="Center" />
+
+                                                <StackPanel
+                                                    x:Name="TimetableLegendPanel"
+                                                    Orientation="Horizontal"
+                                                    Spacing="10"
+                                                    VerticalAlignment="Center"
+                                                    Visibility="Collapsed">
+                                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                        <Border x:Name="LegendCurrentDot" Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center" />
+                                                        <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="This class" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                        <Border x:Name="LegendOtherDot" Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center" />
+                                                        <TextBlock x:Name="LegendOtherLabel" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Other room schedules" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </common:FlowWrapPanel>
+
+                                            <CheckBox
+                                                x:Name="ShowOtherRoomSchedulesCheck"
+                                                Grid.Column="1"
+                                                MinWidth="0"
+                                                VerticalAlignment="Center"
+                                                VerticalContentAlignment="Center"
+                                                Content="Show other room schedules"
+                                                FontSize="11.5"
+                                                IsChecked="True"
+                                                Visibility="Collapsed"
+                                                Checked="ShowOtherRoomSchedulesCheck_Changed"
+                                                Unchecked="ShowOtherRoomSchedulesCheck_Changed" />
+                                        </Grid>
+
+                                        <!-- Multi-Room Tab Bar (shown automatically when this class spans 2+ rooms/venues) -->
+                                        <Border
+                                            x:Name="TimetableRoomTabsHost"
+                                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                            BorderThickness="0,0,0,1"
+                                            Visibility="Collapsed">
+                                            <SelectorBar
+                                                x:Name="TimetableRoomTabs"
+                                                Margin="-10,0,0,0"
+                                                SelectionChanged="TimetableRoomTabs_SelectionChanged" />
+                                        </Border>
+
+                                        <!-- Active Room Context Strip -->
+                                        <Border
+                                            x:Name="TimetableRoomContextStrip"
+                                            Padding="10,6"
+                                            Background="{ThemeResource KoSurfaceSubtleBrush}"
+                                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Visibility="Collapsed">
+                                            <Grid ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <FontIcon FontSize="12" Foreground="{ThemeResource KoIconNeutralBrush}" Glyph="&#xE80F;" VerticalAlignment="Center" />
+                                                    <TextBlock
+                                                        x:Name="TimetableRoomContextText"
+                                                        FontSize="11.5"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        TextTrimming="CharacterEllipsis"
+                                                        VerticalAlignment="Center" />
+                                                </StackPanel>
+
+                                                <Button
+                                                    x:Name="AddSlotInActiveRoomBtn"
+                                                    Grid.Column="1"
+                                                    Height="25"
+                                                    Padding="8,0"
+                                                    FontSize="11"
+                                                    Click="AddSlotInActiveRoomBtn_Click">
+                                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                                        <FontIcon FontSize="10" Glyph="&#xE710;" />
+                                                        <TextBlock x:Name="AddSlotInActiveRoomBtnText" FontSize="11" Text="Add Slot in Room" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+
+                                        <enrollControls:WeeklyTimetableControl
+                                            x:Name="DossierTimetableControl"
+                                            ShowClickHint="True"
+                                            ClickHintText="Click any block for details &amp; quick actions" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

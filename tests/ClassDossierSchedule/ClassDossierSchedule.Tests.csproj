@@ -16,6 +16,7 @@
     <Compile Include="../../Core/Models/AssessmentPdfSettings.cs" Link="AssessmentPdfSettings.cs" />
     <Compile Include="../../Core/Models/CashierDeskSettings.cs" Link="CashierDeskSettings.cs" />
     <Compile Include="../../Services/Scheduling/ClassDossierSchedule.cs" Link="ClassDossierSchedule.cs" />
+    <Compile Include="../../Services/Scheduling/ClassDossierRoomTimetable.cs" Link="ClassDossierRoomTimetable.cs" />
     <Compile Include="../../Services/Scheduling/ScheduleConflictEngine.cs" Link="ScheduleConflictEngine.cs" />
   </ItemGroup>
   <Import Project="../../build/BrandConfig.targets" />

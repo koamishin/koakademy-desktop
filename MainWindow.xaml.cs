@@ -517,6 +517,67 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
+            if (string.Equals(Environment.GetEnvironmentVariable("KOAKADEMY_CAPTURE_TARGET"), "class-room-timetable", StringComparison.OrdinalIgnoreCase))
+            {
+                _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
+                _authService.EnterOfflinePreview();
+                await Task.Delay(500);
+
+                // 1. Single-room class (CS 301 BSCS-3B in Lab 102 — no extra room tabs, muted sibling room schedules)
+                ActiveFrame?.Navigate(typeof(ClassDetailPage), new ClassDetailNavArgs("202", "CS 301", "BSCS-3B", "schedule"));
+                await Task.Delay(650);
+                if (ActiveFrame?.Content is ClassDetailPage singlePage)
+                {
+                    singlePage.ScrollToTimetableForPreview();
+                    await Task.Delay(300);
+                    await SaveVisualSnapshotAsync(Path.Combine(outputDir, "01_single_room_dark.png"));
+                }
+
+                // 2. Multi-room class (CS 301 BSCS-3A across Lab 204 + Room 305 + All Class Slots)
+                ActiveFrame?.Navigate(typeof(ClassDetailPage), new ClassDetailNavArgs("201", "CS 301", "BSCS-3A", "schedule"));
+                await Task.Delay(650);
+                if (ActiveFrame?.Content is ClassDetailPage multiPage)
+                {
+                    multiPage.ScrollToTimetableForPreview();
+                    await Task.Delay(300);
+                    await SaveVisualSnapshotAsync(Path.Combine(outputDir, "02_multi_room_tab1_lab204_dark.png"));
+
+                    // Switch to Room 305 tab (index 1)
+                    multiPage.SelectRoomTabByIndexForPreview(1);
+                    await Task.Delay(300);
+                    await SaveVisualSnapshotAsync(Path.Combine(outputDir, "03_multi_room_tab2_room305_dark.png"));
+
+                    // Open quick-actions flyout on a grayed-out sibling room schedule in Room 305
+                    if (multiPage.OpenFirstMutedBlockQuickActionsForPreview())
+                    {
+                        await Task.Delay(450);
+                        var openPresenter = VisualTreeHelper.GetOpenPopupsForXamlRoot(RootLayout.XamlRoot)
+                            .Select(p => p.Child)
+                            .OfType<FlyoutPresenter>()
+                            .FirstOrDefault();
+                        var targetEl = openPresenter?.Content as UIElement ?? openPresenter;
+                        if (targetEl is not null)
+                        {
+                            await SaveElementSnapshotAsync(targetEl, Path.Combine(outputDir, "04_muted_block_quickactions_flyout_dark.png"));
+                        }
+                        foreach (var p in VisualTreeHelper.GetOpenPopupsForXamlRoot(RootLayout.XamlRoot))
+                        {
+                            p.IsOpen = false;
+                        }
+                        await Task.Delay(200);
+                    }
+
+                    // Light theme check on Room 305 multi-room tab
+                    _themeService.ApplyTheme(AppThemePreference.Light, persist: false);
+                    await Task.Delay(350);
+                    multiPage.SelectRoomTabByIndexForPreview(1);
+                    await Task.Delay(300);
+                    await SaveVisualSnapshotAsync(Path.Combine(outputDir, "05_multi_room_tab2_room305_light.png"));
+                }
+
+                return;
+            }
+
             // 1. Capture Sign-In (Dark & Light)
             _themeService.ApplyTheme(AppThemePreference.Dark, persist: false);
             SignInControl.Visibility = Visibility.Visible;
@@ -832,6 +893,10 @@ public sealed partial class MainWindow : Window
     {
         var rtb = new RenderTargetBitmap();
         await rtb.RenderAsync(element);
+        if (rtb.PixelWidth <= 0 || rtb.PixelHeight <= 0)
+        {
+            return;
+        }
         var pixelBuffer = await rtb.GetPixelsAsync();
         var bytes = pixelBuffer.ToArray();
 

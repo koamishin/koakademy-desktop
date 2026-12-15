@@ -8,6 +8,14 @@ using Windows.UI;
 
 namespace KoAkademyDesktop.Views.Enrollments.Controls;
 
+public sealed record TimetableBlockClickArgs(
+    string SubjectKey,
+    int SlotIndex,
+    bool IsMuted,
+    bool HasConflict,
+    PositionedTimetableBlock Block,
+    FrameworkElement AnchorElement);
+
 public sealed partial class WeeklyTimetableControl : UserControl
 {
     private const int StartHour = 7;          // 7:00 AM
@@ -20,10 +28,19 @@ public sealed partial class WeeklyTimetableControl : UserControl
     private string? _highlightedSubjectKey;
     private bool _showClickHint;
     private string _clickHintText = "Click any block to swap section";
-    private readonly List<(string SubjectKey, Border BlockBorder, bool HasConflict, SolidColorBrush NormalBorder)> _renderedBlocks = [];
+    private string? _roomContextLabel;
+    private bool _hasAnyMutedBlocks;
+    private readonly List<(string SubjectKey, Border BlockBorder, bool HasConflict, bool IsMuted, SolidColorBrush NormalBorder)> _renderedBlocks = [];
 
     public event Action<string?>? SubjectHovered;
     public event Action<string>? SubjectClicked;
+    public event Action<TimetableBlockClickArgs>? BlockClicked;
+
+    public string? RoomContextLabel
+    {
+        get => _roomContextLabel;
+        set => _roomContextLabel = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
 
     public bool ShowClickHint
     {
@@ -125,6 +142,25 @@ public sealed partial class WeeklyTimetableControl : UserControl
         static SolidColorBrush Brush(byte a, byte r, byte g, byte b) => new(Color.FromArgb(a, r, g, b));
     }
 
+    public static (SolidColorBrush Background, SolidColorBrush Border, SolidColorBrush Accent, SolidColorBrush PrimaryFg, SolidColorBrush SecondaryFg) GetMutedPalette(
+        FrameworkElement scope)
+    {
+        var isDark = scope.ActualTheme == ElementTheme.Dark;
+        return isDark
+            ? (
+                new SolidColorBrush(Color.FromArgb(0x16, 0xA1, 0xA1, 0xAA)),
+                new SolidColorBrush(Color.FromArgb(0x3D, 0xA1, 0xA1, 0xAA)),
+                new SolidColorBrush(Color.FromArgb(0x70, 0x94, 0xA3, 0xB8)),
+                new SolidColorBrush(Color.FromArgb(0xC4, 0xD4, 0xD4, 0xD8)),
+                new SolidColorBrush(Color.FromArgb(0x96, 0xA1, 0xA1, 0xAA)))
+            : (
+                new SolidColorBrush(Color.FromArgb(0x14, 0x64, 0x74, 0x8B)),
+                new SolidColorBrush(Color.FromArgb(0x40, 0x64, 0x74, 0x8B)),
+                new SolidColorBrush(Color.FromArgb(0x70, 0x64, 0x74, 0x8B)),
+                new SolidColorBrush(Color.FromArgb(0xD4, 0x47, 0x55, 0x69)),
+                new SolidColorBrush(Color.FromArgb(0xA3, 0x64, 0x74, 0x8B)));
+    }
+
     private Brush BrushOf(string key) => ThemeBrushHelper.GetBrush(this, key);
 
     private void RenderMatrix()
@@ -137,11 +173,30 @@ public sealed partial class WeeklyTimetableControl : UserControl
         ClashListPanel.Children.Clear();
         TbaChipsPanel.Children.Clear();
 
+        var mutedByKey = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var sub in _subjects)
+        {
+            mutedByKey[sub.SubjectKey] = sub.IsMuted;
+        }
+
         var conflictSlotKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var primaryConflicts = new List<ScheduleConflictDto>();
+        var mutedOnlyConflicts = new List<ScheduleConflictDto>();
         foreach (var c in _conflicts)
         {
             conflictSlotKeys.Add($"{c.SubjectAKey}:{c.Day}:{c.SlotAIndex}");
             conflictSlotKeys.Add($"{c.SubjectBKey}:{c.Day}:{c.SlotBIndex}");
+
+            var aMuted = mutedByKey.TryGetValue(c.SubjectAKey, out var am) && am;
+            var bMuted = mutedByKey.TryGetValue(c.SubjectBKey, out var bm) && bm;
+            if (aMuted && bMuted)
+            {
+                mutedOnlyConflicts.Add(c);
+            }
+            else
+            {
+                primaryConflicts.Add(c);
+            }
         }
 
         // Group raw blocks per weekday and track TBA subjects
@@ -153,6 +208,9 @@ public sealed partial class WeeklyTimetableControl : UserControl
 
         var tbaItems = new List<(string Code, string Label)>();
         var plottedSubjectCount = 0;
+        var primarySlotCount = 0;
+        var mutedSlotCount = 0;
+        var mutedClassCount = 0;
         var maxBlockEndMin = DefaultEndHour * 60;
 
         foreach (var sub in _subjects)
@@ -198,7 +256,9 @@ public sealed partial class WeeklyTimetableControl : UserControl
                     IsOnline: slot.IsOnline,
                     ChecksConflicts: slot.ChecksTimeConflicts,
                     HasConflict: hasConflict,
-                    PaletteIndex: sub.PaletteIndex));
+                    PaletteIndex: sub.PaletteIndex,
+                    IsMuted: sub.IsMuted,
+                    SlotIndex: sIdx));
 
                 placed++;
             }
@@ -206,8 +266,17 @@ public sealed partial class WeeklyTimetableControl : UserControl
             if (placed > 0)
             {
                 plottedSubjectCount++;
+                if (sub.IsMuted)
+                {
+                    mutedSlotCount += placed;
+                    mutedClassCount++;
+                }
+                else
+                {
+                    primarySlotCount += placed;
+                }
             }
-            else
+            else if (!sub.IsMuted)
             {
                 var label = sub.HasSeat && !string.IsNullOrWhiteSpace(sub.Section)
                     ? $"{sub.Section} — TBA"
@@ -215,6 +284,8 @@ public sealed partial class WeeklyTimetableControl : UserControl
                 tbaItems.Add((sub.SubjectCode, label));
             }
         }
+
+        _hasAnyMutedBlocks = mutedSlotCount > 0;
 
         var hasSunday = rawByDay["Sunday"].Count > 0;
         var visibleDays = hasSunday
@@ -227,21 +298,62 @@ public sealed partial class WeeklyTimetableControl : UserControl
         var totalHeight = hourCount * HourHeightPx;
 
         // Header & status badge
-        SubtitleText.Text = $"{plottedSubjectCount} of {_subjects.Count} subject{(_subjects.Count == 1 ? "" : "s")} plotted · {(hasSunday ? "Mon–Sun" : "Mon–Sat")}, {ScheduleConflictEngine.FormatHourAxis(StartHour)}–{ScheduleConflictEngine.FormatHourAxis(endHour)}";
+        var windowSpan = $"{(hasSunday ? "Mon–Sun" : "Mon–Sat")}, {ScheduleConflictEngine.FormatHourAxis(StartHour)}–{ScheduleConflictEngine.FormatHourAxis(endHour)}";
+        if (!string.IsNullOrWhiteSpace(_roomContextLabel))
+        {
+            var otherPart = mutedSlotCount > 0
+                ? $"{mutedSlotCount} other room {(mutedSlotCount == 1 ? "slot" : "slots")} ({mutedClassCount} {(mutedClassCount == 1 ? "class" : "classes")})"
+                : "No other classes in room";
+            SubtitleText.Text = $"{_roomContextLabel} · {primarySlotCount} class {(primarySlotCount == 1 ? "slot" : "slots")} · {otherPart} · {windowSpan}";
+        }
+        else
+        {
+            SubtitleText.Text = $"{plottedSubjectCount} of {_subjects.Count} subject{(_subjects.Count == 1 ? "" : "s")} plotted · {windowSpan}";
+        }
         UpdateClickHintVisibility();
 
-        if (_conflicts.Count > 0)
+        if (primaryConflicts.Count > 0)
         {
             StatusBadge.Visibility = Visibility.Visible;
             StatusBadge.Background = BrushOf("KoDangerSoftBrush");
             StatusBadgeIcon.Glyph = "\uE7BA";
             StatusBadgeIcon.Foreground = BrushOf("KoDangerBrush");
             StatusBadgeText.Foreground = BrushOf("KoDangerBrush");
-            StatusBadgeText.Text = $"{_conflicts.Count} {(_conflicts.Count == 1 ? "clash" : "clashes")}";
+            StatusBadgeText.Text = $"{primaryConflicts.Count} {(primaryConflicts.Count == 1 ? "clash" : "clashes")}";
 
             ClashAlertBorder.Visibility = Visibility.Visible;
-            ClashAlertTitle.Text = $"Schedule conflict detected ({_conflicts.Count})";
-            foreach (var c in _conflicts.Take(4))
+            ClashAlertBorder.Background = BrushOf("KoDangerSoftBrush");
+            ClashAlertBorder.BorderBrush = BrushOf("KoDangerBrush");
+            ClashAlertIcon.Foreground = BrushOf("KoDangerBrush");
+            ClashAlertTitle.Foreground = BrushOf("KoDangerBrush");
+            ClashAlertTitle.Text = $"Schedule conflict detected ({primaryConflicts.Count})";
+            foreach (var c in primaryConflicts.Take(4))
+            {
+                ClashListPanel.Children.Add(new TextBlock
+                {
+                    Text = $"• {c.SubjectACode} ↔ {c.SubjectBCode} · {c.OverlapWindow}",
+                    FontSize = 11.5,
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                    Foreground = BrushOf("TextFillColorPrimaryBrush"),
+                });
+            }
+        }
+        else if (mutedOnlyConflicts.Count > 0)
+        {
+            StatusBadge.Visibility = Visibility.Visible;
+            StatusBadge.Background = BrushOf("KoWarningSoftBrush");
+            StatusBadgeIcon.Glyph = "\uE7BA";
+            StatusBadgeIcon.Foreground = BrushOf("KoWarningBrush");
+            StatusBadgeText.Foreground = BrushOf("KoWarningBrush");
+            StatusBadgeText.Text = $"{mutedOnlyConflicts.Count} other room {(mutedOnlyConflicts.Count == 1 ? "overlap" : "overlaps")}";
+
+            ClashAlertBorder.Visibility = Visibility.Visible;
+            ClashAlertBorder.Background = BrushOf("KoWarningSoftBrush");
+            ClashAlertBorder.BorderBrush = BrushOf("KoWarningBrush");
+            ClashAlertIcon.Foreground = BrushOf("KoWarningBrush");
+            ClashAlertTitle.Foreground = BrushOf("KoWarningBrush");
+            ClashAlertTitle.Text = $"Other classes overlap in this room ({mutedOnlyConflicts.Count}) — this class is clear";
+            foreach (var c in mutedOnlyConflicts.Take(3))
             {
                 ClashListPanel.Children.Add(new TextBlock
                 {
@@ -451,17 +563,52 @@ public sealed partial class WeeklyTimetableControl : UserControl
             }
 
             // Plot positioned blocks (nested *-column Grid handles split lanes cleanly on resize!)
+            var isDarkTheme = ActualTheme == ElementTheme.Dark;
+            var (mutedBg, mutedBorder, mutedAccent, mutedPrimaryFg, mutedSecondaryFg) = GetMutedPalette(this);
             foreach (var blk in positionedBlocks)
             {
                 var topPx = ((blk.StartMin - startMinutes) / 60.0) * HourHeightPx;
                 var rawHeight = ((blk.EndMin - blk.StartMin) / 60.0) * HourHeightPx;
                 var heightPx = Math.Max(26.0, rawHeight - 2.0);
 
-                var (palBg, palBorder, palAccent, palFg) = GetSubjectPalette(this, blk.PaletteIndex);
-                var blockBg = blk.HasConflict ? BrushOf("KoDangerSoftBrush") : palBg;
-                var blockBorderBrush = blk.HasConflict ? (SolidColorBrush)BrushOf("KoDangerBrush") : palBorder;
-                var accentBrush = blk.HasConflict ? BrushOf("KoDangerBrush") : palAccent;
-                var textFg = blk.HasConflict ? BrushOf("TextFillColorPrimaryBrush") : palFg;
+                Brush blockBg;
+                SolidColorBrush blockBorderBrush;
+                Brush accentBrush;
+                Brush textFg;
+                Brush detailFg;
+
+                if (blk.IsMuted)
+                {
+                    if (blk.HasConflict)
+                    {
+                        blockBg = new SolidColorBrush(isDarkTheme
+                            ? Color.FromArgb(0x20, 0xFF, 0x99, 0xA4)
+                            : Color.FromArgb(0x16, 0xC4, 0x2B, 0x1C));
+                        blockBorderBrush = new SolidColorBrush(isDarkTheme
+                            ? Color.FromArgb(0x88, 0xFF, 0x99, 0xA4)
+                            : Color.FromArgb(0x88, 0xC4, 0x2B, 0x1C));
+                        accentBrush = BrushOf("KoDangerBrush");
+                        textFg = mutedPrimaryFg;
+                        detailFg = mutedSecondaryFg;
+                    }
+                    else
+                    {
+                        blockBg = mutedBg;
+                        blockBorderBrush = mutedBorder;
+                        accentBrush = mutedAccent;
+                        textFg = mutedPrimaryFg;
+                        detailFg = mutedSecondaryFg;
+                    }
+                }
+                else
+                {
+                    var (palBg, palBorder, palAccent, palFg) = GetSubjectPalette(this, blk.PaletteIndex);
+                    blockBg = blk.HasConflict ? BrushOf("KoDangerSoftBrush") : palBg;
+                    blockBorderBrush = blk.HasConflict ? (SolidColorBrush)BrushOf("KoDangerBrush") : palBorder;
+                    accentBrush = blk.HasConflict ? BrushOf("KoDangerBrush") : palAccent;
+                    textFg = blk.HasConflict ? BrushOf("TextFillColorPrimaryBrush") : palFg;
+                    detailFg = textFg;
+                }
 
                 var blockBorder = new Border
                 {
@@ -470,13 +617,13 @@ public sealed partial class WeeklyTimetableControl : UserControl
                     CornerRadius = new CornerRadius(5),
                     Background = blockBg,
                     BorderBrush = blockBorderBrush,
-                    BorderThickness = new Thickness(1),
+                    BorderThickness = new Thickness(!blk.IsMuted && _hasAnyMutedBlocks ? 1.25 : 1),
                     Padding = new Thickness(0),
                 };
                 EnterpriseVisualHelper.AttachSmoothOpacityTransition(blockBorder, 130);
 
                 var innerGrid = new Grid();
-                innerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
+                innerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(blk.IsMuted ? 2.5 : 3) });
                 innerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
                 var accentBar = new Border
@@ -501,9 +648,9 @@ public sealed partial class WeeklyTimetableControl : UserControl
                 topLine.Children.Add(new TextBlock
                 {
                     Text = blk.SubjectCode,
-                    FontSize = blk.LaneCount > 1 ? 10 : 11,
+                    FontSize = blk.LaneCount > 1 ? 10 : (blk.IsMuted ? 10.5 : 11),
                     FontFamily = monoFont,
-                    FontWeight = FontWeights.Bold,
+                    FontWeight = blk.IsMuted ? FontWeights.SemiBold : FontWeights.Bold,
                     Foreground = textFg,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                 });
@@ -533,18 +680,31 @@ public sealed partial class WeeklyTimetableControl : UserControl
                     Grid.SetColumn(globeIcon, 1);
                     topLine.Children.Add(globeIcon);
                 }
+                else if (BlockClicked is not null && blk.LaneCount <= 1)
+                {
+                    var actionCue = new FontIcon
+                    {
+                        Glyph = "\uE712",
+                        FontSize = 9.5,
+                        Foreground = detailFg,
+                        Opacity = blk.IsMuted ? 0.65 : 0.72,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    };
+                    Grid.SetColumn(actionCue, 1);
+                    topLine.Children.Add(actionCue);
+                }
 
                 contentStack.Children.Add(topLine);
 
-                if (heightPx >= 58 && !string.IsNullOrWhiteSpace(blk.SubjectTitle))
+                if (heightPx >= 56 && !string.IsNullOrWhiteSpace(blk.SubjectTitle))
                 {
                     contentStack.Children.Add(new TextBlock
                     {
                         Text = blk.SubjectTitle,
                         FontSize = 10,
-                        FontWeight = FontWeights.Medium,
-                        Foreground = textFg,
-                        Opacity = 0.90,
+                        FontWeight = blk.IsMuted ? FontWeights.Normal : FontWeights.Medium,
+                        Foreground = detailFg,
+                        Opacity = blk.IsMuted ? 0.92 : 0.90,
                         TextTrimming = TextTrimming.CharacterEllipsis,
                     });
                 }
@@ -556,49 +716,81 @@ public sealed partial class WeeklyTimetableControl : UserControl
                         Text = blk.TimeLabel,
                         FontSize = 9.5,
                         FontFamily = monoFont,
-                        Foreground = textFg,
-                        Opacity = 0.84,
+                        Foreground = detailFg,
+                        Opacity = blk.IsMuted ? 0.88 : 0.84,
                         TextTrimming = TextTrimming.CharacterEllipsis,
                     });
                 }
 
-                if (heightPx >= 80 && !string.IsNullOrWhiteSpace(blk.RoomLabel))
-                {
-                    contentStack.Children.Add(new TextBlock
-                    {
-                        Text = blk.RoomLabel,
-                        FontSize = 9.5,
-                        Foreground = textFg,
-                        Opacity = 0.78,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                    });
-                }
+                var isRoomContextMuted = blk.IsMuted && !string.IsNullOrWhiteSpace(_roomContextLabel);
+                var hasInstructor = !string.IsNullOrWhiteSpace(blk.Instructor)
+                    && !string.Equals(blk.Instructor, "TBA", StringComparison.OrdinalIgnoreCase);
 
-                if (heightPx >= 106 && !string.IsNullOrWhiteSpace(blk.Instructor) && !string.Equals(blk.Instructor, "TBA", StringComparison.OrdinalIgnoreCase))
+                if (isRoomContextMuted)
                 {
-                    contentStack.Children.Add(new TextBlock
+                    var secondaryMeta = !string.IsNullOrWhiteSpace(blk.Section) && hasInstructor
+                        ? $"{blk.Section} · {blk.Instructor}"
+                        : hasInstructor
+                            ? blk.Instructor
+                            : (!string.IsNullOrWhiteSpace(blk.Section) ? $"Sec {blk.Section}" : blk.RoomLabel);
+                    if (heightPx >= 78 && !string.IsNullOrWhiteSpace(secondaryMeta))
                     {
-                        Text = blk.Instructor,
-                        FontSize = 9.5,
-                        Foreground = textFg,
-                        Opacity = 0.68,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                    });
+                        contentStack.Children.Add(new TextBlock
+                        {
+                            Text = secondaryMeta,
+                            FontSize = 9.5,
+                            Foreground = detailFg,
+                            Opacity = 0.80,
+                            TextTrimming = TextTrimming.CharacterEllipsis,
+                        });
+                    }
+                }
+                else
+                {
+                    if (heightPx >= 80 && !string.IsNullOrWhiteSpace(blk.RoomLabel))
+                    {
+                        contentStack.Children.Add(new TextBlock
+                        {
+                            Text = blk.RoomLabel,
+                            FontSize = 9.5,
+                            Foreground = detailFg,
+                            Opacity = 0.78,
+                            TextTrimming = TextTrimming.CharacterEllipsis,
+                        });
+                    }
+
+                    if (heightPx >= 106 && hasInstructor)
+                    {
+                        contentStack.Children.Add(new TextBlock
+                        {
+                            Text = blk.Instructor,
+                            FontSize = 9.5,
+                            Foreground = detailFg,
+                            Opacity = 0.68,
+                            TextTrimming = TextTrimming.CharacterEllipsis,
+                        });
+                    }
                 }
 
                 Grid.SetColumn(contentStack, 1);
                 innerGrid.Children.Add(contentStack);
                 blockBorder.Child = innerGrid;
 
-                var tooltipText = $"{blk.SubjectCode} ({blk.Section}) · {blk.SubjectTitle}\n"
+                var rolePrefix = blk.IsMuted
+                    ? "Other class in this room\n"
+                    : (_hasAnyMutedBlocks ? "Current class\n" : string.Empty);
+                var tooltipText = rolePrefix
+                    + $"{blk.SubjectCode}" + (string.IsNullOrWhiteSpace(blk.Section) ? "" : $" ({blk.Section})") + $" · {blk.SubjectTitle}\n"
                     + $"{blk.Day} {blk.TimeLabel}"
                     + (string.IsNullOrWhiteSpace(blk.RoomLabel) ? "" : $" · {blk.RoomLabel}")
                     + (string.IsNullOrWhiteSpace(blk.Instructor) ? "" : $"\nInstructor: {blk.Instructor}")
                     + (!blk.ChecksConflicts ? "\nExempt from time-conflict checks" : "")
-                    + (blk.HasConflict ? "\n⚠ Schedule clash detected" : "");
+                    + (blk.HasConflict ? "\n⚠ Schedule clash detected" : "")
+                    + (BlockClicked is not null ? "\nClick for details & quick actions" : "");
                 ToolTipService.SetToolTip(blockBorder, tooltipText);
 
                 var capturedKey = blk.SubjectKey;
+                var capturedBlk = blk;
                 blockBorder.PointerEntered += (_, _) =>
                 {
                     SetHighlightedSubject(capturedKey);
@@ -609,9 +801,19 @@ public sealed partial class WeeklyTimetableControl : UserControl
                     SetHighlightedSubject(null);
                     SubjectHovered?.Invoke(null);
                 };
-                blockBorder.Tapped += (_, _) => SubjectClicked?.Invoke(capturedKey);
+                blockBorder.Tapped += (_, _) =>
+                {
+                    SubjectClicked?.Invoke(capturedKey);
+                    BlockClicked?.Invoke(new TimetableBlockClickArgs(
+                        capturedBlk.SubjectKey,
+                        capturedBlk.SlotIndex,
+                        capturedBlk.IsMuted,
+                        capturedBlk.HasConflict,
+                        capturedBlk,
+                        blockBorder));
+                };
 
-                _renderedBlocks.Add((blk.SubjectKey, blockBorder, blk.HasConflict, blockBorderBrush));
+                _renderedBlocks.Add((blk.SubjectKey, blockBorder, blk.HasConflict, blk.IsMuted, blockBorderBrush));
 
                 if (blk.LaneCount <= 1)
                 {
@@ -646,22 +848,82 @@ public sealed partial class WeeklyTimetableControl : UserControl
 
     private void ApplyHighlightState()
     {
-        foreach (var (key, border, hasConflict, normalBorder) in _renderedBlocks)
+        var hoveredIsMuted = !string.IsNullOrEmpty(_highlightedSubjectKey)
+            && _renderedBlocks.Any(b => b.IsMuted && string.Equals(b.SubjectKey, _highlightedSubjectKey, StringComparison.OrdinalIgnoreCase));
+
+        foreach (var (key, border, hasConflict, isMuted, normalBorder) in _renderedBlocks)
         {
             if (string.IsNullOrEmpty(_highlightedSubjectKey))
             {
-                border.Opacity = 1.0;
-                border.BorderThickness = new Thickness(1);
+                border.Opacity = isMuted ? 0.86 : 1.0;
+                border.BorderThickness = new Thickness(!isMuted && _hasAnyMutedBlocks ? 1.25 : 1);
                 border.BorderBrush = normalBorder;
                 continue;
             }
 
             var isMatch = string.Equals(key, _highlightedSubjectKey, StringComparison.OrdinalIgnoreCase);
-            border.Opacity = isMatch ? 1.0 : 0.36;
-            border.BorderThickness = new Thickness(isMatch ? 2 : 1);
-            border.BorderBrush = isMatch
-                ? BrushOf(hasConflict ? "KoDangerBrush" : "KoBrandAccentBrush")
-                : normalBorder;
+            if (isMatch)
+            {
+                border.Opacity = 1.0;
+                border.BorderThickness = new Thickness(isMuted ? 1.5 : 2);
+                border.BorderBrush = BrushOf(hasConflict
+                    ? "KoDangerBrush"
+                    : (isMuted ? "TextFillColorSecondaryBrush" : "KoBrandAccentBrush"));
+            }
+            else if (hoveredIsMuted && !isMuted)
+            {
+                border.Opacity = 0.76;
+                border.BorderThickness = new Thickness(1.25);
+                border.BorderBrush = normalBorder;
+            }
+            else
+            {
+                border.Opacity = 0.36;
+                border.BorderThickness = new Thickness(1);
+                border.BorderBrush = normalBorder;
+            }
         }
     }
+
+#if DEBUG
+    internal bool TriggerFirstMutedBlockClickForPreview()
+    {
+        var muted = _renderedBlocks.FirstOrDefault(b => b.IsMuted);
+        if (muted.BlockBorder is null) return false;
+
+        var key = muted.SubjectKey;
+        var sub = _subjects.FirstOrDefault(s => string.Equals(s.SubjectKey, key, StringComparison.OrdinalIgnoreCase));
+        if (sub is null) return false;
+
+        var fakeBlock = new PositionedTimetableBlock(
+            Id: $"{key}-preview-0",
+            SubjectKey: key,
+            SubjectCode: sub.SubjectCode,
+            SubjectTitle: sub.SubjectTitle,
+            Section: sub.Section,
+            Instructor: sub.Instructor,
+            Day: sub.Schedules.FirstOrDefault()?.Day ?? "Monday",
+            StartMin: 540,
+            EndMin: 630,
+            TimeLabel: sub.Schedules.FirstOrDefault()?.TimeRange ?? "9a–10:30a",
+            RoomLabel: sub.Schedules.FirstOrDefault()?.Room,
+            IsOnline: false,
+            ChecksConflicts: true,
+            HasConflict: muted.HasConflict,
+            PaletteIndex: sub.PaletteIndex,
+            Lane: 0,
+            LaneCount: 1,
+            IsMuted: true,
+            SlotIndex: 0);
+
+        BlockClicked?.Invoke(new TimetableBlockClickArgs(
+            key,
+            0,
+            IsMuted: true,
+            HasConflict: muted.HasConflict,
+            fakeBlock,
+            muted.BlockBorder));
+        return true;
+    }
+#endif
 }
