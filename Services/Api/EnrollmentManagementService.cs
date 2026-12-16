@@ -145,7 +145,8 @@ public sealed class EnrollmentManagementService
         int page = 1,
         int perPage = 40,
         CancellationToken ct = default,
-        bool bypassCache = false)
+        bool bypassCache = false,
+        bool useDiskCache = true)
     {
         if (IsOfflinePreview)
         {
@@ -190,7 +191,7 @@ public sealed class EnrollmentManagementService
                 SupportsRichWorkspaceByHost[BaseUrl] = true;
                 StoreWorkspaceCache(cacheKey, res.Data);
                 _quickSearch?.IngestEnrollments(res.Data.Data);
-                if (isDefaultPage)
+                if (useDiskCache && isDefaultPage)
                 {
                     _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", res.Data, EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope);
                 }
@@ -225,16 +226,20 @@ public sealed class EnrollmentManagementService
                     NextStageStatus: string.Empty, NextStageLabel: string.Empty, Remarks: string.Empty, CreatedAt: e.CreatedAt ?? string.Empty)).ToList();
 
                 var envelope = BuildEnvelopeFromItems(mapped, mapped, safePage, safePerPage);
+                if (legacyRes.Data?.Meta is { } meta)
+                {
+                    envelope = envelope with { Meta = meta };
+                }
                 StoreWorkspaceCache(cacheKey, envelope);
                 _quickSearch?.IngestEnrollments(envelope.Data);
-                if (isDefaultPage)
+                if (useDiskCache && isDefaultPage)
                 {
                     _ = _cacheStore.SaveCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", envelope, EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope);
                 }
                 return ApiResult<EnrollmentWorkspaceEnvelope>.Success(envelope);
             }
 
-            if (isDefaultPage && legacyRes.StatusCode is null)
+            if (useDiskCache && isDefaultPage && legacyRes.StatusCode is null)
             {
                 var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope, ct);
                 if (cached is not null)
@@ -250,7 +255,7 @@ public sealed class EnrollmentManagementService
             return ApiResult<EnrollmentWorkspaceEnvelope>.Failure(legacyRes.ErrorMessage ?? "Could not load enrollments.", status: legacyRes.StatusCode);
         }
 
-        if (isDefaultPage && res?.StatusCode is null)
+        if (useDiskCache && isDefaultPage && res?.StatusCode is null)
         {
             var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(CacheScopeId, $"enrollments_workspace_{SchoolScopeSuffix}", EnrollmentManagementJsonContext.Default.EnrollmentWorkspaceEnvelope, ct);
             if (cached is not null)

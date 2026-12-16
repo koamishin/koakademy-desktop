@@ -2,7 +2,6 @@ using System.Globalization;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
-using KoAkademyDesktop.Services.Auth;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
@@ -13,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
@@ -25,7 +25,6 @@ namespace KoAkademyDesktop.Views.Dashboards;
 public sealed partial class AdminOverviewPage : Page
 {
     private readonly AppSessionContext _session;
-    private readonly AuthSessionService _authService;
     private readonly AdminDashboardService _dashboardService;
     private readonly EnrollmentManagementService _enrollmentService;
     private readonly DesktopDocumentService _documentService;
@@ -39,21 +38,21 @@ public sealed partial class AdminOverviewPage : Page
     private string _activeRange = "30d";
     private bool _hasInitializedDesk;
 
-    private DeskPayloadDto? _activeDeskPayload;
-    private TransactionAnalyticsDataDto? _activeFinanceAnalytics;
-    private DashboardEcosystemHealthDto? _activeEcosystemHealth;
-    private EnrollmentWorkspaceEnvelope? _enrollmentWorkspace;
+    private DeskPayloadDto? _activeDeskPayload => _desk.Snapshot?.Data;
+    private TransactionAnalyticsDataDto? _activeFinanceAnalytics => _finance.Snapshot?.Data;
+    private DashboardEcosystemHealthDto? _activeEcosystemHealth =>
+        _monitoring.Snapshot is { } health && (_desk.Snapshot?.Data.EcosystemHealth is null || health.CheckedAt >= _desk.Snapshot.CheckedAt)
+            ? health.Data : _activeDeskPayload?.EcosystemHealth;
+    private EnrollmentWorkspaceEnvelope? _enrollmentWorkspace => _enrollment.Snapshot?.Data;
 
     private string _revenueMixTab = "methods";
     private string _registrarMixTab = "program";
     private int _executiveTrendIndex = -1;
 
-    private int _loadVersion;
     private bool _suppressDeskSelection;
     private bool _suppressRangeSelection;
     private bool _isLoaded;
     private bool _isDialogOpen;
-    private CancellationTokenSource? _loadCts;
 
     private sealed record DeskActionDescriptor(
         string Glyph,
@@ -66,7 +65,6 @@ public sealed partial class AdminOverviewPage : Page
         InitializeComponent();
 
         _session = App.Services.GetRequiredService<AppSessionContext>();
-        _authService = App.Services.GetRequiredService<AuthSessionService>();
         _dashboardService = App.Services.GetRequiredService<AdminDashboardService>();
         _enrollmentService = App.Services.GetRequiredService<EnrollmentManagementService>();
         _documentService = App.Services.GetRequiredService<DesktopDocumentService>();
@@ -81,111 +79,6 @@ public sealed partial class AdminOverviewPage : Page
 
     private Style? StyleOf(string key) =>
         Application.Current.Resources.TryGetValue(key, out var val) && val is Style s ? s : null;
-
-    // --- Lifecycle ---
-
-    private async void AdminOverviewPage_Loaded(object sender, RoutedEventArgs e)
-    {
-        _isLoaded = true;
-        _session.ContextChanged += Session_ContextChanged;
-
-        SyncRangeSelectorSelection();
-        await InitializeDesksAndLoadAsync();
-    }
-
-    private void AdminOverviewPage_Unloaded(object sender, RoutedEventArgs e)
-    {
-        _isLoaded = false;
-        _session.ContextChanged -= Session_ContextChanged;
-        CancelPendingLoad();
-        StopItAutoRefresh();
-    }
-
-    private void AdminOverviewPage_ActualThemeChanged(FrameworkElement sender, object args)
-    {
-        if (!_isLoaded || App.Services.GetRequiredService<ThemeService>().IsRefreshingTheme)
-        {
-            return;
-        }
-
-        RenderActiveDesk();
-    }
-
-    private void Session_ContextChanged(object? sender, EventArgs e)
-    {
-        if (!_isLoaded || _session.ConnectionState == ConnectionState.Offline)
-        {
-            return;
-        }
-
-        DispatcherQueue.TryEnqueue(async () =>
-        {
-            if (!_isLoaded)
-            {
-                return;
-            }
-
-            await InitializeDesksAndLoadAsync();
-        });
-    }
-
-    private void CancelPendingLoad()
-    {
-        try
-        {
-            _loadCts?.Cancel();
-            _loadCts?.Dispose();
-        }
-        catch
-        {
-        }
-        finally
-        {
-            _loadCts = null;
-        }
-    }
-
-    // --- Desk Catalog & Data Orchestration ---
-
-    private async Task InitializeDesksAndLoadAsync()
-    {
-        var desks = _session.Desks;
-        if (desks.Count == 0)
-        {
-            var catalogRes = await _dashboardService.GetDeskCatalogAsync();
-            if (!_isLoaded)
-            {
-                return;
-            }
-
-            if (catalogRes.IsSuccess && catalogRes.Data?.Desks is { Count: > 0 })
-            {
-                desks = catalogRes.Data.Desks;
-            }
-        }
-
-        if (desks.Count == 0)
-        {
-            desks =
-            [
-                new DeskOptionDto("executive", "Executive Desk", "Institutional enrollment, tuition collection, and campus health", null),
-            ];
-        }
-
-        _availableDesks = [.. desks];
-
-        var preferred = _hasInitializedDesk ? _activeDeskId : null;
-        _activeDeskId = DashboardDeskHelper.ResolveInitialDeskId(
-            _availableDesks,
-            preferred,
-            _session.DefaultDeskId,
-            _session.User?.Role);
-        _hasInitializedDesk = true;
-
-        BuildDeskSelectorBar();
-        RenderHeader();
-        await LoadActiveDeskAsync();
-    }
 
     private void BuildDeskSelectorBar()
     {
@@ -238,208 +131,17 @@ public sealed partial class AdminOverviewPage : Page
         }
     }
 
-    private async Task LoadActiveDeskAsync()
-    {
-        CancelPendingLoad();
-        var cts = new CancellationTokenSource();
-        _loadCts = cts;
-        var ct = cts.Token;
-        var version = Interlocked.Increment(ref _loadVersion);
-
-        var deskId = _activeDeskId;
-        var range = _activeRange;
-
-        RenderHeader();
-        SetLoadingStatus(true);
-        WorkspaceNoticeBar.IsOpen = false;
-
-        try
-        {
-            var deskTask = _dashboardService.GetDeskPayloadAsync(deskId, range, ct);
-
-            Task<ApiResult<TransactionAnalyticsDataDto>>? financeTask =
-                string.Equals(deskId, "accounting", StringComparison.OrdinalIgnoreCase)
-                    ? _dashboardService.GetTransactionAnalyticsAsync(range, ct)
-                    : null;
-
-            Task<ApiResult<EnrollmentWorkspaceEnvelope>>? enrollmentTask =
-                string.Equals(deskId, "registrar", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(deskId, "executive", StringComparison.OrdinalIgnoreCase)
-                    ? _enrollmentService.GetWorkspaceAsync(status: "all")
-                    : null;
-
-            var tasks = new List<Task> { deskTask };
-            if (financeTask is not null) tasks.Add(financeTask);
-            if (enrollmentTask is not null) tasks.Add(enrollmentTask);
-
-            await Task.WhenAll(tasks);
-
-            if (version != _loadVersion || !_isLoaded || ct.IsCancellationRequested)
-            {
-                return;
-            }
-
-            var deskRes = deskTask.Result;
-            var financeRes = financeTask?.Result;
-            var enrollmentRes = enrollmentTask?.Result;
-
-            var payload = deskRes.IsSuccess ? deskRes.Data : null;
-            var ecosystemHealth = payload?.EcosystemHealth;
-
-            if (string.Equals(deskId, "it-admin", StringComparison.OrdinalIgnoreCase))
-            {
-                if (ecosystemHealth is null)
-                {
-                    var monRes = await _dashboardService.GetMonitoringOverviewAsync(ct);
-                    if (version != _loadVersion || !_isLoaded || ct.IsCancellationRequested)
-                    {
-                        return;
-                    }
-
-                    if (monRes.IsSuccess && monRes.Data is not null)
-                    {
-                        ecosystemHealth = monRes.Data;
-                        if (payload is not null)
-                        {
-                            payload = payload with { EcosystemHealth = ecosystemHealth };
-                        }
-                    }
-                }
-                else if (ecosystemHealth.OnlineUsers is null || ecosystemHealth.PlatformTrend7d is null)
-                {
-                    ecosystemHealth = await _dashboardService.EnrichWithPresenceIfNeededAsync(ecosystemHealth, ct);
-                    if (version != _loadVersion || !_isLoaded || ct.IsCancellationRequested)
-                    {
-                        return;
-                    }
-
-                    if (payload is not null)
-                    {
-                        payload = payload with { EcosystemHealth = ecosystemHealth };
-                    }
-                }
-            }
-
-            _activeDeskPayload = payload;
-            _activeFinanceAnalytics = financeRes is { IsSuccess: true } ? financeRes.Data : null;
-            _activeEcosystemHealth = ecosystemHealth;
-            if (enrollmentRes is { IsSuccess: true })
-            {
-                _enrollmentWorkspace = enrollmentRes.Data;
-            }
-
-            _executiveTrendIndex = -1;
-
-            if (!deskRes.IsSuccess)
-            {
-                WorkspaceNoticeBar.Severity = InfoBarSeverity.Warning;
-                WorkspaceNoticeBar.Title = "Partial Dashboard Sync";
-                WorkspaceNoticeBar.Message = deskRes.ErrorMessage ?? "Could not load the latest desk metrics from the server.";
-                WorkspaceNoticeBar.IsOpen = true;
-            }
-            else if (_session.ConnectionState == ConnectionState.Offline)
-            {
-                WorkspaceNoticeBar.Severity = InfoBarSeverity.Informational;
-                WorkspaceNoticeBar.Title = "Offline Cache Active";
-                WorkspaceNoticeBar.Message = _session.StatusMessage;
-                WorkspaceNoticeBar.IsOpen = true;
-            }
-
-            RenderActiveDesk();
-            SetLoadingStatus(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Superseded by a newer desk/range switch or page unload
-        }
-        catch (Exception ex)
-        {
-            if (version != _loadVersion || !_isLoaded)
-            {
-                return;
-            }
-
-            SetLoadingStatus(false);
-            WorkspaceNoticeBar.Severity = InfoBarSeverity.Warning;
-            WorkspaceNoticeBar.Title = "Dashboard Refresh Issue";
-            WorkspaceNoticeBar.Message = $"Could not complete dashboard sync: {ex.Message}";
-            WorkspaceNoticeBar.IsOpen = true;
-        }
-    }
-
-    // --- Header & Status Chrome ---
-
     private void RenderHeader()
     {
-        var user = _session.User;
-        var firstName = ExtractFirstName(user?.Name);
-        var greeting = DateTime.Now.Hour switch
-        {
-            < 12 => "Good morning",
-            < 18 => "Good afternoon",
-            _ => "Good evening",
-        };
+        var desk = _availableDesks.FirstOrDefault(d => string.Equals(d.Id, _activeDeskId, StringComparison.OrdinalIgnoreCase));
+        DeskTitleText.Text = desk?.Title ?? _activeDeskPayload?.Title ?? "Dashboard";
+        ContextSubtitleText.Text = $"{_session.ActiveSchoolDisplay}  /  {_session.ActiveTermDisplay}";
 
-        GreetingText.Text = string.IsNullOrWhiteSpace(firstName) ? greeting : $"{greeting}, {firstName}";
-        RoleLabelText.Text = string.IsNullOrWhiteSpace(user?.RoleLabel) ? "Administrator" : user.RoleLabel;
-
-        var deskMeta = _availableDesks.FirstOrDefault(d => string.Equals(d.Id, _activeDeskId, StringComparison.OrdinalIgnoreCase));
-        var deskDesc = IsItMonitorDeskActive
-            ? "Live Server Telemetry · Multi-Platform Fleet Presence & Operations Console"
-            : (!string.IsNullOrWhiteSpace(_activeDeskPayload?.Description)
-                ? _activeDeskPayload.Description
-                : deskMeta?.Description);
-
-        var subtitleParts = new List<string>
-        {
-            _session.ActiveSchoolDisplay,
-            _session.ActiveTermDisplay,
-        };
-        if (!string.IsNullOrWhiteSpace(deskDesc))
-        {
-            subtitleParts.Add(deskDesc);
-        }
-
-        ContextSubtitleText.Text = string.Join(" · ", subtitleParts);
-
-        var primaryCta = ResolvePrimaryCta(_activeDeskId);
-        PrimaryDeskActionIcon.Glyph = primaryCta.Glyph;
-        PrimaryDeskActionText.Text = primaryCta.Label;
-        ToolTipService.SetToolTip(PrimaryDeskActionButton, primaryCta.Label);
-    }
-
-    private void SetLoadingStatus(bool isLoading)
-    {
-        DeskLoadingRing.IsActive = isLoading;
-        DeskLoadingRing.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
-        DeskSyncStatusDot.Visibility = isLoading ? Visibility.Collapsed : Visibility.Visible;
-
-        if (isLoading)
-        {
-            DeskSyncStatusText.Text = $"Syncing · {FormatRangeBadge(_activeRange)}";
-            return;
-        }
-
-        var rangeBadge = FormatRangeBadge(_activeRange);
-
-        if (_session.ConnectionState == ConnectionState.Offline)
-        {
-            DeskSyncStatusDot.Fill = BrushOf("KoWarningBrush");
-            DeskSyncStatusText.Text = $"Offline cache · {rangeBadge}";
-            return;
-        }
-
-        if (_activeEcosystemHealth is { OnlineTotal: > 0 } health)
-        {
-            DeskSyncStatusDot.Fill = BrushOf("KoSuccessBrush");
-            DeskSyncStatusText.Text = $"{health.OnlineTotal:N0} online · {rangeBadge}";
-            return;
-        }
-
-        DeskSyncStatusDot.Fill = BrushOf(_session.IsDemoPreview ? "KoInfoBrush" : "KoSuccessBrush");
-        DeskSyncStatusText.Text = _session.IsDemoPreview
-            ? $"Preview · {rangeBadge}"
-            : $"Synced · {rangeBadge}";
+        var primary = ResolvePrimaryCta(_activeDeskId);
+        PrimaryDeskActionIcon.Glyph = primary.Glyph;
+        PrimaryDeskActionText.Text = primary.Label;
+        PrimaryDeskActionButton.IsEnabled = desk is not null && !_accessDenied;
+        AutomationProperties.SetName(PrimaryDeskActionButton, primary.Label);
     }
 
     private void SyncRangeSelectorSelection()
@@ -467,183 +169,203 @@ public sealed partial class AdminOverviewPage : Page
         }
     }
 
-    // --- 4-Layer Dynamic Workspace Renderer ---
-
     private void RenderActiveDesk()
     {
         RenderHeader();
-
         var payload = _activeDeskPayload;
         ExportSnapshotButton.IsEnabled = payload is not null;
+        OverviewHeading.Text = IsItMonitorDeskActive ? "System overview" : "At a glance";
+        KpiStripGrid.Visibility = !IsItMonitorDeskActive && payload?.Kpis is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
 
         if (IsItMonitorDeskActive)
         {
-            KpiStripGrid.Visibility = Visibility.Collapsed;
+            KpiStripGrid.Children.Clear();
             VisualAnalyticsGrid.Visibility = Visibility.Collapsed;
             OperationsGrid.Visibility = Visibility.Collapsed;
             QuickActionsCard.Visibility = Visibility.Collapsed;
-            ItMonitorWorkspaceHost.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            RenderKpiStrip(payload);
+            RenderQuickActions();
+        }
 
+        RenderDashboardDetails(updateQueues: true);
+    }
+
+    private void RenderDashboardDetails(bool updateQueues = false)
+    {
+        var payload = _activeDeskPayload;
+        if (IsItMonitorDeskActive)
+        {
+            ItMonitorWorkspaceHost.Visibility = _activeEcosystemHealth is not null ? Visibility.Visible : Visibility.Collapsed;
             RenderItMonitorWorkspace(payload);
-            StartItAutoRefreshIfNeeded();
             return;
         }
 
-        StopItAutoRefresh();
         ItMonitorWorkspaceHost.Visibility = Visibility.Collapsed;
-        KpiStripGrid.Visibility = Visibility.Visible;
-        VisualAnalyticsGrid.Visibility = Visibility.Visible;
-        OperationsGrid.Visibility = Visibility.Visible;
-        QuickActionsCard.Visibility = Visibility.Visible;
-
-        RenderKpiStrip(payload);
-        RenderVisualAnalytics(payload);
+        ItMonitorWorkspaceHost.Children.Clear();
+        if (updateQueues || _activeDeskId is "accounting" or "registrar")
+        {
+            RenderVisualAnalytics(payload);
+        }
         RenderOperationsRow(payload);
-        RenderQuickActions();
-    }
 
-    // --- Layer 1: Dynamic KPI Pulse Strip ---
+        if (updateQueues)
+        {
+            var queue = payload?.Queues?.OrderByDescending(q => q.Count > 0)
+                .ThenByDescending(q => ResolveSeverityBrushKey(q.Severity) switch
+                {
+                    "KoDangerBrush" => 2,
+                    "KoWarningBrush" => 1,
+                    _ => 0,
+                })
+                .ThenByDescending(q => q.Count)
+                .ToList();
+            PriorityWorkHost.Content = queue is { Count: > 0 } ? BuildActionQueuesCard(queue) : null;
+            PriorityWorkHost.Visibility = PriorityWorkHost.Content is not null ? Visibility.Visible : Visibility.Collapsed;
+        }
+        VisualAnalyticsGrid.Visibility = VisualLeftColumn.Children.Count + VisualRightColumn.Children.Count > 0
+            || PriorityWorkHost.Content is not null ? Visibility.Visible : Visibility.Collapsed;
+        UpdateDashboardLayout(ActualWidth);
+    }
 
     private void RenderKpiStrip(DeskPayloadDto? payload)
     {
         KpiStripGrid.Children.Clear();
-        KpiStripGrid.ColumnDefinitions.Clear();
-
-        var kpis = payload?.Kpis is { Count: > 0 }
-            ? payload.Kpis.Take(4).ToList()
-            : BuildFallbackKpis();
-
-        var colCount = Math.Max(1, kpis.Count);
-        for (var i = 0; i < colCount; i++)
+        foreach (var kpi in payload?.Kpis ?? [])
         {
-            KpiStripGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            KpiStripGrid.Children.Add(BuildKpiCard(kpi));
+        }
+    }
+
+    private void DashboardLayout_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateDashboardLayout(e.NewSize.Width);
+
+    private void UpdateDashboardLayout(double width)
+    {
+        if (DashboardContent is null || width <= 0)
+        {
+            return;
         }
 
-        for (var i = 0; i < kpis.Count; i++)
+        DashboardContent.Width = Math.Min(1648, width);
+        var compactHeader = width < 720;
+        Grid.SetColumn(HeaderActions, compactHeader ? 0 : 1);
+        Grid.SetRow(HeaderActions, compactHeader ? 1 : 0);
+        Grid.SetColumnSpan(HeaderActions, compactHeader ? 2 : 1);
+        Grid.SetColumnSpan(DeskSelectorScrollViewer, compactHeader ? 2 : 1);
+        Grid.SetColumn(FilterActions, compactHeader ? 0 : 1);
+        Grid.SetRow(FilterActions, compactHeader ? 1 : 0);
+        Grid.SetColumnSpan(FilterActions, compactHeader ? 2 : 1);
+
+        var columns = width >= 1040 ? 4 : width >= 480 ? 2 : 1;
+        LayoutCards(KpiStripGrid, columns);
+        LayoutCards(QuickActionsGrid, columns);
+
+        var stacked = width < 1020;
+        var sideEmpty = PriorityWorkHost.Content is null && VisualRightColumn.Children.Count == 0;
+        var mainEmpty = VisualLeftColumn.Children.Count == 0;
+        Grid.SetColumnSpan(VisualLeftColumn, stacked || sideEmpty ? 2 : 1);
+        Grid.SetColumn(VisualSideColumn, stacked || mainEmpty ? 0 : 1);
+        Grid.SetColumnSpan(VisualSideColumn, stacked || mainEmpty ? 2 : 1);
+        Grid.SetRow(VisualSideColumn, stacked && !mainEmpty ? 1 : 0);
+
+        var leftEmpty = ActionQueuesColumn.Children.Count == 0;
+        var rightEmpty = StructuredTablesColumn.Children.Count == 0;
+        Grid.SetColumnSpan(ActionQueuesColumn, stacked || rightEmpty ? 2 : 1);
+        Grid.SetColumn(StructuredTablesColumn, stacked || leftEmpty ? 0 : 1);
+        Grid.SetColumnSpan(StructuredTablesColumn, stacked || leftEmpty ? 2 : 1);
+        Grid.SetRow(StructuredTablesColumn, stacked && !leftEmpty ? 1 : 0);
+    }
+
+    private static void LayoutCards(Grid grid, int maxColumns)
+    {
+        var columns = Math.Min(maxColumns, grid.Children.Count);
+        var rows = columns == 0 ? 0 : (grid.Children.Count + columns - 1) / columns;
+        if (grid.ColumnDefinitions.Count != columns || grid.RowDefinitions.Count != rows)
         {
-            var card = BuildKpiCard(kpis[i]);
-            Grid.SetColumn(card, i);
-            KpiStripGrid.Children.Add(card);
+            grid.ColumnDefinitions.Clear();
+            grid.RowDefinitions.Clear();
+            for (var column = 0; column < columns; column++)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
+            for (var row = 0; row < rows; row++)
+            {
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+        }
+
+        for (var i = 0; i < grid.Children.Count; i++)
+        {
+            var card = (FrameworkElement)grid.Children[i];
+            Grid.SetColumn(card, i % columns);
+            Grid.SetRow(card, i / columns);
         }
     }
 
     private Border BuildKpiCard(DashboardKpiDto kpi)
     {
-        var card = CreateCardBorder(new Thickness(16, 13, 16, 13));
-        var root = new StackPanel { Spacing = 4 };
-
-        // Top row: Eyebrow + Optional Delta Pill
-        var topRow = new Grid { ColumnSpacing = 8 };
-        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var eyebrow = new TextBlock
+        var card = CreateCardBorder(new Thickness(16, 14, 16, 14));
+        var root = new StackPanel { Spacing = 7 };
+        var muted = BrushOf("TextFillColorSecondaryBrush");
+        var tone = ResolveSparklineTone(kpi.Tone);
+        var label = new TextBlock
         {
-            Text = kpi.Label.ToUpperInvariant(),
-            FontSize = 10.5,
+            Text = kpi.Label,
+            FontSize = 13,
             FontWeight = FontWeights.SemiBold,
-            CharacterSpacing = 55,
-            Foreground = BrushOf("TextFillColorSecondaryBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = muted,
+            TextWrapping = TextWrapping.Wrap,
         };
-        Grid.SetColumn(eyebrow, 0);
-        topRow.Children.Add(eyebrow);
+        root.Children.Add(label);
+
+        var valueRow = new Grid { ColumnSpacing = 8 };
+        valueRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        valueRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var value = new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(kpi.DisplayValue) ? "Unavailable" : kpi.DisplayValue,
+            FontFamily = DisplayFont,
+            FontSize = 29,
+            FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        ToolTipService.SetToolTip(value, value.Text);
+        Typography.SetNumeralAlignment(value, FontNumeralAlignment.Tabular);
+        valueRow.Children.Add(value);
+        if (kpi.Sparkline is { Count: >= 2 } values && values.All(double.IsFinite))
+        {
+            var sparkline = new KoSparklineControl { Width = 52, SparklineHeight = 23, VerticalAlignment = VerticalAlignment.Center };
+            sparkline.SetValues(values, tone == "accent" ? "info" : tone);
+            Grid.SetColumn(sparkline, 1);
+            valueRow.Children.Add(sparkline);
+        }
+        root.Children.Add(valueRow);
 
         if (kpi.DeltaPercent is double delta && double.IsFinite(delta))
         {
-            var isPositive = delta >= 0;
-            var fgKey = isPositive ? "KoSuccessBrush" : "KoWarningBrush";
-            var bgKey = isPositive ? "KoSuccessSoftBrush" : "KoWarningSoftBrush";
+            // The direction alone does not say whether a change is favorable.
             var sign = delta > 0 ? "+" : string.Empty;
-
-            var deltaPill = new Border
-            {
-                Padding = new Thickness(6, 1, 6, 2),
-                CornerRadius = new CornerRadius(4),
-                Background = BrushOf(bgKey),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = CreateTabularText(
-                    $"{sign}{delta.ToString("F1", CultureInfo.InvariantCulture)}%",
-                    10.5,
-                    BrushOf(fgKey),
-                    FontWeights.SemiBold),
-            };
-            Grid.SetColumn(deltaPill, 1);
-            topRow.Children.Add(deltaPill);
+            var change = CreateTabularText($"{sign}{delta:F1}% change", 11.5, muted, FontWeights.SemiBold);
+            root.Children.Add(change);
         }
 
-        root.Children.Add(topRow);
-
-        // Middle row: Tabular KPI Readout + Optional Inline Sparkline
-        var midRow = new Grid { ColumnSpacing = 10 };
-        midRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        midRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var displayValue = string.IsNullOrWhiteSpace(kpi.DisplayValue)
-            ? DashboardDeskHelper.FormatCompactMetric(0, kpi.Format)
-            : kpi.DisplayValue;
-
-        var valueBrush = (kpi.Tone ?? string.Empty).Trim().ToLowerInvariant() switch
+        if (!string.IsNullOrWhiteSpace(kpi.Description))
         {
-            "danger" or "error" => BrushOf("KoDangerBrush"),
-            "warning" => BrushOf("KoWarningBrush"),
-            _ => BrushOf("TextFillColorPrimaryBrush"),
-        };
-
-        var valueTb = new TextBlock
-        {
-            Text = displayValue,
-            FontFamily = DisplayFont,
-            FontSize = 24,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = valueBrush,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        Typography.SetNumeralAlignment(valueTb, FontNumeralAlignment.Tabular);
-        Grid.SetColumn(valueTb, 0);
-        midRow.Children.Add(valueTb);
-
-        if (kpi.Sparkline is { Count: >= 2 })
-        {
-            var sparkline = new KoSparklineControl
+            root.Children.Add(new TextBlock
             {
-                Width = 76,
-                SparklineHeight = 26,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            sparkline.SetValues(kpi.Sparkline, ResolveSparklineTone(kpi.Tone));
-            Grid.SetColumn(sparkline, 1);
-            midRow.Children.Add(sparkline);
+                Text = kpi.Description,
+                FontSize = 12,
+                Foreground = muted,
+                TextWrapping = TextWrapping.Wrap,
+                MaxLines = 2,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
         }
-
-        root.Children.Add(midRow);
-
-        // Bottom caption
-        var caption = new TextBlock
-        {
-            Text = string.IsNullOrWhiteSpace(kpi.Description) ? "Current reporting scope" : kpi.Description,
-            FontSize = 11.5,
-            Foreground = BrushOf("TextFillColorSecondaryBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        root.Children.Add(caption);
 
         card.Child = root;
         return card;
-    }
-
-    private List<DashboardKpiDto> BuildFallbackKpis()
-    {
-        var c = _session.SidebarCounts;
-        return
-        [
-            new("Active Students", (c?.Students ?? 0).ToString("N0", CultureInfo.InvariantCulture), _session.ActiveSchoolDisplay, "accent", "number"),
-            new("Term Enrollments", (c?.Enrollments ?? 0).ToString("N0", CultureInfo.InvariantCulture), _session.ActiveTermDisplay, "info", "number"),
-            new("Active Classes", (c?.Classes ?? 0).ToString("N0", CultureInfo.InvariantCulture), $"{c?.Faculties ?? 0:N0} faculty", "neutral", "number"),
-            new("Portal Accounts", (c?.Users ?? 0).ToString("N0", CultureInfo.InvariantCulture), $"{c?.Departments ?? 0:N0} departments", "neutral", "number"),
-        ];
     }
 
     // --- Layer 2: Role-Specific Visual Analytics Row ---
@@ -655,7 +377,6 @@ public sealed partial class AdminOverviewPage : Page
 
         if (payload is null)
         {
-            VisualLeftColumn.Children.Add(BuildEmptyStateCard("VISUAL TELEMETRY", "Loading desk analytics…"));
             return;
         }
 
@@ -692,7 +413,8 @@ public sealed partial class AdminOverviewPage : Page
     private void RenderExecutiveVisuals(DeskPayloadDto payload)
     {
         // Left 1: Enrollment & Collections Trend Card (defaults to Enrollment Trend if present)
-        if (payload.Trends is { Count: > 0 } trends)
+        var trends = payload.Trends?.Where(t => t.Points?.Any(p => double.IsFinite(p.Value)) == true).ToList();
+        if (trends is { Count: > 0 })
         {
             if (_executiveTrendIndex < 0 || _executiveTrendIndex >= trends.Count)
             {
@@ -720,10 +442,6 @@ public sealed partial class AdminOverviewPage : Page
         {
             VisualRightColumn.Children.Add(BuildCollectionRateCard(payload.FinanceSnapshot, showDetailedSplit: false));
         }
-        else
-        {
-            VisualRightColumn.Children.Add(BuildCampusOperationsSummaryCard());
-        }
 
         // Right 2: Student Demographics / Program Mix
         if (payload.Demographics is { Count: > 0 })
@@ -740,69 +458,54 @@ public sealed partial class AdminOverviewPage : Page
 
     private Border BuildExecutiveTrendCard(List<DashboardTrendDto> trends)
     {
-        var activeTrend = trends[Math.Clamp(_executiveTrendIndex, 0, trends.Count - 1)];
-        var card = CreateCardBorder(new Thickness(16, 14, 16, 14));
-        var stack = new StackPanel { Spacing = 10 };
-
-        var header = new Grid { ColumnSpacing = 10 };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var titleStack = new StackPanel { Spacing = 1 };
-        titleStack.Children.Add(CreateEyebrow("INSTITUTIONAL TREND"));
-        titleStack.Children.Add(new TextBlock
+        var card = CreateCardBorder(new Thickness(18));
+        var stack = new StackPanel { Spacing = 12 };
+        var description = new TextBlock
         {
-            Text = activeTrend.Title,
-            FontSize = 14.5,
-            FontWeight = FontWeights.SemiBold,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        });
-        if (!string.IsNullOrWhiteSpace(activeTrend.Description))
+            Foreground = BrushOf("TextFillColorSecondaryBrush"),
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+        };
+        var highlights = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        var chart = new KoTrendChartControl { ChartHeight = 186 };
+        void ShowTrend(int index)
         {
-            titleStack.Children.Add(new TextBlock
-            {
-                Text = activeTrend.Description,
-                FontSize = 11.5,
-                Foreground = BrushOf("TextFillColorSecondaryBrush"),
-            });
+            _executiveTrendIndex = index;
+            var trend = trends[index];
+            var points = trend.Points!.Where(p => double.IsFinite(p.Value)).ToList();
+            var latest = points[^1];
+            var peak = points.MaxBy(p => p.Value)!;
+            var format = trend.Format ?? "number";
+            string Format(DashboardTrendPointDto point) => DashboardDeskHelper.FormatCompactMetric(point.Value, format);
+            highlights.Text = latest == peak
+                ? $"Latest {Format(latest)} ({latest.DisplayLabel})"
+                : $"Latest {Format(latest)} ({latest.DisplayLabel})  /  Peak {Format(peak)} ({peak.DisplayLabel})";
+            description.Text = trend.Description ?? string.Empty;
+            description.Visibility = string.IsNullOrWhiteSpace(trend.Description) ? Visibility.Collapsed : Visibility.Visible;
+            AutomationProperties.SetName(chart, $"{trend.Title}. {highlights.Text}");
+            chart.SetPoints(points, valueFormat: format, chartMode: "auto",
+                tone: string.Equals(format, "currency", StringComparison.OrdinalIgnoreCase) ? "success" : "info");
         }
-        Grid.SetColumn(titleStack, 0);
-        header.Children.Add(titleStack);
 
-        if (trends.Count > 1)
+        var selector = new ComboBox { ItemsSource = trends.Select(t => t.Title).ToList(), SelectedIndex = _executiveTrendIndex };
+        AutomationProperties.SetName(selector, "Dashboard trend");
+        selector.SelectionChanged += (_, _) =>
         {
-            var pills = new StackPanel
+            if (selector.SelectedIndex >= 0)
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 4,
-                VerticalAlignment = VerticalAlignment.Top,
-            };
-            for (var i = 0; i < Math.Min(trends.Count, 3); i++)
-            {
-                var idx = i;
-                var label = ShortTrendLabel(trends[i].Title);
-                var isSelected = idx == _executiveTrendIndex;
-                pills.Children.Add(CreateMiniToggleButton(label, isSelected, () =>
-                {
-                    if (_executiveTrendIndex != idx)
-                    {
-                        _executiveTrendIndex = idx;
-                        RenderVisualAnalytics(_activeDeskPayload);
-                    }
-                }));
+                ShowTrend(selector.SelectedIndex);
             }
-            Grid.SetColumn(pills, 1);
-            header.Children.Add(pills);
-        }
-
-        stack.Children.Add(header);
-
-        var fmt = activeTrend.Format ?? "number";
-        var tone = string.Equals(fmt, "currency", StringComparison.OrdinalIgnoreCase) ? "success" : "accent";
-        var chart = new KoTrendChartControl { ChartHeight = 168 };
-        chart.SetPoints(activeTrend.Points, valueFormat: fmt, chartMode: "area", tone: tone);
+        };
+        stack.Children.Add(trends.Count > 1 ? selector : new TextBlock
+        {
+            Text = trends[0].Title,
+            FontSize = 16,
+            FontWeight = FontWeights.SemiBold,
+        });
+        stack.Children.Add(description);
+        stack.Children.Add(highlights);
         stack.Children.Add(chart);
-
+        ShowTrend(_executiveTrendIndex);
         card.Child = stack;
         return card;
     }
@@ -893,37 +596,33 @@ public sealed partial class AdminOverviewPage : Page
         // Left 1: Daily Collections Chart
         List<DashboardTrendPointDto> collectionPoints;
         string? chartSubtitle;
-        if (tx?.DailySeries is { Count: > 0 })
+        if (payload.Trends?.FirstOrDefault(trend => trend.Points is { Count: > 0 } &&
+            (trend.Format is "currency" or "money" || trend.Id.Contains("collect", StringComparison.OrdinalIgnoreCase))) is { } collectionTrend)
+        {
+            collectionPoints = collectionTrend.Points!;
+            chartSubtitle = collectionTrend.Description;
+        }
+        else if (tx?.DailySeries is { Count: > 0 })
         {
             collectionPoints = tx.DailySeries
                 .Select(p => new DashboardTrendPointDto(p.Date, p.DisplayLabel, p.Amount, p.Count))
                 .ToList();
-            chartSubtitle = $"{tx.TotalCount:N0} posted receipts · avg {DashboardDeskHelper.FormatCompactMetric(tx.AverageTicket, "currency")}";
-        }
-        else if (payload.Trends is { Count: > 0 } && payload.Trends[0].Points is { Count: > 0 })
-        {
-            collectionPoints = payload.Trends[0].Points!;
-            chartSubtitle = payload.Trends[0].Description;
+            chartSubtitle = tx.IsPartial ? $"Latest {tx.TotalCount:N0} posted receipts" : $"{tx.TotalCount:N0} posted receipts";
         }
         else
         {
             collectionPoints = [];
-            chartSubtitle = "Posted daily counter and electronic collections";
+            chartSubtitle = null;
         }
 
         var chartMode = collectionPoints.Count <= 14 ? "bar" : "area";
         var collectionsChart = new KoTrendChartControl { ChartHeight = 166 };
         collectionsChart.SetPoints(collectionPoints, valueFormat: "currency", chartMode: chartMode, tone: "success");
 
-        var rightSummary = tx is not null
-            ? DashboardDeskHelper.FormatCompactMetric(tx.TotalVolume, "currency")
-            : (payload.FinanceSnapshot is not null ? DashboardDeskHelper.FormatCompactMetric(payload.FinanceSnapshot.TotalRevenue, "currency") : null);
-
         VisualLeftColumn.Children.Add(BuildCardWithHeader(
-            "DAILY COLLECTIONS",
+            "Daily collections",
             chartSubtitle,
-            collectionsChart,
-            rightMeta: rightSummary));
+            collectionsChart));
 
         // Left 2: 3-Way Revenue Mix Card (Payment Methods | Charge Categories | Origin Channels)
         VisualLeftColumn.Children.Add(BuildAccountingRevenueMixCard(tx, payload.Demographics));
@@ -932,17 +631,6 @@ public sealed partial class AdminOverviewPage : Page
         if (payload.FinanceSnapshot is not null)
         {
             VisualRightColumn.Children.Add(BuildCollectionRateCard(payload.FinanceSnapshot, showDetailedSplit: true));
-        }
-        else if (tx is not null)
-        {
-            var finFallback = new DashboardFinanceSnapshotDto(
-                TotalRevenue: tx.TotalVolume,
-                TotalCollectibles: 0,
-                TotalAssessed: tx.TotalVolume,
-                CollectionRate: tx.TotalVolume > 0 ? 100.0 : 0.0,
-                TodayCollection: tx.TodayVolume,
-                TodayTransactions: tx.TodayCount);
-            VisualRightColumn.Children.Add(BuildCollectionRateCard(finFallback, showDetailedSplit: true));
         }
     }
 
@@ -956,7 +644,7 @@ public sealed partial class AdminOverviewPage : Page
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var titleStack = new StackPanel { Spacing = 1 };
-        titleStack.Children.Add(CreateEyebrow("3-WAY REVENUE MIX"));
+        titleStack.Children.Add(CreateEyebrow("Revenue mix"));
         titleStack.Children.Add(new TextBlock
         {
             Text = _revenueMixTab switch
@@ -968,6 +656,15 @@ public sealed partial class AdminOverviewPage : Page
             FontSize = 14,
             FontWeight = FontWeights.SemiBold,
         });
+        if (tx is { IsPartial: true })
+        {
+            titleStack.Children.Add(new TextBlock
+            {
+                Text = $"Latest {tx.TotalCount:N0} receipts",
+                Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                FontSize = 12,
+            });
+        }
         Grid.SetColumn(titleStack, 0);
         header.Children.Add(titleStack);
 
@@ -1145,8 +842,10 @@ public sealed partial class AdminOverviewPage : Page
                 actionCallback: () => NavigateToRoute("enrollments")));
         }
 
-        // Left 2: Interactive Enrollment Pipeline Funnel
-        VisualLeftColumn.Children.Add(BuildEnrollmentPipelineFunnelCard());
+        if (_enrollmentWorkspace is not null)
+        {
+            VisualLeftColumn.Children.Add(BuildEnrollmentPipelineFunnelCard());
+        }
 
         // Left 3: Program & Student Type Mix
         VisualLeftColumn.Children.Add(BuildRegistrarMixCard(payload.Demographics));
@@ -1180,7 +879,8 @@ public sealed partial class AdminOverviewPage : Page
         var pct = totalActive > 0 ? (int)Math.Round((double)completed / totalActive * 100.0) : 0;
 
         var byStatus = (analytics?.ByStatus ?? [])
-            .ToDictionary(x => x.Status, x => x.Count, StringComparer.OrdinalIgnoreCase);
+            .GroupBy(x => x.Status, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Sum(x => x.Count), StringComparer.OrdinalIgnoreCase);
 
         var pendingKey = _enrollmentWorkspace?.Pipeline?.PendingStatus ?? "Pending";
         var verifiedKey = _enrollmentWorkspace?.Pipeline?.VerifiedStatus ?? "Verified";
@@ -1242,8 +942,10 @@ public sealed partial class AdminOverviewPage : Page
         }
 
         return BuildCardWithHeader(
-            "ENROLLMENT PIPELINE FUNNEL",
-            "Click any stage to open the live admissions pipeline",
+            "Enrollment pipeline",
+            _enrollmentWorkspace?.Meta is { } meta && (meta.HasMore || meta.LastPage > 1) && totalActive <= activeItems.Count
+                ? $"First {activeItems.Count:N0} active records"
+                : "Current term by enrollment stage",
             panel,
             rightMeta: $"{pct}% enrolled");
     }
@@ -2043,18 +1745,11 @@ public sealed partial class AdminOverviewPage : Page
 
         if (payload is null)
         {
+            OperationsGrid.Visibility = Visibility.Collapsed;
             return;
         }
 
-        // Left: Desk Action Queues Card
-        if (payload.Queues is { Count: > 0 })
-        {
-            ActionQueuesColumn.Children.Add(BuildActionQueuesCard(payload.Queues));
-        }
-
-        // Left (Executive & Registrar): Clickable Student-Level Needs Attention Queue
-        if (string.Equals(_activeDeskId, "executive", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(_activeDeskId, "registrar", StringComparison.OrdinalIgnoreCase))
+        if (_enrollmentWorkspace is not null && (_activeDeskId is "executive" or "registrar"))
         {
             ActionQueuesColumn.Children.Add(BuildStudentAttentionQueueCard());
         }
@@ -2094,12 +1789,6 @@ public sealed partial class AdminOverviewPage : Page
             {
                 StructuredTablesColumn.Children.Add(BuildRevenueByProgramTableCard(_activeFinanceAnalytics.Programs));
             }
-        }
-
-        // Keep right column balanced if a desk (like IT with audit feed in Layer 2) has no extra tables
-        if (StructuredTablesColumn.Children.Count == 0)
-        {
-            StructuredTablesColumn.Children.Add(BuildCampusOperationsSummaryCard());
         }
 
         OperationsGrid.Visibility = (ActionQueuesColumn.Children.Count > 0 || StructuredTablesColumn.Children.Count > 0)
@@ -2220,10 +1909,9 @@ public sealed partial class AdminOverviewPage : Page
         }
 
         return BuildFlushHeaderCard(
-            "ACTION QUEUES",
-            "Priority items routed to desktop modules",
-            listPanel,
-            rightMeta: $"{queues.Sum(q => q.Count):N0} items");
+            "Priority queues",
+            null,
+            listPanel);
     }
 
     private Border BuildStudentAttentionQueueCard()
@@ -2247,7 +1935,8 @@ public sealed partial class AdminOverviewPage : Page
         {
             body.Children.Add(new TextBlock
             {
-                Text = "All current term enrollments are settled and cleared.",
+                Text = "No flagged enrollments in the records shown.",
+                TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(16, 18, 16, 18),
                 FontSize = 12,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -2376,8 +2065,8 @@ public sealed partial class AdminOverviewPage : Page
         }
 
         return BuildFlushHeaderCard(
-            "NEEDS ATTENTION TODAY",
-            "Student holds, pending approvals, and balances",
+            "Enrollment follow-up",
+            "Student holds, pending approvals, and balances in the records shown",
             body,
             actionLabel: "Open Pipeline",
             actionCallback: () => NavigateToRoute("enrollments"));
@@ -2465,7 +2154,7 @@ public sealed partial class AdminOverviewPage : Page
         }
 
         return BuildFlushHeaderCard(
-            tableDto.Title.ToUpperInvariant(),
+            tableDto.Title,
             tableDto.Description,
             container,
             rightMeta: $"{rows.Count:N0} rows");
@@ -2524,7 +2213,12 @@ public sealed partial class AdminOverviewPage : Page
     private void RenderQuickActions()
     {
         QuickActionsGrid.Children.Clear();
-        var actions = ResolveQuickActions(_activeDeskId);
+        var primary = ResolvePrimaryCta(_activeDeskId);
+        var actions = ResolveQuickActions(_activeDeskId)
+            .Where(action => action.SpecialAction is null && action.RouteTag != primary.RouteTag)
+            .ToList();
+        QuickActionsCard.Visibility = !_accessDenied && _availableDesks.Count > 0 && actions.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
 
         for (var i = 0; i < Math.Min(4, actions.Count); i++)
         {
@@ -2555,7 +2249,6 @@ public sealed partial class AdminOverviewPage : Page
             var captured = action;
             btn.Click += async (_, _) => await ExecuteDeskActionAsync(captured);
 
-            Grid.SetColumn(btn, i);
             QuickActionsGrid.Children.Add(btn);
         }
     }
@@ -2653,26 +2346,7 @@ public sealed partial class AdminOverviewPage : Page
         await RefreshDashboardAsync();
     }
 
-    private async Task RefreshDashboardAsync()
-    {
-        await ActionModalHelper.RunButtonBusyAsync(RefreshButton, string.Empty, async () =>
-        {
-            var synced = await _authService.RefreshBootstrapAsync();
-            await LoadActiveDeskAsync();
-            if (synced)
-            {
-                _feedback.ShowSuccess("Dashboard Synced", "Institutional metrics and telemetry are up to date.");
-            }
-            else if (_session.IsDemoPreview)
-            {
-                _feedback.ShowInfo("Preview Refreshed", "Demo desk metrics reloaded.");
-            }
-            else
-            {
-                _feedback.ShowWarning("Offline or Sync Failed", "Could not refresh institutional snapshot from the server.");
-            }
-        });
-    }
+    private Task RefreshDashboardAsync() => LoadActiveDeskAsync(reloadCatalog: _availableDesks.Count == 0, force: true);
 
     private async Task ExecuteDeskActionAsync(DeskActionDescriptor action)
     {
@@ -2879,10 +2553,10 @@ public sealed partial class AdminOverviewPage : Page
     private TextBlock CreateEyebrow(string text) => new()
     {
         Text = text,
-        FontSize = 11,
+        FontSize = 15,
         FontWeight = FontWeights.SemiBold,
-        CharacterSpacing = 60,
-        Foreground = BrushOf("TextFillColorSecondaryBrush"),
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = BrushOf("TextFillColorPrimaryBrush"),
     };
 
     private static TextBlock CreateTabularText(
@@ -3196,15 +2870,6 @@ public sealed partial class AdminOverviewPage : Page
             _ => range.ToUpperInvariant(),
         };
 
-    private static string ShortTrendLabel(string title)
-    {
-        if (title.Contains("collection", StringComparison.OrdinalIgnoreCase)) return "Collections";
-        if (title.Contains("enrollment", StringComparison.OrdinalIgnoreCase)) return "Enrollments";
-        if (title.Contains("activity", StringComparison.OrdinalIgnoreCase)) return "Activity";
-        var parts = title.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length > 0 ? parts[0] : title;
-    }
-
     private static double ExtractPercentFromKpis(List<DashboardKpiDto>? kpis, double fallback)
     {
         if (kpis is null) return fallback;
@@ -3221,29 +2886,5 @@ public sealed partial class AdminOverviewPage : Page
             }
         }
         return fallback;
-    }
-
-    private static string? ExtractFirstName(string? fullName)
-    {
-        if (string.IsNullOrWhiteSpace(fullName))
-        {
-            return null;
-        }
-
-        var honorifics = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "Dr.", "Dr", "Mr.", "Mr", "Ms.", "Ms", "Mrs.", "Mrs", "Prof.", "Prof", "Engr.", "Engr", "Atty.", "Atty", "Rev.", "Rev", "Sr.", "Fr.",
-        };
-
-        var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        foreach (var part in parts)
-        {
-            if (!honorifics.Contains(part))
-            {
-                return part;
-            }
-        }
-
-        return parts.FirstOrDefault();
     }
 }

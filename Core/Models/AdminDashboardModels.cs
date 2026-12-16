@@ -309,7 +309,8 @@ public sealed record TransactionAnalyticsDataDto(
     [property: JsonPropertyName("origins")] List<TransactionBreakdownItemDto>? Origins = null,
     [property: JsonPropertyName("programs")] List<TransactionProgramBreakdownDto>? Programs = null,
     [property: JsonPropertyName("top_cashiers")] List<TransactionCashierLeaderboardDto>? TopCashiers = null,
-    [property: JsonPropertyName("daily_series")] List<TransactionDailyPointDto>? DailySeries = null);
+    [property: JsonPropertyName("daily_series")] List<TransactionDailyPointDto>? DailySeries = null,
+    [property: JsonPropertyName("is_partial")] bool IsPartial = false);
 
 public sealed record TransactionBreakdownItemDto(
     [property: JsonPropertyName("key")] string? Key = null,
