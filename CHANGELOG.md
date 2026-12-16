@@ -4,6 +4,14 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.0] - 2026-12-16
+
+### Fixed
+- **Windows File Explorer Save-As Picker (`DesktopFilePickerService.cs`, `DesktopFileSaveHelper.cs`)**: Replaced legacy WinRT `Windows.Storage.Pickers.FileSavePicker` and C# `[".ext"]` collection expressions with Windows App SDK `Microsoft.Windows.Storage.Pickers.FileSavePicker` using `XamlRoot.ContentIslandEnvironment.AppWindowId` and trim-safe `List<string>` filters so Save As works reliably across packaged MSIX, unpackaged, elevated Administrator, and popped-out windows.
+- **Class Roster Excel Export (`ClassDetailPage.xaml.cs`, `ClassManagementModels.cs`, `AdminWorkspaceModels.cs`, `ClassRosterExcel.cs`)**: Enabled `JsonNumberHandling.AllowReadingFromString` on `ClassManagementJsonContext` and `AdminWorkspaceJsonContext` so Laravel `decimal:2` string grades deserialize cleanly for graded rosters, fixed strict `ReferenceEquals` session aborts, surfaced actionable error messages, and added XML declarations and multi-letter column support to generated `.xlsx` workbooks.
+- **Reports & Exports CHED `.xlsx` Queue (`AdminReportingService.cs`, `ReportsPage.xaml.cs`)**: Prevented missing `/api/v1/active-jobs` 404 responses from wiping queued/completed CHED exports by falling back to `/api/v1/admin/reports/catalog`'s `active_jobs`, and prompted File Explorer Save As on CHED `.xlsx` downloads and tab CSV exports.
+- **Consistent Save-As Prompts Across Desktop Exports**: Upgraded Class, Student, Enrollment, Document Preview, Activity Log, Settings Profile, and ID Maker export actions to prompt Windows File Explorer Save As with UTF-8 BOM CSV output and clean cancellation handling.
+
 ## [0.34.0] - 2026-12-15
 
 ### Fixed
