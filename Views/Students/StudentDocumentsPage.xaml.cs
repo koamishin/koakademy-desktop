@@ -722,8 +722,15 @@ public sealed partial class StudentDocumentsPage : Page
                     return;
                 }
 
-                var path = await DesktopDocumentService.SaveToDownloadsAsync(archive.Bytes, archive.FileName);
-                _feedback.ShowSuccess("Documents Downloaded", "The ZIP archive was saved to Downloads.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
+                var path = await DesktopFilePickerService.SaveBytesWithPickerAsync(
+                    archive.Bytes,
+                    archive.FileName,
+                    xamlRoot: XamlRoot,
+                    ownerWindow: App.MainWindowInstance,
+                    fileTypeLabel: "ZIP Archive",
+                    extension: ".zip");
+                if (string.IsNullOrWhiteSpace(path)) return;
+                _feedback.ShowSuccess("Documents Saved", $"Saved {Path.GetFileName(path)}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
                 return;
             }
 

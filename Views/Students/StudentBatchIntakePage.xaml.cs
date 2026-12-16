@@ -61,12 +61,19 @@ public sealed partial class StudentBatchIntakePage : Page
         try
         {
             var csv = StudentManagementService.BuildBatchTemplateCsv("BSCS");
-            var path = await DesktopDocumentService.SaveToDownloadsAsync(Encoding.UTF8.GetBytes(csv), "koakademy_student_batch_template.csv");
+            var path = await DesktopFilePickerService.SaveTextWithPickerAsync(
+                csv,
+                "koakademy_student_batch_template.csv",
+                xamlRoot: XamlRoot,
+                ownerWindow: App.MainWindowInstance,
+                fileTypeLabel: "CSV (Comma delimited)",
+                extension: ".csv");
+            if (string.IsNullOrWhiteSpace(path)) return;
             var fileName = Path.GetFileName(path);
             PageInfoBar.Severity = InfoBarSeverity.Success;
             PageInfoBar.Message = $"Saved CSV template to {path}";
             PageInfoBar.IsOpen = true;
-            _feedback.ShowSuccess("Template Saved", $"Saved {fileName} to Downloads.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
+            _feedback.ShowSuccess("Template Saved", $"Saved {fileName}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
         }
         catch (Exception ex)
         {

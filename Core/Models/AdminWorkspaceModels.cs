@@ -11,7 +11,7 @@ public sealed record PaginationMetaDto(
     [property: JsonPropertyName("per_page")] int PerPage,
     [property: JsonPropertyName("total")] int Total,
     [property: JsonPropertyName("last_page")] int LastPage,
-    [property: JsonPropertyName("has_more")] bool HasMore,
+    [property: JsonPropertyName("has_more")] bool HasMore = false,
     [property: JsonPropertyName("term_scope")] string? TermScope = null);
 
 public sealed record EnrollmentItemDto(
@@ -380,7 +380,8 @@ public sealed record NotificationListEnvelope(
 
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    NumberHandling = JsonNumberHandling.AllowReadingFromString)]
 [JsonSerializable(typeof(ListEnvelope<EnrollmentItemDto>))]
 [JsonSerializable(typeof(ListEnvelope<StudentItemDto>))]
 [JsonSerializable(typeof(ListEnvelope<PaymentItemDto>))]

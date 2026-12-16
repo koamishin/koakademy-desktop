@@ -73,7 +73,7 @@
                         Padding="11,0"
                         AutomationProperties.Name="Export Excel or CSV"
                         Click="ExportCsvButton_Click"
-                        ToolTipService.ToolTip="Save Excel-compatible UTF-8 CSV to your Downloads folder">
+                        ToolTipService.ToolTip="Choose where to save an Excel-compatible UTF-8 CSV file">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon FontSize="12.5" Glyph="&#xE896;" />
                             <TextBlock x:Name="ExportCsvButtonText" FontSize="12.5" Text="Export CSV" />

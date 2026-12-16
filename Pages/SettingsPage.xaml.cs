@@ -1120,23 +1120,18 @@ public sealed partial class SettingsPage : Page
     {
         try
         {
-            var picker = new FileSavePicker
-            {
-                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                SuggestedFileName = $"KoAkademy_WorkstationProfile_{DateTime.Now:yyyy-MM-dd}",
-            };
-            picker.FileTypeChoices.Add("JSON Profile", [".json"]);
-            if (App.MainWindowInstance is not null)
-            {
-                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
-            }
-
-            var file = await picker.PickSaveFileAsync();
-            if (file is null) return;
-
             var json = _profileService.ExportPreferencesJson();
-            await File.WriteAllTextAsync(file.Path, json);
-            StatusToast(PortableProfileStatusText, $"Exported workstation profile to {file.Name}.", InfoBarSeverity.Success, "Profile Exported");
+            var savedPath = await DesktopFilePickerService.SaveTextWithPickerAsync(
+                json,
+                $"KoAkademy_WorkstationProfile_{DateTime.Now:yyyy-MM-dd}.json",
+                xamlRoot: XamlRoot,
+                ownerWindow: App.MainWindowInstance,
+                fileTypeLabel: "JSON Profile",
+                extension: ".json",
+                startLocation: Microsoft.Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary);
+            if (string.IsNullOrWhiteSpace(savedPath)) return;
+
+            StatusToast(PortableProfileStatusText, $"Exported workstation profile to {Path.GetFileName(savedPath)}.", InfoBarSeverity.Success, "Profile Exported");
         }
         catch (Exception ex)
         {

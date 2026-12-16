@@ -9,10 +9,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
 using Windows.System;
-using WinRT.Interop;
 
 namespace KoAkademyDesktop.Views.Students;
 
@@ -170,16 +168,14 @@ public sealed partial class IdMakerPage : Page
         {
             var bytes = await RenderPdfAsync();
             if (!_active || !CanUse || version != _draftVersion) return;
-            var picker = new FileSavePicker { SuggestedFileName = _session.IsDemoPreview ? "sample-student-id" : "student-id" };
-            picker.FileTypeChoices.Add("PDF", [".pdf"]);
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
-            var file = await picker.PickSaveFileAsync();
-            if (file is null || !_active || !CanUse || version != _draftVersion) return;
-            using var stream = await file.OpenAsync(Windows.Storage.FileAccessMode.ReadWrite);
-            using var output = stream.AsStreamForWrite();
-            output.SetLength(0);
-            await output.WriteAsync(bytes);
-            await output.FlushAsync();
+            var savedPath = await DesktopFilePickerService.SaveBytesWithPickerAsync(
+                bytes,
+                (_session.IsDemoPreview ? "sample-student-id" : "student-id") + ".pdf",
+                xamlRoot: XamlRoot,
+                ownerWindow: owner,
+                fileTypeLabel: "PDF Document",
+                extension: ".pdf");
+            if (string.IsNullOrWhiteSpace(savedPath) || !_active || !CanUse || version != _draftVersion) return;
             var recorded = audit is null ? default : await RecordCardAuditAsync(audit, "pdf_exported");
             if (!_active || version != _draftVersion) return;
             var auditNote = audit is null ? "" : recorded.Server ? " Export recorded in KoAkademy history." :

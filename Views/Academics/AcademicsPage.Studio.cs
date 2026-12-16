@@ -760,14 +760,15 @@ public sealed partial class AcademicsPage
         }
     }
 
-    private void BulkExportCsvBtn_Click(object sender, RoutedEventArgs e)
+    private async void BulkExportCsvBtn_Click(object sender, RoutedEventArgs e)
     {
         var sel = GetSelectedClasses();
         if (sel.Count == 0) return;
         try
         {
             var csv = ClassManagementService.ExportClassesToCsv(sel);
-            var path = SaveCsvToDownloads("selected_classes", csv);
+            var path = await SaveCsvWithPickerAsync("selected_classes", csv);
+            if (string.IsNullOrWhiteSpace(path)) return;
             var fileName = Path.GetFileName(path);
             SetLocalBannerOnly($"Exported {sel.Count} class(es) to {path}", InfoBarSeverity.Success);
             _feedback.ShowSuccess("Classes Exported", $"Exported {sel.Count} class(es) to {fileName}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));

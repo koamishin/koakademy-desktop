@@ -77,4 +77,61 @@ foreach (string[] invalid in new[] { Array.Empty<string>(), new[] { "student-nam
     catch (ArgumentException) { Assert(sink.Length == 0, "invalid selection rejected before writing"); }
 }
 
+// Regression check: Laravel ClassEnrollment casts decimal:2 columns as JSON strings and omits meta.has_more.
+const string laravelRosterJson = """
+{
+  "data": [
+    {
+      "id": 401,
+      "class_id": 22,
+      "student_id": 9001,
+      "status": true,
+      "prelim_grade": "91.25",
+      "midterm_grade": "88.50",
+      "finals_grade": "93.00",
+      "total_average": "90.92",
+      "grade_quality_points": "1.25",
+      "grade_symbol": "1.25",
+      "is_grades_finalized": true,
+      "is_grades_verified": true,
+      "student": {
+        "id": 9001,
+        "student_id": "2024-0010",
+        "full_name": "Dela Cruz, Juan"
+      }
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "last_page": 1,
+    "per_page": 100,
+    "total": 1
+  }
+}
+""";
+var parsedRoster = JsonSerializer.Deserialize(laravelRosterJson, ClassManagementJsonContext.Default.ClassEnrollmentCollectionEnvelope);
+Assert(parsedRoster?.Data is { Count: 1 } && parsedRoster.Meta is { CurrentPage: 1, LastPage: 1, Total: 1 }, "Laravel paginated roster with decimal:2 string grades deserializes cleanly");
+Assert(parsedRoster!.Data![0].PrelimGrade == 91.25 && parsedRoster.Data[0].TotalAverage == 90.92 && parsedRoster.Data[0].GradeQualityPoints == 1.25, "string-encoded decimal grades parse into exact doubles");
+using (var gradedStream = new MemoryStream())
+{
+    ClassRosterExcel.Write(gradedStream, ["student-number", "student-name", "prelim", "midterm", "finals", "average"], parsedRoster.Data);
+    gradedStream.Position = 0;
+    using var gradedZip = new ZipArchive(gradedStream, ZipArchiveMode.Read);
+    using var gradedSheetStream = gradedZip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+    var gradedDoc = XDocument.Load(gradedSheetStream);
+    var gradedRow = gradedDoc.Descendants(ns + "row").Skip(1).First();
+    Assert(gradedRow.Elements(ns + "c").ElementAt(2).Element(ns + "v")?.Value == "91.25", "graded prelim cell written as numeric value");
+    Assert(gradedRow.Elements(ns + "c").ElementAt(5).Element(ns + "v")?.Value == "90.92", "graded average cell written as numeric value");
+}
+
+// DesktopFileSaveHelper filename & file-type checks for File Explorer Save As picker.
+var (xlsxLabel, xlsxExt) = DesktopFileSaveHelper.InferFileType("CHED_Baccalaureate.xlsx");
+Assert(xlsxLabel == "Excel Workbook" && xlsxExt == ".xlsx", "infers Excel workbook extension");
+var (csvLabel, csvExt) = DesktopFileSaveHelper.InferFileType("report.csv");
+Assert(csvLabel == "CSV (Comma delimited)" && csvExt == ".csv", "infers CSV extension");
+Assert(DesktopFileSaveHelper.PrepareSuggestedFileName("Roster_CS101_Sec A.xlsx", ".xlsx") == "Roster_CS101_Sec A", "strips duplicate extension for FileSavePicker");
+Assert(DesktopFileSaveHelper.PrepareSuggestedFileName("Roster:CS/101*.xlsx", ".xlsx") == "Roster_CS_101_", "replaces invalid filename characters");
+Assert(DesktopFileSaveHelper.EnsureExtension(@"C:\Exports\MyRoster", ".xlsx") == @"C:\Exports\MyRoster.xlsx", "appends extension when missing");
+Assert(DesktopFileSaveHelper.EnsureExtension(@"C:\Exports\MyRoster.xlsx", ".xlsx") == @"C:\Exports\MyRoster.xlsx", "preserves existing extension");
+
 Console.WriteLine($"{checks} roster export checks passed.");

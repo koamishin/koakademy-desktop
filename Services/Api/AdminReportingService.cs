@@ -103,7 +103,7 @@ public sealed class AdminReportingService
 
         if (SupportsActiveJobsEndpointByHost.TryGetValue(HostKey, out var supported) && !supported)
         {
-            return ApiResult<List<ActiveExportJobDto>>.Success([]);
+            return await GetActiveJobsFromCatalogFallbackAsync(ct);
         }
 
         var res = await SendGetAsync(
@@ -120,12 +120,43 @@ public sealed class AdminReportingService
         if (IsUnsupportedEndpointStatus(res.StatusCode))
         {
             SupportsActiveJobsEndpointByHost[HostKey] = false;
-            return ApiResult<List<ActiveExportJobDto>>.Success([]);
+            return await GetActiveJobsFromCatalogFallbackAsync(ct);
         }
 
         return ApiResult<List<ActiveExportJobDto>>.Failure(
             res.ErrorMessage ?? "Could not load active background export jobs.",
             status: res.StatusCode);
+    }
+
+    private async Task<ApiResult<List<ActiveExportJobDto>>> GetActiveJobsFromCatalogFallbackAsync(CancellationToken ct)
+    {
+        if (SupportsReportingEndpointByHost.TryGetValue(HostKey, out var reportingSupported) && !reportingSupported)
+        {
+            return ApiResult<List<ActiveExportJobDto>>.Success([]);
+        }
+
+        var catalogRes = await SendGetAsync(
+            "/api/v1/admin/reports/catalog",
+            AdminReportingJsonContext.Default.ReportCatalogEnvelope,
+            ct);
+
+        if (catalogRes.IsSuccess && catalogRes.Data?.Data is not null)
+        {
+            SupportsReportingEndpointByHost[HostKey] = true;
+            return ApiResult<List<ActiveExportJobDto>>.Success(
+                catalogRes.Data.Data.ActiveJobs ?? [],
+                catalogRes.StatusCode ?? HttpStatusCode.OK);
+        }
+
+        if (IsUnsupportedEndpointStatus(catalogRes.StatusCode))
+        {
+            SupportsReportingEndpointByHost[HostKey] = false;
+            return ApiResult<List<ActiveExportJobDto>>.Success([]);
+        }
+
+        return ApiResult<List<ActiveExportJobDto>>.Failure(
+            catalogRes.ErrorMessage ?? "Could not load active background export jobs.",
+            status: catalogRes.StatusCode);
     }
 
     public Task<ApiResult<ActiveExportJobDto>> QueueRegulatoryExportAsync(

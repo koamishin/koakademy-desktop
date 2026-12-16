@@ -7,6 +7,7 @@ using KoAkademyDesktop.Services.Academics;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Notifications;
+using KoAkademyDesktop.Services.Resilience;
 using KoAkademyDesktop.Services.Scheduling;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Views.Common;
@@ -21,10 +22,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
-using Windows.Storage.Pickers;
 using Windows.System;
-using WinRT.Interop;
 
 namespace KoAkademyDesktop.Views.Academics;
 
@@ -1843,19 +1841,19 @@ public sealed partial class ClassDetailPage : Page
 
     private async void ExportRosterExcelButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_exportingRosterExcel || _bundle is not { } bundle || XamlRoot is not { } root
-            || App.MainWindowInstance is not { } owner) return;
+        if (_exportingRosterExcel || _bundle is not { } bundle || XamlRoot is not { } root) return;
 
-        var account = _session.User;
-        var campusContext = _session.Context;
-        var server = _session.ActiveServer;
+        var accountId = _session.User?.Id;
+        var schoolId = _session.Context?.CurrentSchoolId;
+        var serverId = _session.ActiveServer?.Id;
         var classId = _classId;
         var filter = _rosterStatusFilter;
         var query = _rosterSearchText.Trim();
         bool CanContinue() => IsLoaded && ReferenceEquals(XamlRoot, root) && _session.IsAuthenticated
-            && !owner.IsWorkstationLocked && _classId == classId && ReferenceEquals(_bundle, bundle)
-            && ReferenceEquals(_session.ActiveServer, server) && ReferenceEquals(_session.User, account)
-            && ReferenceEquals(_session.Context, campusContext);
+            && App.MainWindowInstance?.IsWorkstationLocked != true && _classId == classId
+            && string.Equals(_session.ActiveServer?.Id, serverId, StringComparison.Ordinal)
+            && _session.User?.Id == accountId
+            && _session.Context?.CurrentSchoolId == schoolId;
 
         if (!CanContinue()) return;
         _exportingRosterExcel = true;
@@ -1867,7 +1865,10 @@ public sealed partial class ClassDetailPage : Page
             if (!CanContinue()) return;
             if (!result.IsSuccess || result.Data is null)
             {
-                ShowFeedback("Could not load the complete class roster. No Excel file was saved.", InfoBarSeverity.Error);
+                var detailError = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                    ? "Could not load the complete class roster. No Excel file was saved."
+                    : $"Could not load the complete class roster: {result.ErrorMessage}";
+                ShowFeedback(detailError, InfoBarSeverity.Error);
                 return;
             }
 
@@ -1914,24 +1915,30 @@ public sealed partial class ClassDetailPage : Page
             var invalid = Path.GetInvalidFileNameChars();
             var fileName = string.Concat($"Roster_{bundle.Detail.SubjectCode}_{bundle.Detail.Section}"
                 .Select(ch => char.IsWhiteSpace(ch) || invalid.Contains(ch) ? '_' : ch));
-            var picker = new FileSavePicker { SuggestedFileName = fileName.TrimEnd('.') };
-            picker.FileTypeChoices.Add("Excel workbook", [".xlsx"]);
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
-            var file = await picker.PickSaveFileAsync();
-            if (file is null || !CanContinue()) return;
+            var savedPath = await DesktopFilePickerService.SaveBytesWithPickerAsync(
+                workbook.ToArray(),
+                $"{fileName.TrimEnd('.')}.xlsx",
+                xamlRoot: root,
+                ownerWindow: App.MainWindowInstance,
+                fileTypeLabel: "Excel Workbook",
+                extension: ".xlsx");
+            if (string.IsNullOrWhiteSpace(savedPath) || !CanContinue()) return;
 
-            await FileIO.WriteBytesAsync(file, workbook.ToArray());
-            if (CanContinue())
-            {
-                SetLocalFeedback($"Exported {rows.Count} roster row(s) to {file.Name}.", InfoBarSeverity.Success);
-                _feedback.ShowSuccess("Roster exported", $"Saved {file.Name}.", "Show in Folder",
-                    () => ActionModalHelper.OpenFolderAndSelectFile(file.Path));
-            }
+            var savedName = Path.GetFileName(savedPath);
+            App.Services.GetRequiredService<WorkstationActivityService>().Record(
+                category: "download",
+                title: $"Exported {bundle.Detail.SubjectCode} {bundle.Detail.Section} Roster (Excel)",
+                subtitle: savedName,
+                filePath: savedPath,
+                routeTag: "classes");
+            SetLocalFeedback($"Exported {rows.Count} roster row(s) to {savedName}.", InfoBarSeverity.Success);
+            _feedback.ShowSuccess("Roster Exported", $"Saved {savedName}.", "Show in Folder",
+                () => ActionModalHelper.OpenFolderAndSelectFile(savedPath));
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             if (CanContinue())
-                ShowFeedback("Could not save the roster workbook. Try again with a writable save location.", InfoBarSeverity.Error);
+                ShowFeedback($"Could not save the roster workbook: {ex.Message}", InfoBarSeverity.Error);
         }
         finally
         {
@@ -1941,20 +1948,32 @@ public sealed partial class ClassDetailPage : Page
         }
     }
 
-    private void ExportCsvBtn_Click(object sender, RoutedEventArgs e)
+    private async void ExportCsvBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_bundle is null) return;
         try
         {
             var csv = ClassManagementService.ExportRosterToCsv(_bundle.Detail, _bundle.Enrollments);
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-            Directory.CreateDirectory(dir);
             var rawName = $"roster_{_bundle.Detail.SubjectCode}_{_bundle.Detail.Section}".Replace(" ", "_");
             var safe = string.Concat(rawName.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
-            var file = Path.Combine(dir, $"{safe}_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
-            File.WriteAllText(file, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-            SetLocalFeedback($"Exported {_bundle.Enrollments.Count} row(s) to {file}", InfoBarSeverity.Success);
-            _feedback.ShowSuccess("Roster Exported", $"Saved {_bundle.Enrollments.Count} row(s) to {Path.GetFileName(file)}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(file));
+            var savedPath = await DesktopFilePickerService.SaveTextWithPickerAsync(
+                csv,
+                $"{safe}_{DateTime.Now:yyyyMMdd_HHmmss}.csv",
+                xamlRoot: XamlRoot,
+                ownerWindow: App.MainWindowInstance,
+                fileTypeLabel: "CSV (Comma delimited)",
+                extension: ".csv");
+            if (string.IsNullOrWhiteSpace(savedPath)) return;
+
+            var savedName = Path.GetFileName(savedPath);
+            App.Services.GetRequiredService<WorkstationActivityService>().Record(
+                category: "download",
+                title: $"Exported {_bundle.Detail.SubjectCode} {_bundle.Detail.Section} Roster (CSV)",
+                subtitle: savedName,
+                filePath: savedPath,
+                routeTag: "classes");
+            SetLocalFeedback($"Exported {_bundle.Enrollments.Count} row(s) to {savedPath}", InfoBarSeverity.Success);
+            _feedback.ShowSuccess("Roster Exported", $"Saved {_bundle.Enrollments.Count} row(s) to {savedName}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(savedPath));
         }
         catch (Exception ex)
         {

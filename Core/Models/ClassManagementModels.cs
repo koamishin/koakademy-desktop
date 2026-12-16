@@ -515,7 +515,8 @@ public sealed record ClassDossierBundle(
 
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    NumberHandling = JsonNumberHandling.AllowReadingFromString)]
 [JsonSerializable(typeof(RoomSchedulesEnvelope))]
 [JsonSerializable(typeof(RoomSchedulesPayloadDto))]
 [JsonSerializable(typeof(SchedulesListEnvelope))]

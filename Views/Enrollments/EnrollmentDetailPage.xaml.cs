@@ -2073,15 +2073,21 @@ public sealed partial class EnrollmentDetailPage : Page
     {
         try
         {
-            var savedPath = await DesktopDocumentService.SaveToDownloadsAsync(document.Bytes, document.FileName);
+            var savedPath = await DesktopFilePickerService.SaveBytesWithPickerAsync(
+                document.Bytes,
+                document.FileName,
+                xamlRoot: XamlRoot,
+                ownerWindow: App.MainWindowInstance);
+            if (string.IsNullOrWhiteSpace(savedPath)) return;
+
             var savedFile = System.IO.Path.GetFileName(savedPath);
             PageInfoBar.Severity = InfoBarSeverity.Success;
-            PageInfoBar.Message = $"Saved to Downloads: {savedFile}";
+            PageInfoBar.Message = $"Saved {savedFile}";
             var openBtn = new Button { Content = SemanticIconHelper.CreateActionContent("Show in Folder", "\uE8B7", SemanticIconTone.Blue, 11.5, 12, spacing: 5), Padding = new Thickness(10, 4, 10, 4) };
             openBtn.Click += (_, _) => DesktopDocumentService.RevealInFolder(savedPath);
             PageInfoBar.ActionButton = openBtn;
             PageInfoBar.IsOpen = true;
-            _feedback.ShowSuccess("Document Downloaded", $"Saved {savedFile} to Downloads.", "Show in Folder", () => DesktopDocumentService.RevealInFolder(savedPath));
+            _feedback.ShowSuccess("Document Saved", $"Saved {savedFile}.", "Show in Folder", () => DesktopDocumentService.RevealInFolder(savedPath));
         }
         catch (Exception ex)
         {

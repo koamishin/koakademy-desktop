@@ -9,5 +9,6 @@
     <Compile Include="../../Core/Models/AdminWorkspaceModels.cs" Link="AdminWorkspaceModels.cs" />
     <Compile Include="../../Core/Models/ClassManagementModels.cs" Link="ClassManagementModels.cs" />
     <Compile Include="../../Services/Documents/ClassRosterExcel.cs" Link="ClassRosterExcel.cs" />
+    <Compile Include="../../Services/Documents/DesktopFileSaveHelper.cs" Link="DesktopFileSaveHelper.cs" />
   </ItemGroup>
 </Project>

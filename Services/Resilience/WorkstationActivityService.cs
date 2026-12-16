@@ -126,7 +126,7 @@ public sealed class WorkstationActivityService
         ActivityChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public async Task<string> ExportTodayCsvAsync()
+    public string BuildTodayCsv()
     {
         var snapshot = TodayEntries;
         var sb = new StringBuilder();
@@ -141,10 +141,16 @@ public sealed class WorkstationActivityService
             sb.AppendLine(Csv(e.FilePath ?? string.Empty));
         }
 
+        return sb.ToString();
+    }
+
+    public async Task<string> ExportTodayCsvAsync()
+    {
+        var csv = BuildTodayCsv();
         var downloads = DesktopDocumentService.GetDownloadsDirectory();
         var fileName = $"KoAkademy_Activity_{DateTime.Now:yyyy-MM-dd_HHmm}.csv";
         var fullPath = Path.Combine(downloads, fileName);
-        await File.WriteAllTextAsync(fullPath, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        await File.WriteAllTextAsync(fullPath, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         return fullPath;
     }
 

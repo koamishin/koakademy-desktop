@@ -206,17 +206,27 @@ public sealed partial class DocumentPreviewDialog : ContentDialog
         DownloadButton.IsEnabled = false;
         try
         {
-            _savedDownloadsPath = await DesktopDocumentService.SaveToDownloadsAsync(_document.Bytes, _document.FileName);
+            var savedPath = await DesktopFilePickerService.SaveBytesWithPickerAsync(
+                _document.Bytes,
+                _document.FileName,
+                xamlRoot: XamlRoot,
+                ownerWindow: App.MainWindowInstance);
+            if (string.IsNullOrWhiteSpace(savedPath))
+            {
+                return;
+            }
+
+            _savedDownloadsPath = savedPath;
             App.Services.GetRequiredService<WorkstationActivityService>().Record(
                 category: "download",
                 title: $"Saved {_document.Title}",
                 subtitle: Path.GetFileName(_savedDownloadsPath),
                 filePath: _savedDownloadsPath);
-            ShowFeedback($"Saved to Downloads: {Path.GetFileName(_savedDownloadsPath)}", isError: false, showSavedActions: true);
+            ShowFeedback($"Saved {Path.GetFileName(_savedDownloadsPath)}", isError: false, showSavedActions: true);
         }
         catch (Exception ex)
         {
-            ShowFeedback($"Download failed: {ex.Message}", isError: true, showSavedActions: false);
+            ShowFeedback($"Save failed: {ex.Message}", isError: true, showSavedActions: false);
         }
         finally
         {

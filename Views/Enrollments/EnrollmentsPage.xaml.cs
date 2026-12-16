@@ -3,6 +3,7 @@ using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
 using KoAkademyDesktop.Services.Auth;
+using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Theming;
@@ -844,7 +845,7 @@ public sealed partial class EnrollmentsPage : Page
     private void ToolsWaitlists_Click(object sender, RoutedEventArgs e)
         => Frame?.Navigate(typeof(EnrollmentWaitlistsPage));
 
-    private void ToolsExportCsv_Click(object sender, RoutedEventArgs e)
+    private async void ToolsExportCsv_Click(object sender, RoutedEventArgs e)
     {
         if (_items.Count == 0)
         {
@@ -854,12 +855,6 @@ public sealed partial class EnrollmentsPage : Page
 
         try
         {
-            var downloadsDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-            System.IO.Directory.CreateDirectory(downloadsDir);
-
-            var fileName = $"koakademy-enrollments-{DateTime.Now:yyyyMMdd-HHmm}.csv";
-            var fullPath = System.IO.Path.Combine(downloadsDir, fileName);
-
             var sb = new StringBuilder();
             sb.AppendLine("Student ID,Student Name,Program,Year Level,School Year,Semester,Status,Subjects,Overall Tuition,Total Paid,Balance,Submitted");
             foreach (var item in _items)
@@ -872,7 +867,16 @@ public sealed partial class EnrollmentsPage : Page
                     Csv(item.CreatedAt)));
             }
 
-            System.IO.File.WriteAllText(fullPath, sb.ToString(), Encoding.UTF8);
+            var fullPath = await DesktopFilePickerService.SaveTextWithPickerAsync(
+                sb.ToString(),
+                $"koakademy-enrollments-{DateTime.Now:yyyyMMdd-HHmm}.csv",
+                xamlRoot: XamlRoot,
+                ownerWindow: App.MainWindowInstance,
+                fileTypeLabel: "CSV (Comma delimited)",
+                extension: ".csv");
+            if (string.IsNullOrWhiteSpace(fullPath)) return;
+
+            var fileName = System.IO.Path.GetFileName(fullPath);
             var msg = $"Exported {_items.Count} enrollment(s) to {fileName}.";
             SetLocalInfoBar(InfoBarSeverity.Success, $"Exported {_items.Count} enrollment(s) to {fullPath}");
             _feedback.ShowSuccess("CSV Exported", msg, "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(fullPath));

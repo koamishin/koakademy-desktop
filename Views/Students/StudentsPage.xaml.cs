@@ -4904,9 +4904,14 @@ public sealed partial class StudentsPage : Page
                 }));
             }
 
-            var path = await DesktopDocumentService.SaveToDownloadsAsync(
-                Encoding.UTF8.GetBytes(sb.ToString()),
-                $"KoAkademy_Students_{DateTime.Now:yyyyMMdd_HHmm}.csv");
+            var path = await DesktopFilePickerService.SaveTextWithPickerAsync(
+                sb.ToString(),
+                $"KoAkademy_Students_{DateTime.Now:yyyyMMdd_HHmm}.csv",
+                xamlRoot: XamlRoot,
+                ownerWindow: App.MainWindowInstance,
+                fileTypeLabel: "CSV (Comma delimited)",
+                extension: ".csv");
+            if (string.IsNullOrWhiteSpace(path)) return;
             var fileName = Path.GetFileName(path);
             SetPageInfoBarOnly(InfoBarSeverity.Success, $"Exported {selected.Count} student(s) to {path}");
             _feedback.ShowSuccess("Students Exported", $"Exported {selected.Count} student(s) to {fileName}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));

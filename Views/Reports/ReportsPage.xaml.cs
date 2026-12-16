@@ -370,7 +370,7 @@ public sealed partial class ReportsPage : Page
                 if (catRes.IsSuccess && catRes.Data is not null)
                 {
                     _catalog = catRes.Data;
-                    if (jobsTask is null && catRes.Data.ActiveJobs is not null)
+                    if (catRes.Data.ActiveJobs is not null)
                     {
                         _activeJobs = [.. catRes.Data.ActiveJobs];
                     }
@@ -385,13 +385,10 @@ public sealed partial class ReportsPage : Page
             if (jobsTask is not null)
             {
                 var jobsRes = jobsTask.Result;
-                if (jobsRes.IsSuccess && jobsRes.Data is not null)
+                if (jobsRes.IsSuccess && jobsRes.Data is not null
+                    && (jobsRes.Data.Count > 0 || _catalog?.ActiveJobs is null || _catalog.ActiveJobs.Count == 0))
                 {
                     _activeJobs = jobsRes.Data;
-                }
-                else if (_catalog?.ActiveJobs is not null && _activeJobs.Count == 0)
-                {
-                    _activeJobs = [.. _catalog.ActiveJobs];
                 }
             }
 
@@ -2407,23 +2404,33 @@ public sealed partial class ReportsPage : Page
             try
             {
                 var safeName = ReportingStudioHelper.SanitizeFileName(res.Data.FileName, $"export_{job.Id}.xlsx");
-                var savedPath = await DesktopDocumentService.SaveToDownloadsAsync(res.Data.Bytes, safeName);
+                var savedPath = await DesktopFilePickerService.SaveBytesWithPickerAsync(
+                    res.Data.Bytes,
+                    safeName,
+                    xamlRoot: XamlRoot,
+                    ownerWindow: App.MainWindowInstance);
+                if (string.IsNullOrWhiteSpace(savedPath))
+                {
+                    return;
+                }
+
+                var savedName = Path.GetFileName(savedPath);
                 _activityService.Record(
                     category: "download",
                     title: $"Downloaded {job.Title}",
-                    subtitle: Path.GetFileName(savedPath),
+                    subtitle: savedName,
                     filePath: savedPath,
                     routeTag: "reports");
 
                 _feedback.ShowSuccess(
-                    "Export Downloaded",
-                    $"Saved {Path.GetFileName(savedPath)} to Downloads.",
+                    "Export Saved",
+                    $"Saved {savedName}.",
                     actionLabel: "Open Folder",
                     actionCallback: () => DesktopDocumentService.RevealInFolder(savedPath));
             }
             catch (Exception ex)
             {
-                _feedback.ShowError("Save Failed", $"Could not save file to Downloads: {ex.Message}");
+                _feedback.ShowError("Save Failed", $"Could not save export file: {ex.Message}");
             }
         });
     }
@@ -2609,24 +2616,35 @@ public sealed partial class ReportsPage : Page
             try
             {
                 var safeName = ReportingStudioHelper.SanitizeFileName(suggestedName, $"KoAkademy_Report_{stamp}.csv");
-                var savedPath = await DesktopDocumentService.SaveToDownloadsAsync(bytes, safeName);
+                var savedPath = await DesktopFilePickerService.SaveBytesWithPickerAsync(
+                    bytes,
+                    safeName,
+                    xamlRoot: XamlRoot,
+                    ownerWindow: App.MainWindowInstance,
+                    fileTypeLabel: "CSV (Comma delimited)",
+                    extension: ".csv");
+                if (string.IsNullOrWhiteSpace(savedPath))
+                {
+                    return;
+                }
 
+                var savedName = Path.GetFileName(savedPath);
                 _activityService.Record(
                     category: "download",
                     title: activityTitle,
-                    subtitle: Path.GetFileName(savedPath),
+                    subtitle: savedName,
                     filePath: savedPath,
                     routeTag: "reports");
 
                 _feedback.ShowSuccess(
-                    "CSV Saved to Downloads",
-                    $"Saved {Path.GetFileName(savedPath)}",
+                    "CSV Exported",
+                    $"Saved {savedName}.",
                     actionLabel: "Open Folder",
                     actionCallback: () => DesktopDocumentService.RevealInFolder(savedPath));
             }
             catch (Exception ex)
             {
-                _feedback.ShowError("CSV Export Failed", $"Could not write CSV file: {ex.Message}");
+                _feedback.ShowError("CSV Export Failed", $"Could not save CSV file: {ex.Message}");
             }
         });
     }

@@ -40,6 +40,7 @@ internal static partial class ClassRosterExcel
 
         using var archive = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
         WritePart(archive, "[Content_Types].xml", """
+            <?xml version="1.0" encoding="utf-8" standalone="yes"?>
             <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
               <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml" />
               <Default Extension="xml" ContentType="application/xml" />
@@ -49,23 +50,27 @@ internal static partial class ClassRosterExcel
             </Types>
             """);
         WritePart(archive, "_rels/.rels", """
+            <?xml version="1.0" encoding="utf-8" standalone="yes"?>
             <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
               <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml" />
             </Relationships>
             """);
         WritePart(archive, "xl/workbook.xml", """
+            <?xml version="1.0" encoding="utf-8" standalone="yes"?>
             <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
               <bookViews><workbookView /></bookViews>
               <sheets><sheet name="Class Roster" sheetId="1" r:id="rId1" /></sheets>
             </workbook>
             """);
         WritePart(archive, "xl/_rels/workbook.xml.rels", """
+            <?xml version="1.0" encoding="utf-8" standalone="yes"?>
             <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
               <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml" />
               <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml" />
             </Relationships>
             """);
         WritePart(archive, "xl/styles.xml", """
+            <?xml version="1.0" encoding="utf-8" standalone="yes"?>
             <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
               <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
               <fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
@@ -129,7 +134,18 @@ internal static partial class ClassRosterExcel
 
     private static string Invariant(IFormattable value) => value.ToString(null, CultureInfo.InvariantCulture);
 
-    private static string CellReference(int zeroBasedColumn, int row) => $"{(char)('A' + zeroBasedColumn)}{Invariant(row)}";
+    private static string CellReference(int zeroBasedColumn, int row)
+    {
+        var n = zeroBasedColumn + 1;
+        var letters = new Stack<char>();
+        while (n > 0)
+        {
+            n--;
+            letters.Push((char)('A' + (n % 26)));
+            n /= 26;
+        }
+        return $"{new string(letters.ToArray())}{Invariant(row)}";
+    }
 
     private static void WritePart(ZipArchive archive, string path, string content)
     {

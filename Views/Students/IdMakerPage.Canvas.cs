@@ -566,12 +566,14 @@ public sealed partial class IdMakerPage
             _layout.Validate();
             var raw = JsonSerializer.SerializeToUtf8Bytes(_layout, IdCardTemplateJson.Default.IdCardTemplate);
             if (raw.Length > IdCardTemplate.MaxTemplateBytes) throw new InvalidDataException();
-            var picker = new FileSavePicker { SuggestedFileName = _localTemplate?.Name ?? "student-id-template" };
-            picker.FileTypeChoices.Add("KoAkademy card template", [".json"]);
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(window));
-            var file = await picker.PickSaveFileAsync();
-            if (file is null || version != _draftVersion || !CanEdit) return;
-            await FileIO.WriteBytesAsync(file, raw);
+            var savedPath = await DesktopFilePickerService.SaveBytesWithPickerAsync(
+                raw,
+                (_localTemplate?.Name ?? "student-id-template") + ".json",
+                xamlRoot: XamlRoot,
+                ownerWindow: window,
+                fileTypeLabel: "KoAkademy Card Template",
+                extension: ".json");
+            if (string.IsNullOrWhiteSpace(savedPath) || version != _draftVersion || !CanEdit) return;
             Report(InfoBarSeverity.Success, "Template file exported without bound student data, photo, or signature.");
         }
         catch (Exception) { if (_active) Report(InfoBarSeverity.Error, "Couldn’t save the template. Keep it under 20 MB."); }

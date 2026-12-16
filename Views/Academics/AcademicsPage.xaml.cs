@@ -4,6 +4,7 @@ using System.Text;
 using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Api;
+using KoAkademyDesktop.Services.Documents;
 using KoAkademyDesktop.Services.Hardware;
 using KoAkademyDesktop.Services.Notifications;
 using KoAkademyDesktop.Services.Scheduling;
@@ -1997,7 +1998,7 @@ public sealed partial class AcademicsPage : Page
     private void CardsViewBtn_Click(object sender, RoutedEventArgs e) => SetViewMode("cards");
     private void SectionStudioViewBtn_Click(object sender, RoutedEventArgs e) => SetViewMode("studio");
 
-    private void ExportVisibleClassesCsv_Click(object sender, RoutedEventArgs e)
+    private async void ExportVisibleClassesCsv_Click(object sender, RoutedEventArgs e)
     {
         if (_filteredClasses.Count == 0)
         {
@@ -2007,7 +2008,8 @@ public sealed partial class AcademicsPage : Page
         try
         {
             var csv = ClassManagementService.ExportClassesToCsv(_filteredClasses);
-            var path = SaveCsvToDownloads("classes", csv);
+            var path = await SaveCsvWithPickerAsync("classes", csv);
+            if (string.IsNullOrWhiteSpace(path)) return;
             var fileName = Path.GetFileName(path);
             SetLocalBannerOnly($"Exported {_filteredClasses.Count} class(es) to {path}", InfoBarSeverity.Success);
             _feedback.ShowSuccess("Classes Exported", $"Exported {_filteredClasses.Count} class(es) to {fileName}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
@@ -2256,7 +2258,11 @@ public sealed partial class AcademicsPage : Page
         {
             var detail = new ClassDetailDto(cls.Id, cls.SubjectCode, cls.SubjectTitle, cls.Section);
             var csv = ClassManagementService.ExportRosterToCsv(detail, res.Data);
-            var path = SaveCsvToDownloads($"roster_{cls.SubjectCode}_{cls.Section}".Replace(" ", "_"), csv);
+            var path = await SaveCsvWithPickerAsync($"roster_{cls.SubjectCode}_{cls.Section}".Replace(" ", "_"), csv);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return;
+            }
             var fileName = Path.GetFileName(path);
             SetLocalBannerOnly($"Exported {res.Data.Count} student(s) to {path}", InfoBarSeverity.Success);
             progress.CompleteSuccess("Roster Exported", $"Exported {res.Data.Count} student(s) to {fileName}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
@@ -2269,14 +2275,16 @@ public sealed partial class AcademicsPage : Page
         }
     }
 
-    private static string SaveCsvToDownloads(string baseFileName, string csv)
+    private Task<string?> SaveCsvWithPickerAsync(string baseFileName, string csv)
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-        Directory.CreateDirectory(dir);
         var safe = string.Concat(baseFileName.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
-        var file = Path.Combine(dir, $"{safe}_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
-        File.WriteAllText(file, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        return file;
+        return DesktopFilePickerService.SaveTextWithPickerAsync(
+            csv,
+            $"{safe}_{DateTime.Now:yyyyMMdd_HHmmss}.csv",
+            xamlRoot: XamlRoot,
+            ownerWindow: App.MainWindowInstance,
+            fileTypeLabel: "CSV (Comma delimited)",
+            extension: ".csv");
     }
 
     private async Task PublishGradesForClassAsync(EnrichedClassRow cls)

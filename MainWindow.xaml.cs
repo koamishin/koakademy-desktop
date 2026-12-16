@@ -2419,11 +2419,20 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            var path = await _activityService.ExportTodayCsvAsync();
+            var csv = _activityService.BuildTodayCsv();
+            var path = await Services.Documents.DesktopFilePickerService.SaveTextWithPickerAsync(
+                csv,
+                $"KoAkademy_Activity_{DateTime.Now:yyyy-MM-dd_HHmm}.csv",
+                xamlRoot: RootLayout.XamlRoot,
+                ownerWindow: this,
+                fileTypeLabel: "CSV (Comma delimited)",
+                extension: ".csv");
+            if (string.IsNullOrWhiteSpace(path)) return;
+
             ActivityStatusText.Foreground = ThemeBrushHelper.GetBrush(RootLayout, "KoSuccessBrush");
-            ActivityStatusText.Text = $"Exported to Downloads: {Path.GetFileName(path)}";
+            ActivityStatusText.Text = $"Saved {Path.GetFileName(path)}";
             ActivityStatusText.Visibility = Visibility.Visible;
-            _feedback.ShowSuccess("Activity Exported", $"Saved {Path.GetFileName(path)} to Downloads.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
+            _feedback.ShowSuccess("Activity Exported", $"Saved {Path.GetFileName(path)}.", "Show in Folder", () => ActionModalHelper.OpenFolderAndSelectFile(path));
         }
         catch (Exception ex)
         {
