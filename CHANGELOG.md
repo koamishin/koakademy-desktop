@@ -4,6 +4,14 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.36.0] - 2026-12-16
+
+### Added
+- Dashboard desks refresh automatically and show when their data was last updated. Encrypted snapshots keep recent figures available during slow connections and outages.
+
+### Changed
+- Role dashboards put priority queues beside key metrics and trends, with faster load times as finance and enrollment details arrive independently.
+
 ## [0.35.0] - 2026-12-16
 
 ### Fixed

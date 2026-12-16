@@ -1,5 +1,4 @@
 using System.Globalization;
-using KoAkademyDesktop.Core.Context;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Views.Common.Charts;
 using Microsoft.UI.Text;
@@ -16,8 +15,6 @@ namespace KoAkademyDesktop.Views.Dashboards;
 
 public sealed partial class AdminOverviewPage
 {
-    private bool _itAutoRefreshEnabled = true;
-    private CancellationTokenSource? _itAutoRefreshCts;
     private string _itTrafficViewMode = "stacked"; // "stacked" | "curve"
     private string _itPlatformSeriesFilter = "all"; // "all" | "web" | "mobile" | "desktop"
     private string _itRosterPlatformFilter = "all"; // "all" | "desktop" | "mobile" | "web"
@@ -35,80 +32,6 @@ public sealed partial class AdminOverviewPage
 
     private bool IsItMonitorDeskActive =>
         string.Equals(_activeDeskId, "it-admin", StringComparison.OrdinalIgnoreCase);
-
-    private void StartItAutoRefreshIfNeeded()
-    {
-        StopItAutoRefresh();
-        if (!_isLoaded || !IsItMonitorDeskActive || !_itAutoRefreshEnabled || _session.IsDemoPreview)
-        {
-            return;
-        }
-
-        _itAutoRefreshCts = new CancellationTokenSource();
-        var ct = _itAutoRefreshCts.Token;
-        _ = RunItAutoRefreshLoopAsync(ct);
-    }
-
-    private void StopItAutoRefresh()
-    {
-        try
-        {
-            _itAutoRefreshCts?.Cancel();
-            _itAutoRefreshCts?.Dispose();
-        }
-        catch
-        {
-        }
-        finally
-        {
-            _itAutoRefreshCts = null;
-        }
-    }
-
-    private async Task RunItAutoRefreshLoopAsync(CancellationToken ct)
-    {
-        try
-        {
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
-            while (await timer.WaitForNextTickAsync(ct))
-            {
-                if (!_isLoaded || !IsItMonitorDeskActive || !_itAutoRefreshEnabled || _session.ConnectionState == ConnectionState.Offline)
-                {
-                    continue;
-                }
-
-                var monRes = await _dashboardService.GetMonitoringOverviewAsync(ct);
-                if (ct.IsCancellationRequested || !_isLoaded || !IsItMonitorDeskActive)
-                {
-                    continue;
-                }
-
-                if (monRes.IsSuccess && monRes.Data is not null)
-                {
-                    _activeEcosystemHealth = monRes.Data;
-                    if (_activeDeskPayload is not null)
-                    {
-                        _activeDeskPayload = _activeDeskPayload with { EcosystemHealth = monRes.Data };
-                    }
-
-                    DispatcherQueue.TryEnqueue(() =>
-                    {
-                        if (_isLoaded && IsItMonitorDeskActive)
-                        {
-                            RenderItMonitorWorkspace(_activeDeskPayload);
-                            SetLoadingStatus(false);
-                        }
-                    });
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch
-        {
-        }
-    }
 
     private void RenderItMonitorWorkspace(DeskPayloadDto? payload)
     {
@@ -265,33 +188,7 @@ public sealed partial class AdminOverviewPage
         Grid.SetColumn(leftCluster, 0);
         topRow.Children.Add(leftCluster);
 
-        var rightControls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
-        var liveToggle = new ToggleSwitch
-        {
-            IsOn = _itAutoRefreshEnabled,
-            OnContent = "Live 30s",
-            OffContent = "Paused",
-            MinWidth = 0,
-            FontSize = 11.5,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        liveToggle.Toggled += (_, _) =>
-        {
-            _itAutoRefreshEnabled = liveToggle.IsOn;
-            if (_itAutoRefreshEnabled)
-            {
-                StartItAutoRefreshIfNeeded();
-            }
-            else
-            {
-                StopItAutoRefresh();
-            }
-        };
-        ToolTipService.SetToolTip(liveToggle, "Automatically refresh live server & online fleet telemetry every 30 seconds");
-        rightControls.Children.Add(liveToggle);
 
-        Grid.SetColumn(rightControls, 1);
-        topRow.Children.Add(rightControls);
         body.Children.Add(topRow);
 
         // Bottom row: Runtime Stack Telemetry Chips

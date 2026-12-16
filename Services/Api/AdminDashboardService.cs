@@ -10,14 +10,15 @@ using KoAkademyDesktop.Services.Resilience;
 
 namespace KoAkademyDesktop.Services.Api;
 
-public sealed class AdminDashboardService
+public sealed partial class AdminDashboardService
 {
     private readonly HttpClient _httpClient;
     private readonly AppSessionContext _session;
     private readonly LocalResilienceStore _cacheStore;
 
     // Shared across Transient HttpClient lifetimes so endpoint discovery persists across page switches.
-    private static readonly ConcurrentDictionary<string, bool> SupportsDesksEndpointByHost = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, bool> SupportsDeskCatalogByHost = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<(string Host, string Desk), DateTimeOffset> UnsupportedDesks = new();
     private static readonly ConcurrentDictionary<string, bool> SupportsMonitoringEndpointByHost = new(StringComparer.OrdinalIgnoreCase);
 
     public AdminDashboardService(
@@ -31,10 +32,7 @@ public sealed class AdminDashboardService
         _cacheStore = cacheStore;
     }
 
-    private string CacheScopeId => _session.ActiveServer?.Id ?? "default";
     private string HostKey => _session.ActiveServer?.BaseUrl.TrimEnd('/') ?? "preview";
-    private string SchoolScopeSuffix =>
-        $"{_session.Context?.CurrentSchoolId?.ToString(CultureInfo.InvariantCulture) ?? "0"}_{_session.Context?.SchoolYearStart.ToString(CultureInfo.InvariantCulture) ?? "0"}_{_session.Context?.Semester.ToString(CultureInfo.InvariantCulture) ?? "0"}";
 
     public async Task<ApiResult<DeskCatalogDto>> GetDeskCatalogAsync(CancellationToken ct = default)
     {
@@ -43,7 +41,7 @@ public sealed class AdminDashboardService
             return ApiResult<DeskCatalogDto>.Success(BuildSessionCatalogFallback());
         }
 
-        if (SupportsDesksEndpointByHost.TryGetValue(HostKey, out var supported) && !supported)
+        if (SupportsDeskCatalogByHost.TryGetValue(HostKey, out var supported) && !supported)
         {
             return ApiResult<DeskCatalogDto>.Success(BuildSessionCatalogFallback());
         }
@@ -51,13 +49,13 @@ public sealed class AdminDashboardService
         var res = await SendGetAsync("/api/v1/admin/desks", AdminDashboardJsonContext.Default.DeskCatalogEnvelope, ct);
         if (res.IsSuccess && res.Data?.Data is not null)
         {
-            SupportsDesksEndpointByHost[HostKey] = true;
+            SupportsDeskCatalogByHost[HostKey] = true;
             return ApiResult<DeskCatalogDto>.Success(res.Data.Data, res.StatusCode ?? HttpStatusCode.OK);
         }
 
         if (IsUnsupportedEndpointStatus(res.StatusCode))
         {
-            SupportsDesksEndpointByHost[HostKey] = false;
+            SupportsDeskCatalogByHost[HostKey] = false;
             return ApiResult<DeskCatalogDto>.Success(BuildSessionCatalogFallback());
         }
 
@@ -69,10 +67,11 @@ public sealed class AdminDashboardService
         return ApiResult<DeskCatalogDto>.Failure(res.ErrorMessage ?? "Could not load available desks.", status: res.StatusCode);
     }
 
-    public async Task<ApiResult<DeskPayloadDto>> GetDeskPayloadAsync(
+    internal async Task<ApiResult<DeskPayloadDto>> GetDeskPayloadAsync(
         string deskId,
-        string range = "30d",
-        CancellationToken ct = default)
+        string range,
+        Func<Task<ApiResult<TransactionAnalyticsDataDto>>>? loadTransactions,
+        CancellationToken ct)
     {
         var normalizedDesk = NormalizeDeskId(deskId);
         var normalizedRange = NormalizeRange(range);
@@ -82,194 +81,101 @@ public sealed class AdminDashboardService
             return ApiResult<DeskPayloadDto>.Success(BuildPreviewDeskPayload(normalizedDesk, normalizedRange));
         }
 
-        var cacheKey = $"dashboard_desk_{SchoolScopeSuffix}_{normalizedDesk}_{normalizedRange}";
-
-        if (SupportsDesksEndpointByHost.TryGetValue(HostKey, out var supported) && !supported)
+        var endpointKey = (HostKey, normalizedDesk);
+        if (!UnsupportedDesks.TryGetValue(endpointKey, out var retryAt) || retryAt <= DateTimeOffset.UtcNow)
         {
-            var synthesized = await SynthesizeFallbackDeskAsync(normalizedDesk, normalizedRange, ct);
-            if (synthesized.IsSuccess && synthesized.Data is not null)
-            {
-                _ = _cacheStore.SaveCacheAsync(CacheScopeId, cacheKey, synthesized.Data, AdminDashboardJsonContext.Default.DeskPayloadDto);
-            }
-            return synthesized;
-        }
-
-        var qs = BuildQuery(("range", normalizedRange));
-        var res = await SendGetAsync(
-            $"/api/v1/admin/desks/{Uri.EscapeDataString(normalizedDesk)}{qs}",
-            AdminDashboardJsonContext.Default.DeskPayloadEnvelope,
-            ct);
-
-        if (res.IsSuccess && res.Data?.Data is not null)
-        {
-            SupportsDesksEndpointByHost[HostKey] = true;
-            _ = _cacheStore.SaveCacheAsync(CacheScopeId, cacheKey, res.Data.Data, AdminDashboardJsonContext.Default.DeskPayloadDto);
-            return ApiResult<DeskPayloadDto>.Success(res.Data.Data, res.StatusCode ?? HttpStatusCode.OK);
-        }
-
-        if (IsUnsupportedEndpointStatus(res.StatusCode))
-        {
-            SupportsDesksEndpointByHost[HostKey] = false;
-            var synthesized = await SynthesizeFallbackDeskAsync(normalizedDesk, normalizedRange, ct);
-            if (synthesized.IsSuccess && synthesized.Data is not null)
-            {
-                _ = _cacheStore.SaveCacheAsync(CacheScopeId, cacheKey, synthesized.Data, AdminDashboardJsonContext.Default.DeskPayloadDto);
-            }
-            return synthesized;
-        }
-
-        if (res.StatusCode is null)
-        {
-            var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(
-                CacheScopeId,
-                cacheKey,
-                AdminDashboardJsonContext.Default.DeskPayloadDto,
+            var qs = BuildQuery(
+                ("range", normalizedRange),
+                ("school_year", _session.Context?.SchoolYearString),
+                ("semester", _session.Context?.Semester.ToString(CultureInfo.InvariantCulture)));
+            var res = await SendGetAsync(
+                $"/api/v1/admin/desks/{Uri.EscapeDataString(normalizedDesk)}{qs}",
+                AdminDashboardJsonContext.Default.DeskPayloadEnvelope,
                 ct);
-            if (cached is not null)
+            if (res.IsSuccess && res.Data?.Data is { } payload)
             {
-                MarkOfflineCacheFallback(cachedAt);
-                return ApiResult<DeskPayloadDto>.Success(cached);
+                UnsupportedDesks.TryRemove(endpointKey, out _);
+                return ApiResult<DeskPayloadDto>.Success(payload, res.StatusCode ?? HttpStatusCode.OK);
             }
+
+            if (!IsUnsupportedEndpointStatus(res.StatusCode))
+            {
+                return ApiResult<DeskPayloadDto>.Failure(res.ErrorMessage ?? "Could not load dashboard metrics.", status: res.StatusCode);
+            }
+
+            UnsupportedDesks[endpointKey] = DateTimeOffset.UtcNow.AddMinutes(10);
         }
 
-        return ApiResult<DeskPayloadDto>.Failure(
-            res.ErrorMessage ?? $"Could not load {normalizedDesk} desk metrics.",
-            status: res.StatusCode);
+        ct.ThrowIfCancellationRequested();
+        return await SynthesizeFallbackDeskAsync(normalizedDesk, normalizedRange, loadTransactions, ct);
     }
 
-    public async Task<ApiResult<TransactionAnalyticsDataDto>> GetTransactionAnalyticsAsync(
-        string range = "30d",
-        CancellationToken ct = default)
+    internal async Task<ApiResult<TransactionAnalyticsDataDto>> GetTransactionAnalyticsAsync(
+        string range, CancellationToken ct)
     {
         var normalizedRange = NormalizeRange(range);
-
         if (_session.IsDemoPreview)
         {
             return ApiResult<TransactionAnalyticsDataDto>.Success(BuildPreviewTransactionAnalytics(normalizedRange));
         }
 
-        var cacheKey = $"dashboard_transactions_{SchoolScopeSuffix}_{normalizedRange}";
-        var qs = BuildQuery(("range", normalizedRange), ("per_page", "10"));
+        var qs = BuildQuery(
+            ("range", normalizedRange),
+            ("school_year", _session.Context?.SchoolYearString),
+            ("semester", _session.Context?.Semester.ToString(CultureInfo.InvariantCulture)),
+            ("dashboard", "1"),
+            ("per_page", "10"));
         var res = await SendGetAsync(
             $"/api/v1/admin/transactions{qs}",
             AdminDashboardJsonContext.Default.TransactionAnalyticsEnvelope,
             ct);
-
-        var resolved = res.Data?.Resolve();
-        if (res.IsSuccess && resolved is not null)
-        {
-            _ = _cacheStore.SaveCacheAsync(
-                CacheScopeId,
-                cacheKey,
-                resolved,
-                AdminDashboardJsonContext.Default.TransactionAnalyticsDataDto);
-            return ApiResult<TransactionAnalyticsDataDto>.Success(resolved, res.StatusCode ?? HttpStatusCode.OK);
-        }
-
-        if (res.StatusCode is null)
-        {
-            var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(
-                CacheScopeId,
-                cacheKey,
-                AdminDashboardJsonContext.Default.TransactionAnalyticsDataDto,
-                ct);
-            if (cached is not null)
-            {
-                MarkOfflineCacheFallback(cachedAt);
-                return ApiResult<TransactionAnalyticsDataDto>.Success(cached);
-            }
-        }
-
-        return ApiResult<TransactionAnalyticsDataDto>.Failure(
-            res.ErrorMessage ?? "Could not load transaction analytics.",
-            status: res.StatusCode);
+        return res.IsSuccess && res.Data?.Resolve() is { } analytics &&
+            (string.IsNullOrWhiteSpace(analytics.Range) || string.Equals(analytics.Range, normalizedRange, StringComparison.OrdinalIgnoreCase))
+            ? ApiResult<TransactionAnalyticsDataDto>.Success(analytics, res.StatusCode ?? HttpStatusCode.OK)
+            : ApiResult<TransactionAnalyticsDataDto>.Failure(res.ErrorMessage ?? "Could not load transaction analytics.", status: res.StatusCode);
     }
 
-    public async Task<ApiResult<DashboardEcosystemHealthDto>> GetMonitoringOverviewAsync(CancellationToken ct = default)
+    internal async Task<ApiResult<DashboardEcosystemHealthDto>> GetMonitoringOverviewAsync(CancellationToken ct)
     {
         if (_session.IsDemoPreview)
         {
             return ApiResult<DashboardEcosystemHealthDto>.Success(BuildPreviewEcosystemHealth());
         }
 
-        var cacheKey = $"dashboard_monitoring_{SchoolScopeSuffix}";
-
-        if (!SupportsMonitoringEndpointByHost.TryGetValue(HostKey, out var supported) || supported)
+        var host = HostKey;
+        if (!SupportsMonitoringEndpointByHost.TryGetValue(host, out var supported) || supported)
         {
             var res = await SendGetAsync(
                 "/api/v1/admin/monitoring/overview",
                 AdminDashboardJsonContext.Default.MonitoringOverviewEnvelope,
                 ct);
-
-            if (res.IsSuccess && res.Data?.Data is not null)
+            if (res.IsSuccess && res.Data?.Data is { } health)
             {
-                SupportsMonitoringEndpointByHost[HostKey] = true;
-                var enriched = await EnrichWithPresenceIfNeededAsync(res.Data.Data, ct);
-                _ = _cacheStore.SaveCacheAsync(
-                    CacheScopeId,
-                    cacheKey,
-                    enriched,
-                    AdminDashboardJsonContext.Default.DashboardEcosystemHealthDto);
-                return ApiResult<DashboardEcosystemHealthDto>.Success(enriched, res.StatusCode ?? HttpStatusCode.OK);
+                SupportsMonitoringEndpointByHost[host] = true;
+                return ApiResult<DashboardEcosystemHealthDto>.Success(await EnrichWithPresenceIfNeededAsync(health, ct));
             }
 
-            if (IsUnsupportedEndpointStatus(res.StatusCode))
+            if (!IsUnsupportedEndpointStatus(res.StatusCode))
             {
-                SupportsMonitoringEndpointByHost[HostKey] = false;
+                return ApiResult<DashboardEcosystemHealthDto>.Failure(res.ErrorMessage ?? "Could not load monitoring overview.", status: res.StatusCode);
             }
-            else if (res.StatusCode is null)
-            {
-                var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(
-                    CacheScopeId,
-                    cacheKey,
-                    AdminDashboardJsonContext.Default.DashboardEcosystemHealthDto,
-                    ct);
-                if (cached is not null)
-                {
-                    MarkOfflineCacheFallback(cachedAt);
-                    return ApiResult<DashboardEcosystemHealthDto>.Success(cached);
-                }
 
-                return ApiResult<DashboardEcosystemHealthDto>.Failure(
-                    res.ErrorMessage ?? "Could not load monitoring overview.",
-                    status: res.StatusCode);
-            }
+            SupportsMonitoringEndpointByHost[host] = false;
         }
 
-        // Seamless fallback to /api/v1/admin/portal for servers without /monitoring/overview
+        ct.ThrowIfCancellationRequested();
         var portalRes = await SendGetAsync(
             "/api/v1/admin/portal",
             AdminDashboardJsonContext.Default.PortalFallbackEnvelope,
             ct);
-
         if (portalRes.IsSuccess && portalRes.Data is not null)
         {
-            var health = await EnrichWithPresenceIfNeededAsync(portalRes.Data.Resolve().ToEcosystemHealth(), ct);
-            _ = _cacheStore.SaveCacheAsync(
-                CacheScopeId,
-                cacheKey,
-                health,
-                AdminDashboardJsonContext.Default.DashboardEcosystemHealthDto);
-            return ApiResult<DashboardEcosystemHealthDto>.Success(health, portalRes.StatusCode ?? HttpStatusCode.OK);
-        }
-
-        if (portalRes.StatusCode is null)
-        {
-            var (cached, cachedAt) = await _cacheStore.TryLoadCacheAsync(
-                CacheScopeId,
-                cacheKey,
-                AdminDashboardJsonContext.Default.DashboardEcosystemHealthDto,
-                ct);
-            if (cached is not null)
-            {
-                MarkOfflineCacheFallback(cachedAt);
-                return ApiResult<DashboardEcosystemHealthDto>.Success(cached);
-            }
+            var health = portalRes.Data.Resolve().ToEcosystemHealth();
+            return ApiResult<DashboardEcosystemHealthDto>.Success(await EnrichWithPresenceIfNeededAsync(health, ct));
         }
 
         return ApiResult<DashboardEcosystemHealthDto>.Failure(
-            portalRes.ErrorMessage ?? "Could not load system health overview.",
-            status: portalRes.StatusCode);
+            portalRes.ErrorMessage ?? "Could not load system health overview.", status: portalRes.StatusCode);
     }
 
     public async Task<DashboardEcosystemHealthDto> EnrichWithPresenceIfNeededAsync(
@@ -310,7 +216,7 @@ public sealed class AdminDashboardService
 
             return health with
             {
-                OnlineTotal = live is not null && live.OnlineTotal > 0 ? live.OnlineTotal : health.OnlineTotal,
+                OnlineTotal = live?.OnlineTotal ?? health.OnlineTotal,
                 OnlineWeb = live?.OnlineWeb ?? health.OnlineWeb,
                 OnlineMobile = live?.OnlineMobile ?? health.OnlineMobile,
                 OnlineDesktop = live?.OnlineDesktop ?? health.OnlineDesktop,
@@ -341,29 +247,32 @@ public sealed class AdminDashboardService
     private async Task<ApiResult<DeskPayloadDto>> SynthesizeFallbackDeskAsync(
         string deskId,
         string range,
+        Func<Task<ApiResult<TransactionAnalyticsDataDto>>>? loadTransactions,
         CancellationToken ct)
     {
         var counts = _session.SidebarCounts;
         var scope = BuildCurrentScope();
         var periodLabel = _session.ActiveTermDisplay;
-        var generatedAt = DateTimeOffset.Now.ToString("O");
+        string? generatedAt = DateTimeOffset.Now.ToString("O");
 
         if (string.Equals(deskId, "accounting", StringComparison.OrdinalIgnoreCase))
         {
-            var txRes = await GetTransactionAnalyticsAsync(range, ct);
-            var tx = txRes.IsSuccess ? txRes.Data : null;
+            var txRes = await (loadTransactions?.Invoke() ?? GetTransactionAnalyticsAsync(range, ct));
+            if (!txRes.IsSuccess || txRes.Data is not { } tx)
+            {
+                return ApiResult<DeskPayloadDto>.Failure(txRes.ErrorMessage ?? "Could not load collections.", status: txRes.StatusCode);
+            }
 
-            var totalVolume = tx?.TotalVolume ?? 0;
-            var todayVolume = tx?.TodayVolume ?? 0;
-            var todayCount = tx?.TodayCount ?? 0;
-            var totalCount = tx?.TotalCount ?? 0;
-            var avgTicket = tx?.AverageTicket ?? (totalCount > 0 ? totalVolume / totalCount : 0);
+            var totalVolume = tx.TotalVolume;
+            var todayVolume = tx.TodayVolume;
+            var todayCount = tx.TodayCount;
+            var totalCount = tx.TotalCount;
 
-            var trendPoints = tx?.DailySeries?
+            var trendPoints = tx.DailySeries?
                 .Select(p => new DashboardTrendPointDto(p.Date, p.DisplayLabel, p.Amount, p.Count))
                 .ToList() ?? [];
 
-            var methodRows = tx?.Methods?
+            var methodRows = tx.Methods?
                 .Select(m => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["channel"] = m.DisplayLabel,
@@ -383,15 +292,16 @@ public sealed class AdminDashboardService
                 Scope: scope,
                 Kpis:
                 [
-                    new("Collected Volume", DashboardDeskHelper.FormatCompactMetric(totalVolume, "currency"), $"{totalCount:N0} posted receipts ({RangeCaption(range)})", "success", "currency", tx?.PeriodGrowthPercent, trendPoints.Select(p => p.Value).ToList()),
+                    new(tx.IsPartial ? "Collections shown" : "Collected Volume", DashboardDeskHelper.FormatCompactMetric(totalVolume, "currency"),
+                        tx.IsPartial ? $"Latest {totalCount:N0} receipts" : $"{totalCount:N0} posted receipts ({RangeCaption(range)})",
+                        "success", "currency", tx.PeriodGrowthPercent, trendPoints.Select(p => p.Value).ToList()),
                     new("Today's Collections", DashboardDeskHelper.FormatCompactMetric(todayVolume, "currency"), $"{todayCount:N0} transactions today", "accent", "currency"),
-                    new("Average Receipt", DashboardDeskHelper.FormatCompactMetric(avgTicket, "currency"), "Per posted payment entry", "info", "currency"),
+                    new("Average Receipt", DashboardDeskHelper.FormatCompactMetric(tx.AverageTicket, "currency"), "Per posted payment entry", "info", "currency"),
                     new("Active Students", DashboardDeskHelper.FormatCompactMetric(counts?.Students ?? 0, "number"), "In current campus scope", "neutral", "number"),
                 ],
                 Queues:
                 [
                     new("cashier-pos", "Open Cashier Desk & POS", "Post student tuition, miscellaneous fees, and official receipts", todayCount, "info", "finance", "/administrators/finance/cashier", "\uE8C7"),
-                    new("tuition-requests", "Review Tuition Update Requests", "Verify bank transfer slips, GCash references, and discount memos", 0, "warning", "finance", "/administrators/finance/tuition-requests", "\uE8A5"),
                 ],
                 Trends: trendPoints.Count > 0
                     ? [new("collections_trend", "Daily Collections", $"Posted receipts across {RangeCaption(range)}", "amount", "currency", trendPoints)]
@@ -411,19 +321,7 @@ public sealed class AdminDashboardService
                             ],
                             methodRows),
                     ]
-                    : [],
-                FinanceSnapshot: new DashboardFinanceSnapshotDto(
-                    TotalRevenue: totalVolume,
-                    TotalCollectibles: 0,
-                    TotalAssessed: totalVolume,
-                    CollectionRate: totalVolume > 0 ? 100.0 : 0.0,
-                    FullyPaidCount: 0,
-                    OutstandingCount: 0,
-                    TodayCollection: todayVolume,
-                    TodayTransactions: todayCount,
-                    PriorArrearsTotal: 0,
-                    PriorArrearsCount: 0,
-                    PendingTuitionRequestsCount: 0));
+                    : []);
 
             return ApiResult<DeskPayloadDto>.Success(payload);
         }
@@ -436,8 +334,8 @@ public sealed class AdminDashboardService
                 ? GetTransactionAnalyticsAsync(range, ct)
                 : null;
 
-            await portalTask;
-            var portalData = portalTask.Result.IsSuccess ? portalTask.Result.Data?.Resolve() : null;
+            var portalResult = await portalTask;
+            var portalData = portalResult.IsSuccess ? portalResult.Data?.Resolve() : null;
             var health = portalData?.ToEcosystemHealth();
 
             TransactionAnalyticsDataDto? tx = null;
@@ -449,6 +347,12 @@ public sealed class AdminDashboardService
 
             if (string.Equals(deskId, "it-admin", StringComparison.OrdinalIgnoreCase))
             {
+                if (health is null)
+                {
+                    return ApiResult<DeskPayloadDto>.Failure(
+                        portalResult.ErrorMessage ?? "Could not load system health.", status: portalResult.StatusCode);
+                }
+
                 var online = health?.OnlineTotal ?? 0;
                 var pendingJobs = health?.PendingJobs ?? 0;
                 var failedJobs = health?.FailedJobs ?? 0;
@@ -484,15 +388,22 @@ public sealed class AdminDashboardService
                 return ApiResult<DeskPayloadDto>.Success(payload);
             }
 
+            if (portalData is null && tx is null)
+            {
+                return ApiResult<DeskPayloadDto>.Failure(
+                    portalResult.ErrorMessage ?? "Could not load institutional metrics.", status: portalResult.StatusCode);
+            }
+
             // Executive fallback
             var totalStudents = portalData?.Stats?.Students > 0 ? portalData.Stats.Students : (counts?.Students ?? 0);
             var totalEnrollments = portalData?.Stats?.Enrollments > 0 ? portalData.Stats.Enrollments : (counts?.Enrollments ?? 0);
             var totalClasses = portalData?.Stats?.Classes > 0 ? portalData.Stats.Classes : (counts?.Classes ?? 0);
             var totalFaculty = portalData?.Stats?.Faculties > 0 ? portalData.Stats.Faculties : (counts?.Faculties ?? 0);
-            var revenue = tx?.TotalVolume > 0 ? tx.TotalVolume : (portalData?.Stats?.TotalRevenue ?? 0);
+            var termRevenue = portalData?.Stats?.TotalRevenue ?? 0;
+            var revenue = tx?.TotalVolume ?? termRevenue;
             var collectibles = portalData?.Stats?.TotalCollectibles ?? 0;
-            var assessed = revenue + collectibles;
-            var rate = assessed > 0 ? Math.Clamp(revenue / assessed * 100.0, 0.0, 100.0) : 0.0;
+            var assessed = termRevenue + collectibles;
+            var rate = assessed > 0 ? Math.Clamp(termRevenue / assessed * 100.0, 0.0, 100.0) : 0.0;
 
             var execTrends = new List<DashboardTrendDto>();
             if (tx?.DailySeries is { Count: > 0 })
@@ -538,9 +449,9 @@ public sealed class AdminDashboardService
                     new("exec-academics", "Classes & Faculty Schedules", "Inspect section capacity and teaching loads", totalClasses, "neutral", "academics", "/administrators/classes", "\uE82D"),
                 ],
                 Trends: execTrends,
-                FinanceSnapshot: (revenue > 0 || collectibles > 0)
+                FinanceSnapshot: assessed > 0
                     ? new DashboardFinanceSnapshotDto(
-                        TotalRevenue: revenue,
+                        TotalRevenue: termRevenue,
                         TotalCollectibles: collectibles,
                         TotalAssessed: assessed,
                         CollectionRate: rate,
@@ -554,6 +465,7 @@ public sealed class AdminDashboardService
 
         // Registrar, Academic, Student Affairs, HR synthesized fallback from sidebar counts
         var deskMeta = _session.Desks.FirstOrDefault(d => string.Equals(d.Id, deskId, StringComparison.OrdinalIgnoreCase));
+        generatedAt = _session.LastSyncedAt?.ToString("O");
         var fallbackPayload = deskId switch
         {
             "registrar" => new DeskPayloadDto(
@@ -1516,14 +1428,6 @@ public sealed class AdminDashboardService
     private static bool IsUnsupportedEndpointStatus(HttpStatusCode? status) =>
         status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed;
 
-    private void MarkOfflineCacheFallback(DateTimeOffset? cachedAtUtc)
-    {
-        _session.ConnectionState = ConnectionState.Offline;
-        _session.StatusMessage = cachedAtUtc.HasValue
-            ? $"Showing offline dashboard cache from {cachedAtUtc.Value.LocalDateTime:h:mm tt} — server unreachable."
-            : "Showing offline cached dashboard snapshot — server unreachable.";
-    }
-
     private async Task<ApiResult<T>> SendGetAsync<T>(string relativePath, JsonTypeInfo<T> typeInfo, CancellationToken ct)
     {
         if (_session.ActiveServer is null || string.IsNullOrWhiteSpace(_session.AccessToken))
@@ -1545,6 +1449,10 @@ public sealed class AdminDashboardService
             return data is not null
                 ? ApiResult<T>.Success(data, response.StatusCode)
                 : ApiResult<T>.Failure("Empty response from server.", status: response.StatusCode);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return ApiResult<T>.Failure("The dashboard request timed out.");
         }
         catch (OperationCanceledException)
         {

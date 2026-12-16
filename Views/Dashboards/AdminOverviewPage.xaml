@@ -2,237 +2,240 @@
 <Page
     x:Class="KoAkademyDesktop.Views.Dashboards.AdminOverviewPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <Grid RowSpacing="0">
+    <Grid SizeChanged="DashboardLayout_SizeChanged">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 1. Edge-to-Edge Hairline Command Header -->
-        <Border Grid.Row="0" Style="{StaticResource KoCommandHeaderBarStyle}">
-            <Grid ColumnSpacing="16">
+        <Border Padding="24,14,24,0" Style="{StaticResource KoCommandHeaderBarStyle}">
+            <Grid x:Name="DashboardHeaderGrid" ColumnSpacing="16" RowSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <TextBlock
-                            x:Name="GreetingText"
-                            FontSize="18"
-                            FontWeight="SemiBold"
-                            Text="Good afternoon" />
-                        <Border
-                            Background="{ThemeResource KoSurfaceSubtleBrush}"
-                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
-                            BorderThickness="1"
-                            Style="{StaticResource KoPillBadgeStyle}">
-                            <TextBlock
-                                x:Name="RoleLabelText"
-                                FontSize="11"
-                                FontWeight="SemiBold"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="Administrator" />
-                        </Border>
-                    </StackPanel>
+                <StackPanel Spacing="3" VerticalAlignment="Center">
+                    <TextBlock
+                        x:Name="DeskTitleText"
+                        AutomationProperties.HeadingLevel="Level1"
+                        FontSize="28"
+                        FontWeight="SemiBold"
+                        Text="Dashboard"
+                        TextTrimming="CharacterEllipsis" />
                     <TextBlock
                         x:Name="ContextSubtitleText"
-                        FontSize="12"
-                        Style="{StaticResource KoCaptionMutedStyle}"
-                        Text="Institutional Command Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        FontSize="13"
                         TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <ComboBox
-                        x:Name="TimeRangeComboBox"
-                        Height="32"
-                        MinWidth="112"
-                        VerticalAlignment="Center"
-                        AutomationProperties.Name="Dashboard Time Range"
-                        FontSize="12.5"
-                        SelectedIndex="1"
-                        SelectionChanged="TimeRangeComboBox_SelectionChanged"
-                        ToolTipService.ToolTip="Reporting Window">
-                        <ComboBoxItem Content="Last 7D" Tag="7d" />
-                        <ComboBoxItem Content="Last 30D" Tag="30d" />
-                        <ComboBoxItem Content="Last 90D" Tag="90d" />
-                        <ComboBoxItem Content="This Term" Tag="term" />
-                    </ComboBox>
-
+                <StackPanel
+                    x:Name="HeaderActions"
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    VerticalAlignment="Center">
                     <Button
                         x:Name="ExportSnapshotButton"
-                        Height="32"
-                        Padding="11,0"
-                        AutomationProperties.Name="Export Snapshot PDF"
+                        IsEnabled="False"
+                        AutomationProperties.Name="Export dashboard PDF"
                         Click="ExportSnapshotButton_Click"
-                        ToolTipService.ToolTip="Generate printable A4 Executive Snapshot PDF">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon FontSize="12.5" Glyph="&#xE8A5;" />
-                            <TextBlock FontSize="12.5" Text="Snapshot PDF" />
+                        ToolTipService.ToolTip="Export the displayed snapshot as PDF">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <FontIcon FontSize="13" Glyph="&#xE8A5;" />
+                            <TextBlock Text="Export PDF" />
                         </StackPanel>
                     </Button>
-
                     <Button
                         x:Name="PrimaryDeskActionButton"
-                        Height="32"
-                        AutomationProperties.Name="Primary Desk Action"
                         Click="PrimaryDeskActionButton_Click"
+                        IsEnabled="False"
                         Style="{StaticResource KoPrimaryButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon x:Name="PrimaryDeskActionIcon" FontSize="12" Glyph="&#xE710;" />
-                            <TextBlock x:Name="PrimaryDeskActionText" FontSize="12.5" Text="New Enrollment" />
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <FontIcon x:Name="PrimaryDeskActionIcon" FontSize="13" Glyph="&#xE710;" />
+                            <TextBlock x:Name="PrimaryDeskActionText" Text="New Enrollment" />
                         </StackPanel>
                     </Button>
-
-                    <Button
-                        x:Name="RefreshButton"
-                        AutomationProperties.Name="Refresh Dashboard"
-                        Click="RefreshButton_Click"
-                        Style="{StaticResource KoIconButtonStyle}"
-                        ToolTipService.ToolTip="Refresh (F5)">
-                        <Button.KeyboardAccelerators>
-                            <KeyboardAccelerator Key="F5" />
-                        </Button.KeyboardAccelerators>
-                        <FontIcon FontSize="13.5" Glyph="&#xE72C;" />
-                    </Button>
                 </StackPanel>
+
+                <Grid
+                    x:Name="DashboardFilterGrid"
+                    Grid.Row="2"
+                    Grid.ColumnSpan="2"
+                    ColumnSpacing="12"
+                    RowSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <ScrollViewer
+                        x:Name="DeskSelectorScrollViewer"
+                        HorizontalScrollBarVisibility="Auto"
+                        HorizontalScrollMode="Auto"
+                        VerticalScrollBarVisibility="Disabled"
+                        VerticalScrollMode="Disabled">
+                        <SelectorBar
+                            x:Name="DeskSelectorBar"
+                            AutomationProperties.Name="Dashboard desks"
+                            SelectionChanged="DeskSelectorBar_SelectionChanged" />
+                    </ScrollViewer>
+
+                    <StackPanel
+                        x:Name="FilterActions"
+                        Grid.Column="1"
+                        Orientation="Horizontal"
+                        Spacing="6"
+                        VerticalAlignment="Center">
+                        <ComboBox
+                            x:Name="TimeRangeComboBox"
+                            MinWidth="124"
+                            AutomationProperties.Name="Dashboard date range"
+                            SelectedIndex="1"
+                            SelectionChanged="TimeRangeComboBox_SelectionChanged">
+                            <ComboBoxItem Content="Last 7 days" Tag="7d" />
+                            <ComboBoxItem Content="Last 30 days" Tag="30d" />
+                            <ComboBoxItem Content="Last 90 days" Tag="90d" />
+                            <ComboBoxItem Content="This term" Tag="term" />
+                        </ComboBox>
+                        <ToggleButton
+                            x:Name="LiveStatsToggle"
+                            AutomationProperties.Name="Auto-refresh dashboard"
+                            Click="LiveStatsToggle_Click"
+                            Content="Live · 60s"
+                            IsChecked="True"
+                            ToolTipService.ToolTip="Refresh the selected dashboard automatically while it is open" />
+                        <Button
+                            x:Name="RefreshButton"
+                            AutomationProperties.Name="Refresh dashboard"
+                            Click="RefreshButton_Click"
+                            ToolTipService.ToolTip="Refresh dashboard (F5)">
+                            <Button.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="F5" />
+                            </Button.KeyboardAccelerators>
+                            <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
             </Grid>
         </Border>
 
-        <!-- 2. Role-Aware Desk Switcher Bar -->
-        <Border
+        <ScrollViewer
+            x:Name="WorkspaceScrollViewer"
             Grid.Row="1"
-            Padding="20,2,24,2"
-            Style="{StaticResource KoToolbarStripStyle}">
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <ScrollViewer
-                    Grid.Column="0"
-                    HorizontalScrollBarVisibility="Hidden"
-                    HorizontalScrollMode="Auto"
-                    VerticalScrollBarVisibility="Disabled"
-                    VerticalScrollMode="Disabled">
-                    <SelectorBar
-                        x:Name="DeskSelectorBar"
-                        Margin="-6,0,0,0"
-                        AutomationProperties.Name="Institutional Desks"
-                        SelectionChanged="DeskSelectorBar_SelectionChanged" />
-                </ScrollViewer>
-
-                <Border
-                    x:Name="DeskSyncStatusBadge"
-                    Grid.Column="1"
-                    Padding="10,4"
-                    VerticalAlignment="Center"
-                    Background="{ThemeResource KoSurfaceSubtleBrush}"
-                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="12">
-                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            HorizontalScrollBarVisibility="Disabled"
+            HorizontalScrollMode="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="DashboardContent" HorizontalAlignment="Center" Padding="24,14,24,28" Spacing="16">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="OverviewHeading"
+                        AutomationProperties.HeadingLevel="Level2"
+                        FontSize="16"
+                        FontWeight="SemiBold"
+                        Text="At a glance"
+                        VerticalAlignment="Center" />
+                    <StackPanel
+                        Grid.Column="1"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        VerticalAlignment="Center">
                         <ProgressRing
                             x:Name="DeskLoadingRing"
-                            Width="12"
-                            Height="12"
-                            IsActive="False"
+                            Width="13"
+                            Height="13"
                             Visibility="Collapsed" />
                         <Ellipse
                             x:Name="DeskSyncStatusDot"
-                            Width="6"
-                            Height="6"
+                            Width="7"
+                            Height="7"
                             VerticalAlignment="Center"
-                            Fill="{ThemeResource KoSuccessBrush}" />
+                            Fill="{ThemeResource KoInfoBrush}" />
                         <TextBlock
                             x:Name="DeskSyncStatusText"
-                            FontSize="11.5"
-                            FontWeight="Medium"
+                            AutomationProperties.LiveSetting="Polite"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="Synced · 30D"
-                            Typography.NumeralAlignment="Tabular" />
+                            FontSize="12"
+                            Text="Loading dashboard" />
                     </StackPanel>
-                </Border>
-            </Grid>
-        </Border>
-
-        <!-- 3. Dynamic Role-Aware Desk Workspace -->
-        <ScrollViewer
-            x:Name="WorkspaceScrollViewer"
-            Grid.Row="2"
-            VerticalScrollBarVisibility="Auto">
-            <StackPanel Padding="24,16,24,24" Spacing="16">
+                </Grid>
 
                 <InfoBar
                     x:Name="WorkspaceNoticeBar"
-                    IsClosable="True"
-                    IsOpen="False"
-                    Severity="Informational" />
-
-                <!-- Dedicated Fluent 2 IT & Operations Telemetry Console (shown only on IT & Monitor desk) -->
-                <StackPanel
-                    x:Name="ItMonitorWorkspaceHost"
-                    Spacing="14"
+                    IsClosable="False"
+                    Severity="Warning"
                     Visibility="Collapsed" />
 
-                <!-- Layer 1: Dynamic KPI Pulse Strip (4-column uniform Grid) -->
-                <Grid x:Name="KpiStripGrid" ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                </Grid>
-
-                <!-- Layer 2: Role-Specific Visual Analytics Row (1.5* + 1*) -->
-                <Grid x:Name="VisualAnalyticsGrid" ColumnSpacing="16">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.5*" />
-                        <ColumnDefinition Width="1*" />
-                    </Grid.ColumnDefinitions>
-
-                    <StackPanel x:Name="VisualLeftColumn" Grid.Column="0" Spacing="16" />
-                    <StackPanel x:Name="VisualRightColumn" Grid.Column="1" Spacing="16" />
-                </Grid>
-
-                <!-- Layer 3: Actionable Queues & Structured Data Tables -->
-                <Grid x:Name="OperationsGrid" ColumnSpacing="16">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1*" />
-                        <ColumnDefinition Width="1.35*" />
-                    </Grid.ColumnDefinitions>
-
-                    <StackPanel x:Name="ActionQueuesColumn" Grid.Column="0" Spacing="16" />
-                    <StackPanel x:Name="StructuredTablesColumn" Grid.Column="1" Spacing="16" />
-                </Grid>
-
-                <!-- Layer 4: Role-Aware Quick Actions Strip -->
-                <Border
-                    x:Name="QuickActionsCard"
-                    Padding="16,12"
-                    Style="{StaticResource KoCardBorderStyle}">
-                    <StackPanel Spacing="10">
-                        <TextBlock Style="{StaticResource KoEyebrowStyle}" Text="QUICK WORKFLOWS" />
-                        <Grid x:Name="QuickActionsGrid" ColumnSpacing="10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                        </Grid>
+                <Border x:Name="EmptyDashboardPanel" Padding="20" Style="{StaticResource KoCardBorderStyle}" Visibility="Collapsed">
+                    <StackPanel Spacing="5">
+                        <TextBlock x:Name="EmptyDashboardTitle" FontSize="16" FontWeight="SemiBold" />
+                        <TextBlock
+                            x:Name="EmptyDashboardText"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
+
+                <StackPanel x:Name="ItMonitorWorkspaceHost" Spacing="14" Visibility="Collapsed" />
+
+                <Grid x:Name="KpiStripGrid" ColumnSpacing="12" RowSpacing="12" />
+
+                <Grid x:Name="VisualAnalyticsGrid" ColumnSpacing="16" RowSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.65*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel x:Name="VisualLeftColumn" Spacing="16" />
+                    <StackPanel x:Name="VisualSideColumn" Grid.Column="1" Spacing="16">
+                        <ContentControl x:Name="PriorityWorkHost" HorizontalContentAlignment="Stretch" />
+                        <StackPanel x:Name="VisualRightColumn" Spacing="16" />
+                    </StackPanel>
+                </Grid>
+
+                <Border x:Name="QuickActionsCard" Padding="16,12" Style="{StaticResource KoCardBorderStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock
+                            AutomationProperties.HeadingLevel="Level2"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Text="Shortcuts" />
+                        <Grid x:Name="QuickActionsGrid" ColumnSpacing="10" RowSpacing="10" />
+                    </StackPanel>
+                </Border>
+
+                <Grid x:Name="OperationsGrid" ColumnSpacing="16" RowSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1*" />
+                        <ColumnDefinition Width="1.65*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel x:Name="ActionQueuesColumn" Spacing="16" />
+                    <StackPanel x:Name="StructuredTablesColumn" Grid.Column="1" Spacing="16" />
+                </Grid>
             </StackPanel>
         </ScrollViewer>
     </Grid>

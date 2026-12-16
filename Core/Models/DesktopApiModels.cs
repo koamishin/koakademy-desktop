@@ -218,7 +218,8 @@ public sealed record DesktopUserDto(
     [property: JsonPropertyName("role_label")] string RoleLabel,
     [property: JsonPropertyName("avatar_url")] string? AvatarUrl,
     [property: JsonPropertyName("can_access_all_organizations")] bool CanAccessAllOrganizations,
-    [property: JsonPropertyName("permissions")] List<string> Permissions);
+    [property: JsonPropertyName("permissions")] List<string> Permissions,
+    [property: JsonPropertyName("department_id")] int? DepartmentId = null);
 
 public sealed record DesktopBrandingDto(
     [property: JsonPropertyName("app_name")] string AppName,
