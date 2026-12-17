@@ -16,7 +16,7 @@ public sealed class SecureApiDelegatingHandler : DelegatingHandler
     private const int MaxSameOriginRedirects = 3;
 
     private static readonly string AppVersion =
-        Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.36.0";
+        Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.37.0";
 
     internal static string ClientAppVersion => AppVersion;
 

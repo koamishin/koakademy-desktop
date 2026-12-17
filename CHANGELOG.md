@@ -4,6 +4,14 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.0] - 2026-12-17
+
+### Added
+- **Shared Fluent 2 Skeleton Loader (`SkeletonView.cs`, `DesignTokens.xaml`)**: Added Light/Dark skeleton brush tokens (`KoSkeletonBaseBrush`, `KoSkeletonStrongBrush`) and a reusable `SkeletonView` control with 17 layout-matched presets, GPU-composited staggered pulse animations, lazy visual-tree creation, automatic stop when hidden/unloaded, optional opaque backdrop, live theme switching, and reduced-motion support.
+
+### Changed
+- **Skeleton Loading States Across All Data-Fetching Pages**: Replaced full-page spinners and blank loading placeholders with layout-matched skeleton loaders across all 21 data-fetching pages (Dashboard, Reports & Exports, Classes & Faculty, Class Detail, Enrollments, Enrollment Detail/Edit/Create/Batch/Period/Waitlists, Students, Student Detail/Form/Documents Hub/Documents/Duplicates, Finance & Billing including POS tuition balances and payment history, Users & Access, Profile active devices, and Settings Grading Policy), while keeping background refreshes non-disruptive.
+
 ## [0.36.0] - 2026-12-16
 
 ### Added
