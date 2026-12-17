@@ -485,6 +485,7 @@
                                     Style="{StaticResource KoCaptionMutedStyle}"
                                     Text="Select a student to view prior receipts and payment history." />
 
+                                <common:SkeletonView x:Name="PosHistoryLoadingSkeleton" Preset="ListRows" RowCount="3" Visibility="Collapsed" />
                                 <StackPanel x:Name="PosHistoryRowsPanel" Spacing="6" />
                             </StackPanel>
                         </Border>
@@ -676,6 +677,7 @@
                                             Text="Select a student to load unpaid tuition balances across current and prior semesters." />
                                     </Border>
 
+                                    <common:SkeletonView x:Name="PosTermsLoadingSkeleton" Preset="CompactCards" RowCount="2" Visibility="Collapsed" />
                                     <StackPanel x:Name="PosTuitionRowsPanel" Spacing="6" />
                                 </StackPanel>
 
@@ -993,13 +995,10 @@
                         IsIndeterminate="True"
                         Visibility="Collapsed" />
 
-                    <ProgressRing
-                        x:Name="LoadingRing"
-                        Width="28"
-                        Height="28"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        IsActive="False"
+                    <common:SkeletonView
+                        x:Name="LoadingSkeleton"
+                        Preset="TableRows"
+                        RowCount="8"
                         Visibility="Collapsed" />
 
                     <TextBlock

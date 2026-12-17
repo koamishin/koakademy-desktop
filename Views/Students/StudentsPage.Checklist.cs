@@ -39,11 +39,11 @@ public sealed partial class StudentsPage
         if (_selectedDetail?.Checklist is null or { Count: 0 })
         {
             MasterChecklistGroupsPanel.Children.Clear();
-            MasterChecklistGroupsPanel.Children.Add(new Border
+            MasterChecklistGroupsPanel.Children.Add(new KoAkademyDesktop.Views.Common.SkeletonView
             {
-                Padding = new Thickness(16, 20, 16, 20),
-                Style = (Style)Application.Current.Resources["KoCardBorderStyle"],
-                Child = CreateMutedLabel("Loading curriculum checklist and grades..."),
+                Preset = KoAkademyDesktop.Views.Common.SkeletonPreset.Checklist,
+                RowCount = 6,
+                Visibility = Visibility.Visible,
             });
         }
 

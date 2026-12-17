@@ -195,6 +195,13 @@
                 IsOpen="False"
                 Severity="Informational" />
 
+            <common:SkeletonView
+                x:Name="DossierLoadingSkeleton"
+                Grid.Row="1"
+                Padding="20,14,20,28"
+                Preset="DetailDossier"
+                Visibility="Collapsed" />
+
             <ScrollViewer
                 x:Name="DossierBody"
                 Visibility="Collapsed"

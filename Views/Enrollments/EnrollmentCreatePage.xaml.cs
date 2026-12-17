@@ -1065,6 +1065,8 @@ public sealed partial class EnrollmentCreatePage : Page
 
         CatalogLoadingRing.IsActive = true;
         CatalogLoadingRing.Visibility = Visibility.Visible;
+        CatalogLoadingSkeleton.Visibility = Visibility.Visible;
+        CatalogSubjectsPanel.Visibility = Visibility.Collapsed;
         try
         {
             var res = await _service.GetIntakeSubjectsAsync(
@@ -1090,6 +1092,8 @@ public sealed partial class EnrollmentCreatePage : Page
         {
             CatalogLoadingRing.IsActive = false;
             CatalogLoadingRing.Visibility = Visibility.Collapsed;
+            CatalogLoadingSkeleton.Visibility = Visibility.Collapsed;
+            CatalogSubjectsPanel.Visibility = Visibility.Visible;
         }
     }
 

@@ -104,22 +104,32 @@ public sealed partial class ProfilePage : Page
 
     private async Task LoadProfileAndDevicesAsync()
     {
-        var profileTask = _profileApi.GetProfileAsync();
-        var tokensTask = _profileApi.GetActiveTokensAsync();
-        await Task.WhenAll(profileTask, tokensTask);
+        DevicesLoadingSkeleton.Visibility = Visibility.Visible;
+        DevicesListPanel.Visibility = Visibility.Collapsed;
+        try
+        {
+            var profileTask = _profileApi.GetProfileAsync();
+            var tokensTask = _profileApi.GetActiveTokensAsync();
+            await Task.WhenAll(profileTask, tokensTask);
 
-        if (profileTask.Result.IsSuccess && profileTask.Result.Data is not null)
-        {
-            ApplyProfilePayload(profileTask.Result.Data);
-        }
-        else
-        {
-            ShowFeedback(InfoBarSeverity.Warning, profileTask.Result.ErrorMessage ?? "Could not load full profile details.");
-        }
+            if (profileTask.Result.IsSuccess && profileTask.Result.Data is not null)
+            {
+                ApplyProfilePayload(profileTask.Result.Data);
+            }
+            else
+            {
+                ShowFeedback(InfoBarSeverity.Warning, profileTask.Result.ErrorMessage ?? "Could not load full profile details.");
+            }
 
-        if (tokensTask.Result.IsSuccess && tokensTask.Result.Data is not null)
+            if (tokensTask.Result.IsSuccess && tokensTask.Result.Data is not null)
+            {
+                RenderActiveDevices(tokensTask.Result.Data);
+            }
+        }
+        finally
         {
-            RenderActiveDevices(tokensTask.Result.Data);
+            DevicesLoadingSkeleton.Visibility = Visibility.Collapsed;
+            DevicesListPanel.Visibility = Visibility.Visible;
         }
     }
 

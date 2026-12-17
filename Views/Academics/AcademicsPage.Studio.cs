@@ -420,12 +420,13 @@ public sealed partial class AcademicsPage
         var missing = visibleSections.Where(s => !_inlineRosterCache.ContainsKey(s.NumericId)).ToList();
         if (missing.Count > 0)
         {
-            SectionColumnsPanel.Children.Add(new StackPanel
+            SectionColumnsPanel.Children.Add(new SkeletonView
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Padding = new Thickness(12, 24, 12, 24),
-                Children = { new ProgressRing { Width = 20, Height = 20, IsActive = true }, new TextBlock { Text = $"Loading {missing.Count} parallel section roster(s)...", VerticalAlignment = VerticalAlignment.Center } },
+                Preset = SkeletonPreset.StudioColumns,
+                RowCount = Math.Clamp(visibleSections.Count, 2, 4),
+                MinWidth = 760,
+                Padding = new Thickness(4, 8, 4, 12),
+                Visibility = Visibility.Visible,
             });
 
             using var gate = new SemaphoreSlim(4);

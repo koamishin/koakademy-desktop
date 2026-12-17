@@ -1038,10 +1038,10 @@ public sealed partial class StudentsPage : Page
         }
         else
         {
-            LoadingRing.IsActive = true;
-            LoadingRing.Visibility = Visibility.Visible;
-            MasterLoadingRing.IsActive = true;
-            MasterLoadingRing.Visibility = Visibility.Visible;
+            LoadingSkeleton.Visibility = Visibility.Visible;
+            MasterLoadingSkeleton.Visibility = Visibility.Visible;
+            StudentsListView.Visibility = Visibility.Collapsed;
+            MasterRosterListView.Visibility = Visibility.Collapsed;
             EmptyStatePanel.Visibility = Visibility.Collapsed;
             MasterRosterEmptyPanel.Visibility = Visibility.Collapsed;
         }
@@ -1072,10 +1072,10 @@ public sealed partial class StudentsPage : Page
 
         SearchProgressBar.Visibility = Visibility.Collapsed;
         MasterSearchProgressBar.Visibility = Visibility.Collapsed;
-        LoadingRing.IsActive = false;
-        LoadingRing.Visibility = Visibility.Collapsed;
-        MasterLoadingRing.IsActive = false;
-        MasterLoadingRing.Visibility = Visibility.Collapsed;
+        LoadingSkeleton.Visibility = Visibility.Collapsed;
+        MasterLoadingSkeleton.Visibility = Visibility.Collapsed;
+        StudentsListView.Visibility = Visibility.Visible;
+        MasterRosterListView.Visibility = Visibility.Visible;
 
         if (result.IsSuccess && result.Data is not null)
         {

@@ -153,8 +153,7 @@ public sealed partial class EnrollmentBatchPage : Page
         }
 
         _isLoadingPreview = true;
-        CohortLoadingRing.IsActive = true;
-        CohortLoadingRing.Visibility = Visibility.Visible;
+        CohortLoadingSkeleton.Visibility = Visibility.Visible;
         LoadCohortButton.IsEnabled = false;
         StudentsListPanel.Children.Clear();
         SubjectsListPanel.Children.Clear();
@@ -172,8 +171,7 @@ public sealed partial class EnrollmentBatchPage : Page
         finally
         {
             _isLoadingPreview = false;
-            CohortLoadingRing.IsActive = false;
-            CohortLoadingRing.Visibility = Visibility.Collapsed;
+            CohortLoadingSkeleton.Visibility = Visibility.Collapsed;
             LoadCohortButton.IsEnabled = true;
         }
 

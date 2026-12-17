@@ -127,8 +127,7 @@ public sealed partial class EnrollmentEditPage : Page
 
     private async void EnrollmentEditPage_Loaded(object sender, RoutedEventArgs e)
     {
-        EditLoadingRing.IsActive = true;
-        EditLoadingRing.Visibility = Visibility.Visible;
+        EditLoadingSkeleton.Visibility = Visibility.Visible;
 
         var optTask = _service.GetOptionsAsync();
         var detTask = _service.GetDetailAsync(_enrollmentId);
@@ -137,8 +136,7 @@ public sealed partial class EnrollmentEditPage : Page
         if (optTask.Result.IsSuccess) _options = optTask.Result.Data;
         if (detTask.Result.IsSuccess && detTask.Result.Data is not null) _detail = detTask.Result.Data;
 
-        EditLoadingRing.IsActive = false;
-        EditLoadingRing.Visibility = Visibility.Collapsed;
+        EditLoadingSkeleton.Visibility = Visibility.Collapsed;
 
         if (_detail is null)
         {

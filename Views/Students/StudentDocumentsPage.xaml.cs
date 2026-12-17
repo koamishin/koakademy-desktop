@@ -89,8 +89,12 @@ public sealed partial class StudentDocumentsPage : Page
     {
         if (_isLoading) return;
         _isLoading = true;
-        LoadingRing.IsActive = true;
-        LoadingRing.Visibility = Visibility.Visible;
+        var showSkeleton = _dossier is null;
+        if (showSkeleton)
+        {
+            LoadingSkeleton.Visibility = Visibility.Visible;
+            StudioChecklistPanel.Visibility = Visibility.Collapsed;
+        }
 
         try
         {
@@ -120,8 +124,11 @@ public sealed partial class StudentDocumentsPage : Page
         finally
         {
             _isLoading = false;
-            LoadingRing.IsActive = false;
-            LoadingRing.Visibility = Visibility.Collapsed;
+            LoadingSkeleton.Visibility = Visibility.Collapsed;
+            if (showSkeleton)
+            {
+                StudioChecklistPanel.Visibility = Visibility.Visible;
+            }
         }
     }
 

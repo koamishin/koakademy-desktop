@@ -28,8 +28,14 @@ public sealed partial class SettingsPage
             return;
         }
 
+        var showSkeleton = !_gradingSettingsLoaded;
         GradingSettingsLoadingRing.IsActive = true;
         GradingSettingsLoadingRing.Visibility = Visibility.Visible;
+        if (showSkeleton)
+        {
+            GradingSettingsLoadingSkeleton.Visibility = Visibility.Visible;
+            GradingContentSections.Visibility = Visibility.Collapsed;
+        }
         RefreshGradingSettingsButton.IsEnabled = false;
         GradingSettingsInfoBar.IsOpen = false;
 
@@ -55,6 +61,8 @@ public sealed partial class SettingsPage
         {
             GradingSettingsLoadingRing.IsActive = false;
             GradingSettingsLoadingRing.Visibility = Visibility.Collapsed;
+            GradingSettingsLoadingSkeleton.Visibility = Visibility.Collapsed;
+            GradingContentSections.Visibility = Visibility.Visible;
             RefreshGradingSettingsButton.IsEnabled = true;
         }
     }

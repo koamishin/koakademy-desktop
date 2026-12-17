@@ -3,6 +3,7 @@
     x:Class="KoAkademyDesktop.Views.Enrollments.EnrollmentCreatePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:common="using:KoAkademyDesktop.Views.Common"
     xmlns:controls="using:KoAkademyDesktop.Views.Enrollments.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -623,7 +624,10 @@
 
                                     <!-- Scrollable Subject Catalog Rows -->
                                     <ScrollViewer MaxHeight="226" VerticalScrollBarVisibility="Auto">
-                                        <StackPanel x:Name="CatalogSubjectsPanel" Spacing="0" />
+                                        <StackPanel Spacing="0">
+                                            <common:SkeletonView x:Name="CatalogLoadingSkeleton" Padding="10,8" Preset="CompactCards" RowCount="4" Visibility="Collapsed" />
+                                            <StackPanel x:Name="CatalogSubjectsPanel" Spacing="0" />
+                                        </StackPanel>
                                     </ScrollViewer>
                                 </StackPanel>
                             </Border>

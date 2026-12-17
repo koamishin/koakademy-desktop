@@ -392,8 +392,8 @@ public sealed partial class AcademicsPage : Page
         }
         else
         {
-            LoadingRing.IsActive = true;
-            LoadingRing.Visibility = Visibility.Visible;
+            LoadingSkeleton.Preset = _viewMode == "cards" ? SkeletonPreset.CardGrid : SkeletonPreset.TableCard;
+            LoadingSkeleton.Visibility = Visibility.Visible;
             EmptyStatePanel.Visibility = Visibility.Collapsed;
         }
 
@@ -401,8 +401,7 @@ public sealed partial class AcademicsPage : Page
         if (ct.IsCancellationRequested) return;
 
         TopProgressBar.Visibility = Visibility.Collapsed;
-        LoadingRing.IsActive = false;
-        LoadingRing.Visibility = Visibility.Collapsed;
+        LoadingSkeleton.Visibility = Visibility.Collapsed;
 
         if (!res.IsSuccess || res.Data is null)
         {
@@ -1218,16 +1217,12 @@ public sealed partial class AcademicsPage : Page
 
         if (_inlineRosterLoading.Contains(cls.NumericId))
         {
-            root.Children.Add(new StackPanel
+            root.Children.Add(new SkeletonView
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Padding = new Thickness(4, 12, 4, 12),
-                Children =
-                {
-                    new ProgressRing { Width = 18, Height = 18, IsActive = true },
-                    new TextBlock { Text = "Loading enrolled roster & grades...", FontSize = 12, Foreground = BrushOf("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center },
-                },
+                Preset = SkeletonPreset.CompactCards,
+                RowCount = 3,
+                Padding = new Thickness(0, 6, 0, 6),
+                Visibility = Visibility.Visible,
             });
             drawer.Child = root;
             return drawer;

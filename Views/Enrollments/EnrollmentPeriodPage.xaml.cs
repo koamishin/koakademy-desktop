@@ -58,20 +58,20 @@ public sealed partial class EnrollmentPeriodPage : Page
         SubtitleText.Text = $"{_session.ActiveSchoolDisplay} · {_session.ActiveTermDisplay}";
         _isLoadedFromServer = false;
         SaveButton.IsEnabled = false;
-        using var loading = _feedback.BeginProgress("Loading Term Window", "Fetching enrollment period policy...");
+        PeriodLoadingSkeleton.Visibility = Visibility.Visible;
 
         var res = await _service.GetEnrollmentPeriodAsync();
+        PeriodLoadingSkeleton.Visibility = Visibility.Collapsed;
         if (!res.IsSuccess || res.Data is null)
         {
             var err = res.ErrorMessage ?? "Could not load enrollment window policy.";
-            loading.CompleteError("Could Not Load Policy", err);
+            _feedback.ShowError("Could Not Load Policy", err);
             PageInfoBar.Severity = InfoBarSeverity.Error;
             PageInfoBar.Message = err;
             PageInfoBar.IsOpen = true;
             return;
         }
 
-        loading.Dispose();
         _period = res.Data;
         _isLoadedFromServer = true;
         SaveButton.IsEnabled = true;

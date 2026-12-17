@@ -44,8 +44,8 @@ public sealed partial class StudentDuplicatesPage : Page
     {
         if (_isLoading) return;
         _isLoading = true;
-        LoadingRing.IsActive = true;
-        LoadingRing.Visibility = Visibility.Visible;
+        LoadingSkeleton.Visibility = Visibility.Visible;
+        ClustersPanel.Visibility = Visibility.Collapsed;
 
         try
         {
@@ -80,8 +80,8 @@ public sealed partial class StudentDuplicatesPage : Page
         finally
         {
             _isLoading = false;
-            LoadingRing.IsActive = false;
-            LoadingRing.Visibility = Visibility.Collapsed;
+            LoadingSkeleton.Visibility = Visibility.Collapsed;
+            ClustersPanel.Visibility = Visibility.Visible;
         }
     }
 

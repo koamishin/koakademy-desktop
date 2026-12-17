@@ -235,8 +235,8 @@ public sealed partial class EnrollmentsPage : Page
         }
         else
         {
-            LoadingRing.IsActive = true;
-            LoadingRing.Visibility = Visibility.Visible;
+            LoadingSkeleton.Visibility = Visibility.Visible;
+            EnrollmentsListView.Visibility = Visibility.Collapsed;
             EmptyStatePanel.Visibility = Visibility.Collapsed;
         }
 
@@ -256,8 +256,8 @@ public sealed partial class EnrollmentsPage : Page
         }
 
         SearchProgressBar.Visibility = Visibility.Collapsed;
-        LoadingRing.IsActive = false;
-        LoadingRing.Visibility = Visibility.Collapsed;
+        LoadingSkeleton.Visibility = Visibility.Collapsed;
+        EnrollmentsListView.Visibility = Visibility.Visible;
 
         if (!result.IsSuccess)
         {

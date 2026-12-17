@@ -124,8 +124,7 @@ public sealed partial class StudentFormPage : Page
 
     private async Task LoadInitialDataAsync()
     {
-        LoadingRing.IsActive = true;
-        LoadingRing.Visibility = Visibility.Visible;
+        LoadingSkeleton.Visibility = Visibility.Visible;
         try
         {
             var optRes = await _studentService.GetOptionsAsync();
@@ -179,8 +178,7 @@ public sealed partial class StudentFormPage : Page
         }
         finally
         {
-            LoadingRing.IsActive = false;
-            LoadingRing.Visibility = Visibility.Collapsed;
+            LoadingSkeleton.Visibility = Visibility.Collapsed;
         }
     }
 

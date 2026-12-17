@@ -355,10 +355,19 @@ public sealed partial class AdminOverviewPage
         WorkspaceNoticeBar.Message = string.Join(" ", errors);
         WorkspaceNoticeBar.IsOpen = partial;
         WorkspaceNoticeBar.Visibility = partial ? Visibility.Visible : Visibility.Collapsed;
-        EmptyDashboardPanel.Visibility = !hasData && !_session.IsDemoPreview ? Visibility.Visible : Visibility.Collapsed;
-        EmptyDashboardTitle.Text = isLoading ? "Loading dashboard" : "No dashboard snapshot";
-        EmptyDashboardText.Text = isLoading ? "Metrics and charts appear as they load."
-            : offline ? "Reconnect to refresh the data for this desk and date range."
+        var showSkeleton = isLoading && !hasData && !_session.IsDemoPreview;
+        DashboardLoadingSkeleton.Visibility = showSkeleton ? Visibility.Visible : Visibility.Collapsed;
+        EmptyDashboardPanel.Visibility = !hasData && !isLoading && !_session.IsDemoPreview ? Visibility.Visible : Visibility.Collapsed;
+        if (showSkeleton)
+        {
+            KpiStripGrid.Visibility = Visibility.Collapsed;
+            VisualAnalyticsGrid.Visibility = Visibility.Collapsed;
+            QuickActionsCard.Visibility = Visibility.Collapsed;
+            OperationsGrid.Visibility = Visibility.Collapsed;
+            ItMonitorWorkspaceHost.Visibility = Visibility.Collapsed;
+        }
+        EmptyDashboardTitle.Text = "No dashboard snapshot";
+        EmptyDashboardText.Text = offline ? "Reconnect to refresh the data for this desk and date range."
             : "Use Refresh dashboard to try loading this view again.";
     }
 

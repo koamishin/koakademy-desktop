@@ -1085,6 +1085,9 @@ public sealed partial class FinancePage : Page
 
         PosTermsLoadingRing.IsActive = true;
         PosTermsLoadingRing.Visibility = Visibility.Visible;
+        PosTermsLoadingSkeleton.Visibility = Visibility.Visible;
+        PosTuitionEmptyBorder.Visibility = Visibility.Collapsed;
+        PosTuitionRowsPanel.Visibility = Visibility.Collapsed;
 
         try
         {
@@ -1129,6 +1132,12 @@ public sealed partial class FinancePage : Page
             {
                 PosTermsLoadingRing.IsActive = false;
                 PosTermsLoadingRing.Visibility = Visibility.Collapsed;
+                PosTermsLoadingSkeleton.Visibility = Visibility.Collapsed;
+                PosTuitionRowsPanel.Visibility = Visibility.Visible;
+                if (PosTuitionRowsPanel.Children.Count == 0)
+                {
+                    PosTuitionEmptyBorder.Visibility = Visibility.Visible;
+                }
             }
         }
     }
@@ -1647,6 +1656,9 @@ public sealed partial class FinancePage : Page
 
         PosHistoryLoadingRing.IsActive = true;
         PosHistoryLoadingRing.Visibility = Visibility.Visible;
+        PosHistoryLoadingSkeleton.Visibility = Visibility.Visible;
+        PosHistoryEmptyText.Visibility = Visibility.Collapsed;
+        PosHistoryRowsPanel.Visibility = Visibility.Collapsed;
 
         try
         {
@@ -1692,6 +1704,12 @@ public sealed partial class FinancePage : Page
             {
                 PosHistoryLoadingRing.IsActive = false;
                 PosHistoryLoadingRing.Visibility = Visibility.Collapsed;
+                PosHistoryLoadingSkeleton.Visibility = Visibility.Collapsed;
+                PosHistoryRowsPanel.Visibility = Visibility.Visible;
+                if (_selectedStudentPayments.Count == 0)
+                {
+                    PosHistoryEmptyText.Visibility = Visibility.Visible;
+                }
             }
         }
     }
@@ -3080,8 +3098,8 @@ public sealed partial class FinancePage : Page
         }
         else
         {
-            LoadingRing.IsActive = true;
-            LoadingRing.Visibility = Visibility.Visible;
+            LoadingSkeleton.Visibility = Visibility.Visible;
+            FinanceListView.Visibility = Visibility.Collapsed;
             EmptyStateText.Visibility = Visibility.Collapsed;
         }
         if (!preserveActionBar)
@@ -3114,8 +3132,8 @@ public sealed partial class FinancePage : Page
         }
 
         SearchProgressBar.Visibility = Visibility.Collapsed;
-        LoadingRing.IsActive = false;
-        LoadingRing.Visibility = Visibility.Collapsed;
+        LoadingSkeleton.Visibility = Visibility.Collapsed;
+        FinanceListView.Visibility = Visibility.Visible;
 
         RenderTable();
         FinanceListView.Opacity = 1.0;

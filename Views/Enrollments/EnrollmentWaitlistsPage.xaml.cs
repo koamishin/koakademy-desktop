@@ -62,14 +62,12 @@ public sealed partial class EnrollmentWaitlistsPage : Page
 
     private async Task LoadDataAsync(bool preserveBannerOnError = false)
     {
-        LoadingRing.IsActive = true;
-        LoadingRing.Visibility = Visibility.Visible;
+        LoadingSkeleton.Visibility = Visibility.Visible;
         RowsContainer.Children.Clear();
 
         var res = await _service.GetWaitlistSnapshotAsync();
 
-        LoadingRing.IsActive = false;
-        LoadingRing.Visibility = Visibility.Collapsed;
+        LoadingSkeleton.Visibility = Visibility.Collapsed;
 
         if (!res.IsSuccess || res.Data is null)
         {

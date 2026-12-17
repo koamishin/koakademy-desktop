@@ -237,7 +237,7 @@
                 <ColumnDefinition Width="296" />
             </Grid.ColumnDefinitions>
 
-            <ProgressRing x:Name="LoadingRing" Grid.ColumnSpan="2" Width="36" Height="36" HorizontalAlignment="Center" VerticalAlignment="Center" IsActive="False" Visibility="Collapsed" />
+            <common:SkeletonView x:Name="LoadingSkeleton" Grid.ColumnSpan="2" Padding="20,16,20,24" Canvas.ZIndex="20" Preset="DetailDossier" UseBackdrop="True" Visibility="Collapsed" />
 
             <!-- LEFT MAIN COLUMN: Pinned 5-Item Fluent 2 Workspace Pivot + Focused View Stage -->
             <Grid Grid.Column="0">
@@ -1005,7 +1005,10 @@
                                             Padding="10"
                                             HorizontalScrollBarVisibility="Disabled"
                                             VerticalScrollBarVisibility="Auto">
-                                            <Grid x:Name="EnrolledClassesListPanel" ColumnSpacing="8" RowSpacing="8" />
+                                            <StackPanel Spacing="8">
+                                                <common:SkeletonView x:Name="ScheduleLoadingSkeleton" Preset="CompactCards" RowCount="5" Visibility="Collapsed" />
+                                                <Grid x:Name="EnrolledClassesListPanel" ColumnSpacing="8" RowSpacing="8" />
+                                            </StackPanel>
                                         </ScrollViewer>
                                     </Grid>
                                 </Border>

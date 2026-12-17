@@ -683,31 +683,14 @@ public sealed partial class ReportsPage : Page
     private void RenderLoadingPlaceholder(string tab)
     {
         TabContentHost.Children.Clear();
-        var label = tab switch
+        var preset = string.Equals(tab, "regulatory", StringComparison.OrdinalIgnoreCase)
+            ? SkeletonPreset.ReportsRegulatory
+            : SkeletonPreset.ReportsAnalytics;
+        TabContentHost.Children.Add(new SkeletonView
         {
-            "financial" => "Loading financial audit totals, receivables aging, and cashier mix…",
-            "academic" => "Loading program enrollment matrix and faculty grade release compliance…",
-            "consolidated" => "Loading multi-campus institutional enrollment rollup…",
-            _ => "Loading CHED regulatory catalog, data quality pre-flight, and export queue…",
-        };
-
-        var panel = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 12,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 28, 0, 28),
-        };
-        panel.Children.Add(new ProgressRing { Width = 18, Height = 18, IsActive = true });
-        panel.Children.Add(new TextBlock
-        {
-            Text = label,
-            FontSize = 13,
-            Foreground = BrushOf("TextFillColorSecondaryBrush"),
-            VerticalAlignment = VerticalAlignment.Center,
+            Preset = preset,
+            Visibility = Visibility.Visible,
         });
-
-        TabContentHost.Children.Add(CreateCardBorder(new Thickness(20, 16, 20, 16), panel));
     }
 
     // =========================================================================

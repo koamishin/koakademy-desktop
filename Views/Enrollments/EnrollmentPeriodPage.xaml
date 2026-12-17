@@ -3,6 +3,7 @@
     x:Class="KoAkademyDesktop.Views.Enrollments.EnrollmentPeriodPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:common="using:KoAkademyDesktop.Views.Common"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
@@ -67,6 +68,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- LEFT STRUCTURED FLUENT SETTINGS CARDS -->
+            <common:SkeletonView x:Name="PeriodLoadingSkeleton" Grid.ColumnSpan="2" Padding="24,16,24,24" Canvas.ZIndex="20" Preset="FormTwoColumn" UseBackdrop="True" Visibility="Collapsed" />
             <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
                 <StackPanel Padding="24,16,20,24" Spacing="14">
                     <!-- Card 1: Registration Dates -->

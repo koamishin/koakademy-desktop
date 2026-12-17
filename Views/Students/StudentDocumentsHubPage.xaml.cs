@@ -190,8 +190,7 @@ public sealed partial class StudentDocumentsHubPage : Page
     {
         if (_isLoading) return;
         _isLoading = true;
-        LoadingRing.IsActive = true;
-        LoadingRing.Visibility = Visibility.Visible;
+        LoadingSkeleton.Visibility = Visibility.Visible;
 
         try
         {
@@ -229,8 +228,7 @@ public sealed partial class StudentDocumentsHubPage : Page
         finally
         {
             _isLoading = false;
-            LoadingRing.IsActive = false;
-            LoadingRing.Visibility = Visibility.Collapsed;
+            LoadingSkeleton.Visibility = Visibility.Collapsed;
         }
     }
 

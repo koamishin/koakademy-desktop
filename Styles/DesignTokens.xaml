@@ -23,6 +23,8 @@
             <SolidColorBrush x:Key="KoSurfaceSubtleBrush" Color="#0A000000" />
             <SolidColorBrush x:Key="KoHairlineBorderBrush" Color="#12000000" />
             <SolidColorBrush x:Key="KoDrawerBackgroundBrush" Color="#F5F9F9F9" />
+            <SolidColorBrush x:Key="KoSkeletonBaseBrush" Color="#14000000" />
+            <SolidColorBrush x:Key="KoSkeletonStrongBrush" Color="#1F000000" />
 
             <!-- Refined Fluent 2 Semantic Status Tokens (calm, legible, non-neon) -->
             <SolidColorBrush x:Key="KoSuccessBrush" Color="#0F7B0F" />
@@ -72,6 +74,8 @@
             <SolidColorBrush x:Key="KoSurfaceSubtleBrush" Color="#0DFFFFFF" />
             <SolidColorBrush x:Key="KoHairlineBorderBrush" Color="#15FFFFFF" />
             <SolidColorBrush x:Key="KoDrawerBackgroundBrush" Color="#F2262626" />
+            <SolidColorBrush x:Key="KoSkeletonBaseBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="KoSkeletonStrongBrush" Color="#20FFFFFF" />
 
             <!-- Refined Fluent 2 Semantic Status Tokens (calm, legible, non-neon) -->
             <SolidColorBrush x:Key="KoSuccessBrush" Color="#6CCB5F" />

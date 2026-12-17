@@ -189,7 +189,8 @@ public sealed partial class ClassDetailPage : Page
 
     private void SetDossierLoading(bool loading)
     {
-        TopProgressBar.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
+        TopProgressBar.Visibility = loading && _bundle is not null ? Visibility.Visible : Visibility.Collapsed;
+        DossierLoadingSkeleton.Visibility = loading && _bundle is null ? Visibility.Visible : Visibility.Collapsed;
         DossierBody.Visibility = !loading && _bundle is not null ? Visibility.Visible : Visibility.Collapsed;
         SiblingSwitcherPanel.Visibility = !loading && _bundle is not null ? Visibility.Visible : Visibility.Collapsed;
         var hasData = !loading && _bundle is not null;

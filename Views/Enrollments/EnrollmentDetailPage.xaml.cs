@@ -157,11 +157,20 @@ public sealed partial class EnrollmentDetailPage : Page
         if (string.IsNullOrWhiteSpace(_enrollmentId)) return;
 
         UpdateQueueChrome();
-        DetailLoadingRing.IsActive = true;
-        DetailLoadingRing.Visibility = Visibility.Visible;
+        var showSkeleton = _detail is null;
+        if (showSkeleton)
+        {
+            DetailLoadingSkeleton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            DetailLoadingRing.IsActive = true;
+            DetailLoadingRing.Visibility = Visibility.Visible;
+        }
 
         var res = await _service.GetDetailAsync(_enrollmentId);
 
+        DetailLoadingSkeleton.Visibility = Visibility.Collapsed;
         DetailLoadingRing.IsActive = false;
         DetailLoadingRing.Visibility = Visibility.Collapsed;
 

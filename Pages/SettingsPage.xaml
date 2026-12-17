@@ -2102,6 +2102,9 @@
                         </Grid>
                     </Border>
 
+                    <common:SkeletonView x:Name="GradingSettingsLoadingSkeleton" Preset="SettingsRows" RowCount="5" Visibility="Collapsed" />
+
+                    <StackPanel x:Name="GradingContentSections" Spacing="16">
                     <!-- Section 1: Final Grade Release & Student Visibility -->
                     <StackPanel Spacing="6">
                         <TextBlock Style="{StaticResource KoSectionHeaderStyle}" Text="Final Grade Release &amp; Student Visibility" />
@@ -2425,6 +2428,7 @@
                                 Content="Publish New Policy Version"
                                 Style="{StaticResource AccentButtonStyle}" />
                         </StackPanel>
+                    </StackPanel>
                     </StackPanel>
                 </StackPanel>
             </StackPanel>

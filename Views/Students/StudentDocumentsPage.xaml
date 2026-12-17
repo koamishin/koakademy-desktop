@@ -3,6 +3,7 @@
     x:Class="KoAkademyDesktop.Views.Students.StudentDocumentsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:common="using:KoAkademyDesktop.Views.Common"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
@@ -135,7 +136,7 @@
         <!-- 5. Scrollable Studio Body -->
         <ScrollViewer Grid.Row="4" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Padding="20,16,20,32" Spacing="16">
-                <ProgressRing x:Name="LoadingRing" Width="36" Height="36" HorizontalAlignment="Center" IsActive="False" Visibility="Collapsed" />
+                <common:SkeletonView x:Name="LoadingSkeleton" Preset="CardGrid" RowCount="6" Visibility="Collapsed" />
 
                 <!-- TAB 1: Required Checklist (Every card is an Explorer Drag-and-Drop target) -->
                 <StackPanel x:Name="StudioChecklistPanel" Spacing="10" Visibility="Visible">

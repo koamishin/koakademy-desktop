@@ -3,6 +3,7 @@
     x:Class="KoAkademyDesktop.Views.Enrollments.EnrollmentBatchPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:common="using:KoAkademyDesktop.Views.Common"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
@@ -141,7 +142,7 @@
                                 </Grid>
                             </Border>
 
-                            <ProgressRing x:Name="CohortLoadingRing" Width="26" Height="26" Margin="0,20" HorizontalAlignment="Center" IsActive="False" Visibility="Collapsed" />
+                            <common:SkeletonView x:Name="CohortLoadingSkeleton" Padding="12,10" Preset="ListRows" RowCount="5" Visibility="Collapsed" />
                             <StackPanel x:Name="StudentsListPanel" Padding="12,8" Spacing="6" />
                         </StackPanel>
                     </Border>

@@ -71,8 +71,8 @@ public sealed partial class AdministrationPage : Page
         }
         else
         {
-            LoadingRing.IsActive = true;
-            LoadingRing.Visibility = Visibility.Visible;
+            LoadingSkeleton.Visibility = Visibility.Visible;
+            UsersListView.Visibility = Visibility.Collapsed;
             EmptyStateText.Visibility = Visibility.Collapsed;
         }
 
@@ -80,8 +80,8 @@ public sealed partial class AdministrationPage : Page
         if (ct.IsCancellationRequested) return;
 
         SearchProgressBar.Visibility = Visibility.Collapsed;
-        LoadingRing.IsActive = false;
-        LoadingRing.Visibility = Visibility.Collapsed;
+        LoadingSkeleton.Visibility = Visibility.Collapsed;
+        UsersListView.Visibility = Visibility.Visible;
 
         if (!res.IsSuccess)
         {

@@ -216,8 +216,10 @@ public sealed partial class StudentDetailPage : Page
         }
         _isLoading = true;
         _pendingReload = false;
-        LoadingRing.IsActive = true;
-        LoadingRing.Visibility = Visibility.Visible;
+        if (_detail is null)
+        {
+            LoadingSkeleton.Visibility = Visibility.Visible;
+        }
 
         try
         {
@@ -251,8 +253,7 @@ public sealed partial class StudentDetailPage : Page
         finally
         {
             _isLoading = false;
-            LoadingRing.IsActive = false;
-            LoadingRing.Visibility = Visibility.Collapsed;
+            LoadingSkeleton.Visibility = Visibility.Collapsed;
             if (_pendingReload)
             {
                 _pendingReload = false;
@@ -651,6 +652,8 @@ public sealed partial class StudentDetailPage : Page
 
         ScheduleLoadingRing.IsActive = true;
         ScheduleLoadingRing.Visibility = Visibility.Visible;
+        ScheduleLoadingSkeleton.Visibility = Visibility.Visible;
+        EnrolledClassesListPanel.Visibility = Visibility.Collapsed;
         try
         {
             var res = await _studentService.GetTermScheduleClassesAsync(term.Id, term.SchoolYear, term.Semester, ct);
@@ -671,6 +674,8 @@ public sealed partial class StudentDetailPage : Page
             {
                 ScheduleLoadingRing.IsActive = false;
                 ScheduleLoadingRing.Visibility = Visibility.Collapsed;
+                ScheduleLoadingSkeleton.Visibility = Visibility.Collapsed;
+                EnrolledClassesListPanel.Visibility = Visibility.Visible;
             }
         }
     }

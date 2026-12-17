@@ -486,14 +486,13 @@
 
                 <!-- Main Workspace Area (List + Quick Edit Inspector | Cards | Section Rebalancer) -->
                 <Grid Grid.Row="1">
-                    <ProgressRing
-                        x:Name="LoadingRing"
-                        Width="30"
-                        Height="30"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
+                    <common:SkeletonView
+                        x:Name="LoadingSkeleton"
+                        Padding="20,14,20,20"
                         Canvas.ZIndex="20"
-                        IsActive="False"
+                        Preset="TableCard"
+                        RowCount="8"
+                        UseBackdrop="True"
                         Visibility="Collapsed" />
 
                     <!-- Empty State -->
