@@ -51,6 +51,7 @@ public sealed class AppFeedbackService
     public event Action<AppNotificationItem>? NotificationPosted;
     public event Action<AppNotificationItem>? NotificationUpdated;
     public event Action<string>? NotificationDismissed;
+    public event Action? AllNotificationsDismissed;
 
     public string ShowSuccess(
         string title,
@@ -205,6 +206,11 @@ public sealed class AppFeedbackService
         {
             NotificationDismissed?.Invoke(id);
         }
+    }
+
+    public void DismissAll()
+    {
+        AllNotificationsDismissed?.Invoke();
     }
 
     internal void TransitionProgress(

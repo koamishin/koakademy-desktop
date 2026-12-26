@@ -11,7 +11,11 @@
     PrimaryButtonText="Create &amp; Select Student"
     mc:Ignorable="d">
 
-    <Grid MinWidth="440" MaxWidth="500" RowSpacing="10">
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMaxWidth">540</x:Double>
+    </ContentDialog.Resources>
+
+    <Grid MinWidth="460" MaxWidth="500" RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -31,8 +35,21 @@
         </StackPanel>
 
         <ScrollViewer Grid.Row="2" MaxHeight="480" VerticalScrollBarVisibility="Auto">
-            <StackPanel Padding="0,4,4,4" Spacing="12">
-                <TextBlock Style="{StaticResource KoCaptionMutedStyle}" Text="Register a new student record without leaving enrollment intake. Once created, the student is selected automatically." TextWrapping="Wrap" />
+            <StackPanel Padding="0,2,4,4" Spacing="12">
+                <Border
+                    Padding="12,10"
+                    Background="{ThemeResource KoSurfaceSubtleBrush}"
+                    BorderBrush="{ThemeResource KoHairlineBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon FontSize="15" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE8FA;" VerticalAlignment="Center" />
+                        <TextBlock
+                            Style="{StaticResource KoCaptionMutedStyle}"
+                            Text="Register a walk-in student right here — once created, they are automatically selected for enrollment."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
 
             <Grid ColumnSpacing="10">
                 <Grid.ColumnDefinitions>

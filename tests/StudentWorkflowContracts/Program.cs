@@ -1,4 +1,5 @@
 using System.Text.Json;
+using KoAkademyDesktop.Core.Helpers;
 using KoAkademyDesktop.Core.Models;
 using KoAkademyDesktop.Services.Documents;
 
@@ -96,6 +97,48 @@ Check(DocumentRequestUri.Resolve(server, "//other.example.test/api/tor") is null
 Check(DocumentRequestUri.Resolve(server, "http://campus.example.test/api/tor") is null, "An HTTPS document cannot downgrade to HTTP");
 Check(DocumentRequestUri.Resolve(server, "https://campus.example.test:8443/api/tor") is null, "A different port is a different origin");
 Check(DocumentRequestUri.Resolve(server, "https://name@campus.example.test/api/tor") is null, "A document URL cannot include credentials");
+
+// CourseOptionCatalogParser real-world grouping & curriculum year tests
+var realCatalog = new List<CourseOptionDto>
+{
+    new("1", "ACT(2022-2023)LADDERIZED BSIT", "Associate in Computer Technology (Ladderized BSIT) Specialized in Application Development"),
+    new("2", "BARTENDING NC II", "Bartending NC II"),
+    new("3", "BPP-NCII", "Bread & Pastry Production NC II"),
+    new("4", "BSBA (2009 - 2010)", "Bachelor of Science in Business Administration"),
+    new("5", "BSBA (2015 - 2016)", "Bachelor of Science in Business Administration"),
+    new("6", "BSBA (2018 - 2019) ABM", "Bachelor of Science in Business Administration"),
+    new("7", "BSBA (2018 - 2019) NON-ABM", "Bachelor of Science in Business Administration"),
+    new("8", "BSBA (2024 - 2025) ABM", "Bachelor of Science in Business Administration"),
+    new("9", "BSBA (2024 - 2025) NON-ABM", "Bachelor of Science in Business Administration"),
+    new("10", "BSHM (2018 - 2019) ABM", "Bachelor of Science in Hospitality Management"),
+    new("11", "BSHM (2018 - 2019) NON-ABM", "Bachelor of Science in Hospitality Management"),
+    new("12", "BSHM (2024 - 2025) ABM", "Bachelor of Science in Hospitality Management"),
+    new("13", "BSHM (2024 - 2025) NON-ABM", "Bachelor of Science in Hospitality Management"),
+};
+
+var groups = CourseOptionCatalogParser.BuildGroups(realCatalog);
+Check(groups.Count == 5, $"13 real courses consolidate into 5 clean program families (got {groups.Count})");
+
+var bsba = groups.First(g => g.BaseCode == "BSBA");
+Check(bsba.TotalCount == 6, "All 6 BSBA rows consolidate into one BSBA family");
+Check(bsba.YearBuckets.Count == 4, "BSBA organizes into 4 descending curriculum year buckets");
+Check(bsba.YearBuckets[0].YearLabel == "2024–2025" && bsba.YearBuckets[0].IsLatest, "BSBA latest curriculum year 2024–2025 sorts first");
+Check(bsba.YearBuckets[0].Options.Select(o => o.Track).SequenceEqual(["ABM", "NON-ABM"]), "BSBA 2024–2025 preserves ABM and NON-ABM tracks cleanly");
+Check(bsba.YearBuckets[3].YearLabel == "2009–2010" && !bsba.YearBuckets[3].IsLatest, "BSBA legacy 2009–2010 sorts last");
+
+var act = groups.First(g => g.BaseCode == "ACT");
+Check(act.CategoryKey == "associate" && act.LatestYearLabel == "2022–2023", "ACT extracts compact year without spaces and classifies as Associate");
+Check(act.PrimaryOption.Track == "Ladderized BSIT", $"ACT formats track cleanly (got '{act.PrimaryOption.Track}')");
+Check(act.PrimaryOption.Specialization.StartsWith("Specialized in"), "ACT separates specialization subtitle cleanly");
+
+var tesdaOnly = CourseOptionCatalogParser.FilterForStudentType(realCatalog, "tesda");
+Check(tesdaOnly.Count == 2 && tesdaOnly.All(c => c.Id is "2" or "3"), "TESDA filter isolates NC II qualifications even when curriculum_kind is null");
+
+var collegeOnly = CourseOptionCatalogParser.FilterForStudentType(realCatalog, "college");
+Check(collegeOnly.Count == 11 && collegeOnly.All(c => c.Id is not ("2" or "3")), "College filter excludes TESDA NC II qualifications");
+
+var bestDefault = CourseOptionCatalogParser.PickBestDefaultCourse(collegeOnly);
+Check(bestDefault?.Id == "8", $"Best default picks latest BSBA 2024–2025 curriculum instead of legacy 2009–2010 (got {bestDefault?.Code})");
 
 Console.WriteLine($"Passed {checks} student workflow contract checks.");
 

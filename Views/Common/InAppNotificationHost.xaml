@@ -9,10 +9,53 @@
     VerticalAlignment="Bottom"
     mc:Ignorable="d">
     <StackPanel
-        x:Name="ToastStack"
-        Width="396"
-        Margin="0,0,20,16"
+        Width="372"
+        Margin="0,0,20,18"
         HorizontalAlignment="Right"
         VerticalAlignment="Bottom"
-        Spacing="8" />
+        Spacing="8">
+
+        <!-- Compact Clear-All Pill (shown smoothly only when 3+ dismissible toasts are stacked) -->
+        <Button
+            x:Name="ClearAllButton"
+            Height="26"
+            Padding="10,0"
+            HorizontalAlignment="Right"
+            AutomationProperties.Name="Dismiss all notifications"
+            Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
+            BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
+            BorderThickness="1"
+            Click="ClearAllButton_Click"
+            CornerRadius="13"
+            Translation="0,0,24"
+            Visibility="Collapsed">
+            <Button.Shadow>
+                <ThemeShadow />
+            </Button.Shadow>
+            <StackPanel Orientation="Horizontal" Spacing="5">
+                <FontIcon
+                    FontSize="10"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Glyph="&#xE711;" />
+                <TextBlock
+                    x:Name="ClearAllButtonText"
+                    FontSize="11"
+                    FontWeight="SemiBold"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="Dismiss all" />
+            </StackPanel>
+        </Button>
+
+        <StackPanel
+            x:Name="ToastStack"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Bottom"
+            Spacing="8">
+            <StackPanel.ChildrenTransitions>
+                <TransitionCollection>
+                    <RepositionThemeTransition />
+                </TransitionCollection>
+            </StackPanel.ChildrenTransitions>
+        </StackPanel>
+    </StackPanel>
 </UserControl>

@@ -4,6 +4,16 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.0] - 2026-12-26
+
+### Added
+- **Visual Program & Curriculum Picker (`CourseOptionCatalogParser.cs`, `StudentFormPage`)**: Replaced the flat `AutoSuggestBox` + `ComboBox` course dropdown on Student Creation with an inline Fluent 2 Selected Program Card, 1-click sibling track quick-switcher (`ABM` / `NON-ABM`), and a visual grouped Program & Curriculum browser flyout with automatic family grouping, newest-first curriculum sorting, `Latest curricula only` toggle, per-card legacy curriculum expansion, category filter pills (`Degree`, `Associate`, `SHS`, `TESDA`), and instant search.
+- **Dismiss-All Toast Action (`AppFeedbackService.cs`, `InAppNotificationHost`)**: Added `DismissAll()` and a floating `Dismiss all (N)` pill when 3+ dismissible notifications are stacked.
+
+### Changed
+- **Fluent 2 Notification System Redesign (`InAppNotificationHost`, `MainWindow`)**: Redesigned floating in-app toasts with elevated `12px` `ThemeShadow` cards, `28×28` circular semantic icon badges, GPU-accelerated enter/exit and sibling reposition animations, inset `2px` hover-pausing countdown hairlines, swipe-right-to-dismiss with left rubber-band resistance, live theme repainting, and workspace-anchored placement above the status bar. Redesigned the TitleBar Notification Center flyout with unread pill, live connection indicator, native `ToggleButton` category filters, compact relative timestamps with full-date tooltips, independent per-item mark-as-read buttons, and a polished empty state.
+- **Revamped Student Creation Form (`StudentFormPage`, `QuickCreateStudentDialog`)**: Consolidated single-student intake into a horizontal 4-step Fluent 2 studio (`Essentials`, `Family & Demographics`, `Education & Grants`, `Review & Notes`) with a sticky Live Student Card & Intake Checklist rail, drag-and-drop 1×1 photo support, dynamic Student Type adaptation (College/SHS/JHS/Elementary/TESDA), auto-clearing validation warnings, and visual polish on `QuickCreateStudentDialog`.
+
 ## [0.37.0] - 2026-12-17
 
 ### Added

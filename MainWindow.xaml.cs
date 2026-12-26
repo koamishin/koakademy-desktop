@@ -78,6 +78,7 @@ public sealed partial class MainWindow : Window
     private bool _isUpdateDialogOpen;
     private bool _isWindowClosed;
     private string _activeActivityFilter = "all";
+    private string _activeNotificationFilter = "all";
 
     private sealed class WorkspaceTabState
     {
@@ -991,6 +992,7 @@ public sealed partial class MainWindow : Window
         UpdateThemeToggleIcon();
         RefreshTabIconColors();
         RefreshGlobalContextChrome();
+        RefreshNotificationsBadgeAndList();
         if (_isQuickSearchOpen)
         {
             RenderQuickSearchItems(TitleBarSearchBox.Text.Trim());
@@ -2109,87 +2111,362 @@ public sealed partial class MainWindow : Window
     private void RefreshNotificationsBadgeAndList()
     {
         var unreadCount = _notificationService.UnreadCount;
-        var streamLabel = _notificationService.RealtimeState switch
+        var (streamLabel, streamDotKey) = _notificationService.RealtimeState switch
         {
-            RealtimeConnectionState.Connected => "Live realtime",
-            RealtimeConnectionState.Connecting => "Connecting realtime...",
-            RealtimeConnectionState.Reconnecting => "Reconnecting...",
-            _ => "Live alerts",
+            RealtimeConnectionState.Connected => ("Live realtime stream", "KoSuccessBrush"),
+            RealtimeConnectionState.Connecting => ("Connecting realtime...", "KoWarningBrush"),
+            RealtimeConnectionState.Reconnecting => ("Reconnecting · polling active", "KoWarningBrush"),
+            _ => ("Auto-checking every 20s", "TextFillColorTertiaryBrush"),
         };
+
+        NotificationsStreamDot.Fill = BrushOf(streamDotKey);
+
         if (unreadCount > 0)
         {
             NotificationsBadge.Visibility = Visibility.Visible;
             NotificationsBadgeText.Text = unreadCount > 9 ? "9+" : unreadCount.ToString();
-            NotificationsHeaderSubtext.Text = $"{unreadCount} unread {(unreadCount == 1 ? "alert" : "alerts")} · {streamLabel}";
+            NotificationsHeaderCountPill.Visibility = Visibility.Visible;
+            NotificationsHeaderCountText.Text = $"{unreadCount} new";
+            NotificationsHeaderSubtext.Text = streamLabel;
         }
         else
         {
             NotificationsBadge.Visibility = Visibility.Collapsed;
+            NotificationsHeaderCountPill.Visibility = Visibility.Collapsed;
             NotificationsHeaderSubtext.Text = _notificationService.DeliveryModeSummary;
         }
 
-        NotificationsListPanel.Children.Clear();
-        var items = _notificationService.UnreadItems;
-        NotificationsEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        MarkAllReadButton.IsEnabled = items.Count > 0;
+        var allItems = _notificationService.UnreadItems;
+        NotificationsFilterStrip.Visibility = allItems.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (allItems.Count <= 1 && _activeNotificationFilter != "all")
+        {
+            _activeNotificationFilter = "all";
+        }
 
-        foreach (var item in items)
+        SyncNotificationFilterPills(allItems);
+
+        var filtered = _activeNotificationFilter == "all"
+            ? allItems
+            : allItems.Where(n => string.Equals(DesktopNotificationService.ResolveRouteTag(n), _activeNotificationFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        NotificationsListPanel.Children.Clear();
+        MarkAllReadButton.IsEnabled = allItems.Count > 0;
+
+        if (filtered.Count == 0)
+        {
+            NotificationsScrollViewer.Visibility = Visibility.Collapsed;
+            NotificationsEmptyState.Visibility = Visibility.Visible;
+            NotificationsEmptyTitle.Text = allItems.Count == 0 ? "You're all caught up" : "No alerts in this category";
+            NotificationsEmptyText.Text = allItems.Count == 0
+                ? "New enrollments, tuition requests, and student alerts will appear here automatically."
+                : "Switch back to All to view your other unread notifications.";
+            return;
+        }
+
+        NotificationsScrollViewer.Visibility = Visibility.Visible;
+        NotificationsEmptyState.Visibility = Visibility.Collapsed;
+
+        var subtleStyle = Application.Current?.Resources.TryGetValue("KoSubtleButtonStyle", out var styleObj) == true
+            ? styleObj as Style
+            : null;
+
+        foreach (var item in filtered)
         {
             var captured = item;
-            var cardBtn = new Button
+            var routeTag = DesktopNotificationService.ResolveRouteTag(captured);
+            var (glyph, accentKey, softKey, moduleLabel) = ResolveNotificationVisuals(captured, routeTag);
+
+            var cardBorder = new Border
+            {
+                Background = BrushOf("CardBackgroundFillColorDefaultBrush"),
+                BorderBrush = BrushOf("CardStrokeColorDefaultBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(4, 4, 6, 4),
+            };
+
+            var outerGrid = new Grid { ColumnSpacing = 4 };
+            outerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            outerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var mainBtn = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(10, 8, 10, 8),
-                Background = BrushOf("KoSurfaceSubtleBrush"),
-                BorderBrush = BrushOf("KoHairlineBorderBrush"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(7, 6, 6, 6),
+                CornerRadius = new CornerRadius(8),
+                Style = subtleStyle,
             };
 
-            var stack = new StackPanel { Spacing = 2 };
-            var headerRow = new Grid();
-            headerRow.Children.Add(new TextBlock
+            var rowGrid = new Grid { ColumnSpacing = 10 };
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var iconTile = new Border
+            {
+                Width = 32,
+                Height = 32,
+                CornerRadius = new CornerRadius(16),
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 1, 0, 0),
+                Background = BrushOf(softKey),
+                Child = new FontIcon
+                {
+                    Glyph = glyph,
+                    FontSize = 13.5,
+                    Foreground = BrushOf(accentKey),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+
+            var bodyStack = new StackPanel { Spacing = 3 };
+
+            var titleRow = new Grid { ColumnSpacing = 6 };
+            titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var titleText = new TextBlock
             {
                 Text = captured.Title,
                 FontSize = 12.5,
                 FontWeight = FontWeights.SemiBold,
+                Foreground = BrushOf("TextFillColorPrimaryBrush"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 0, 56, 0),
-            });
+            };
+            Grid.SetColumn(titleText, 0);
+            titleRow.Children.Add(titleText);
+
             if (!string.IsNullOrWhiteSpace(captured.CreatedAt))
             {
-                headerRow.Children.Add(new TextBlock
+                var (relativeTime, fullTimeTooltip) = FormatNotificationTimestamp(captured.CreatedAt);
+                var timeRow = new StackPanel
                 {
-                    Text = captured.CreatedAt,
-                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                if (!string.IsNullOrWhiteSpace(fullTimeTooltip))
+                {
+                    ToolTipService.SetToolTip(timeRow, fullTimeTooltip);
+                }
+                timeRow.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse
+                {
+                    Width = 6,
+                    Height = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Fill = BrushOf(accentKey),
+                });
+                timeRow.Children.Add(new TextBlock
+                {
+                    Text = relativeTime,
                     FontSize = 10.5,
                     Foreground = BrushOf("TextFillColorTertiaryBrush"),
                 });
+                Grid.SetColumn(timeRow, 1);
+                titleRow.Children.Add(timeRow);
             }
 
-            stack.Children.Add(headerRow);
-            stack.Children.Add(new TextBlock
-            {
-                Text = captured.Message,
-                FontSize = 11.5,
-                Foreground = BrushOf("TextFillColorSecondaryBrush"),
-                TextWrapping = TextWrapping.Wrap,
-                MaxLines = 2,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
+            bodyStack.Children.Add(titleRow);
 
-            cardBtn.Content = stack;
-            cardBtn.Click += async (_, _) =>
+            if (!string.IsNullOrWhiteSpace(captured.Message))
+            {
+                bodyStack.Children.Add(new TextBlock
+                {
+                    Text = captured.Message,
+                    FontSize = 11.5,
+                    LineHeight = 16,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxLines = 2,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+            }
+
+            var metaRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Margin = new Thickness(0, 2, 0, 0),
+            };
+            metaRow.Children.Add(new TextBlock
+            {
+                Text = moduleLabel,
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = BrushOf(accentKey),
+            });
+            metaRow.Children.Add(new FontIcon
+            {
+                Glyph = "\uE76C",
+                FontSize = 8.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = BrushOf("TextFillColorTertiaryBrush"),
+            });
+            bodyStack.Children.Add(metaRow);
+
+            Grid.SetColumn(iconTile, 0);
+            Grid.SetColumn(bodyStack, 1);
+            rowGrid.Children.Add(iconTile);
+            rowGrid.Children.Add(bodyStack);
+
+            mainBtn.Content = rowGrid;
+            mainBtn.Click += async (_, _) =>
             {
                 NotificationsFlyout.Hide();
-                var route = DesktopNotificationService.ResolveRouteTag(captured);
-                NavigateToTag(route);
+                NavigateToTag(routeTag);
                 await _notificationService.MarkReadAsync(captured.Id);
             };
 
-            NotificationsListPanel.Children.Add(cardBtn);
+            var markReadBtn = new Button
+            {
+                Width = 26,
+                Height = 26,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(13),
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 5, 0, 0),
+                Opacity = 0.65,
+                Style = subtleStyle,
+                Content = new FontIcon
+                {
+                    Glyph = "\uE73E",
+                    FontSize = 11,
+                    Foreground = BrushOf("TextFillColorSecondaryBrush"),
+                },
+            };
+            ToolTipService.SetToolTip(markReadBtn, "Mark as read");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(markReadBtn, $"Mark '{captured.Title}' as read");
+            markReadBtn.Click += async (_, _) =>
+            {
+                markReadBtn.IsEnabled = false;
+                await _notificationService.MarkReadAsync(captured.Id);
+            };
+
+            cardBorder.PointerEntered += (_, _) =>
+            {
+                cardBorder.BorderBrush = BrushOf("ControlStrongStrokeColorDefaultBrush");
+                markReadBtn.Opacity = 1.0;
+            };
+            cardBorder.PointerExited += (_, _) =>
+            {
+                cardBorder.BorderBrush = BrushOf("CardStrokeColorDefaultBrush");
+                markReadBtn.Opacity = 0.65;
+            };
+
+            Grid.SetColumn(mainBtn, 0);
+            Grid.SetColumn(markReadBtn, 1);
+            outerGrid.Children.Add(mainBtn);
+            outerGrid.Children.Add(markReadBtn);
+
+            cardBorder.Child = outerGrid;
+            NotificationsListPanel.Children.Add(cardBorder);
         }
+    }
+
+    private static (string Display, string? FullTooltip) FormatNotificationTimestamp(string raw)
+    {
+        var trimmed = raw.Trim();
+        if (!DateTimeOffset.TryParse(trimmed, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var dto)
+            && !DateTimeOffset.TryParse(trimmed, out dto))
+        {
+            return (trimmed, null);
+        }
+
+        var local = dto.ToLocalTime();
+        var now = DateTimeOffset.Now;
+        var diff = now - local;
+        var fullTooltip = local.ToString("MMM d, yyyy · h:mm tt");
+
+        if (diff.TotalSeconds < 60)
+        {
+            return ("Just now", fullTooltip);
+        }
+
+        if (diff.TotalMinutes < 60)
+        {
+            return ($"{(int)diff.TotalMinutes}m ago", fullTooltip);
+        }
+
+        if (diff.TotalHours < 24 && local.Date == now.Date)
+        {
+            return ($"{(int)diff.TotalHours}h ago", fullTooltip);
+        }
+
+        if (local.Date == now.Date.AddDays(-1))
+        {
+            return ("Yesterday", fullTooltip);
+        }
+
+        return local.Year == now.Year
+            ? (local.ToString("MMM d"), fullTooltip)
+            : (local.ToString("MMM d, yyyy"), fullTooltip);
+    }
+
+    private void SyncNotificationFilterPills(IReadOnlyList<NotificationItemDto> allItems)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["all"] = allItems.Count,
+            ["enrollments"] = allItems.Count(n => DesktopNotificationService.ResolveRouteTag(n) == "enrollments"),
+            ["finance"] = allItems.Count(n => DesktopNotificationService.ResolveRouteTag(n) == "finance"),
+            ["students"] = allItems.Count(n => DesktopNotificationService.ResolveRouteTag(n) == "students"),
+        };
+
+        (Microsoft.UI.Xaml.Controls.Primitives.ToggleButton Btn, string Tag, string BaseLabel)[] buttons =
+        [
+            (NotifFilterAllBtn, "all", "All"),
+            (NotifFilterEnrollBtn, "enrollments", "Enrollments"),
+            (NotifFilterFinanceBtn, "finance", "Finance"),
+            (NotifFilterStudentsBtn, "students", "Students"),
+        ];
+
+        foreach (var (btn, tag, label) in buttons)
+        {
+            var c = counts.GetValueOrDefault(tag, 0);
+            var active = string.Equals(_activeNotificationFilter, tag, StringComparison.OrdinalIgnoreCase);
+            btn.Content = c > 0 && tag != "all" ? $"{label} ({c})" : label;
+            btn.Visibility = tag == "all" || c > 0 || active ? Visibility.Visible : Visibility.Collapsed;
+            btn.IsChecked = active;
+        }
+    }
+
+    private static (string Glyph, string AccentKey, string SoftKey, string ModuleLabel) ResolveNotificationVisuals(
+        NotificationItemDto item,
+        string routeTag)
+    {
+        var sev = (item.NotificationType ?? string.Empty).Trim().ToLowerInvariant();
+        var (accentKey, softKey) = sev switch
+        {
+            "danger" or "error" or "destructive" => ("KoDangerBrush", "KoDangerSoftBrush"),
+            "warning" or "amber" => ("KoWarningBrush", "KoWarningSoftBrush"),
+            "success" or "green" => ("KoSuccessBrush", "KoSuccessSoftBrush"),
+            _ => ("KoInfoBrush", "KoInfoSoftBrush"),
+        };
+
+        return routeTag switch
+        {
+            "finance" => ("\uE8C7", accentKey, softKey, "Finance & Billing"),
+            "enrollments" => ("\uE7BE", accentKey, softKey, "Enrollments"),
+            "students" => (sev is "danger" or "error" or "warning" ? "\uE7BA" : "\uE716", accentKey, softKey, "Students"),
+            "academics" => ("\uE82D", accentKey, softKey, "Classes & Faculty"),
+            _ => ("\uEA8F", accentKey, softKey, "Dashboard"),
+        };
+    }
+
+    private void NotificationFilter_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Microsoft.UI.Xaml.Controls.Primitives.ToggleButton btn && btn.Tag is string tag)
+        {
+            _activeNotificationFilter = tag;
+            RefreshNotificationsBadgeAndList();
+        }
+    }
+
+    private void OpenNotificationSettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        NotificationsFlyout.Hide();
+        NavigateToTag("settings");
     }
 
     private void NotificationsFlyout_Opening(object? sender, object e)

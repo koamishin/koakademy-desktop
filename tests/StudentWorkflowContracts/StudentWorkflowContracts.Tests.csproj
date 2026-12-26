@@ -14,6 +14,7 @@
     <Compile Include="../../Core/Models/DesktopApiModels.cs" Link="DesktopApiModels.cs" />
     <Compile Include="../../Core/Models/EnrollmentManagementModels.cs" Link="EnrollmentManagementModels.cs" />
     <Compile Include="../../Core/Models/StudentManagementModels.cs" Link="StudentManagementModels.cs" />
+    <Compile Include="../../Core/Helpers/CourseOptionCatalogParser.cs" Link="CourseOptionCatalogParser.cs" />
     <Compile Include="../../Services/Documents/DocumentRequestUri.cs" Link="DocumentRequestUri.cs" />
     <Compile Include="../../Services/Documents/DocumentReminderRecipients.cs" Link="DocumentReminderRecipients.cs" />
   </ItemGroup>
