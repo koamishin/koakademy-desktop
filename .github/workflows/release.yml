@@ -101,8 +101,7 @@ jobs:
             throw "The CHANGELOG.md section for $($env:SEMVER) has no release notes."
           }
 
-          # Nest the changelog categories under the release's What's changed heading.
-          $entry = $entry -replace '(?m)^(#{3,5})(?=[ \t])', '$1#'
+          # Keep CHANGELOG.md section headings (### Added, ### Changed, etc.) as-is for clean GitHub release notes.
           $path = Join-Path $env:RUNNER_TEMP "koakademy-version-changelog.md"
           [System.IO.File]::WriteAllText($path, $entry, [System.Text.UTF8Encoding]::new($false))
       - name: Resolve brand metadata & stamp manifests
@@ -465,59 +464,16 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $distDir = Join-Path $PWD "dist"
-          $bt = '`'
-          $checksumLines = Get-Content (Join-Path $distDir "SHA256SUMS.txt")
-          $checksumTable = ($checksumLines | ForEach-Object {
-            $parts = $_ -split '\s+', 2
-            "| ${bt}$($parts[1])${bt} | ${bt}$($parts[0])${bt} |"
-          }) -join "`n"
-
-          if ($env:SIGNING_ENABLED -eq 'true') {
-            $signingSection = @"
-          ### Code Signing Details
-          - **Publisher:** ${bt}$($env:PUBLISHER)${bt}
-          - **Certificate Thumbprint (SHA-1):** ${bt}$($env:THUMBPRINT)${bt}
-          "@
-          } else {
-            $signingSection = @"
-          ### Installation Note
-          - Installers are currently unsigned. If Windows SmartScreen appears, choose **More info → Run anyway** (or verify against the SHA-256 checksums below).
-          "@
-          }
-
           $versionChanges = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP "koakademy-version-changelog.md") -Raw -Encoding utf8
           $notesPath = Join-Path $distDir "release-notes.md"
           $notes = @"
-          ## $($env:APP_NAME) $($env:RELEASE_TAG)
+          $($versionChanges.Trim())
 
-          Native WinUI 3 enterprise administrative workspace by $($env:APP_PUBLISHER) for Windows 10/11 (x64, self-contained .NET + Windows App SDK — no Store or separate runtime install required).
-
-          ### What's changed
-
-          $versionChanges
-
+          ---
           [Full changelog](https://github.com/$($env:REPO)/blob/$($env:GITHUB_SHA)/CHANGELOG.md)
-
-          ### Downloads & Installation
-
-          - **Windows Setup Installer (.exe — Recommended):**
-            Download and run ${bt}$($env:EXE_FILENAME)${bt} ($($env:EXE_SIZE_MB) MB) for a guided install with Start Menu & Desktop shortcuts, per-machine or per-user installation, and automatic in-place upgrades.
-          - **Windows Enterprise Installer (.msi):**
-            Download ${bt}$($env:MSI_FILENAME)${bt} ($($env:MSI_SIZE_MB) MB) for IT, Group Policy (GPO), Microsoft Intune, or silent deployments (${bt}msiexec /i $($env:MSI_FILENAME) /qn${bt}).
-
-          ### Automatic Updates
-          - **In-app Auto-Updater:** Checks GitHub Releases on launch and from **Settings → Server & Updates**, verifies the installer SHA-256 checksum against ${bt}SHA256SUMS.txt${bt}, and launches the verified installer to upgrade in place.
-
-          $signingSection
-
-          ### SHA-256 Checksums
-
-          | File | SHA-256 |
-          | --- | --- |
-          $checksumTable
           "@
 
-          [System.IO.File]::WriteAllText($notesPath, $notes, (New-Object System.Text.UTF8Encoding($false)))
+          [System.IO.File]::WriteAllText($notesPath, $notes.Trim() + "`n", (New-Object System.Text.UTF8Encoding($false)))
 
           $assets = @(
             (Join-Path $distDir $env:EXE_FILENAME),
