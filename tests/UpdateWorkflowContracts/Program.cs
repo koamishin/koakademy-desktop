@@ -83,6 +83,16 @@ var checks = 0;
     Check(deployOnly.Headline == UpdateSummaryFormatter.DefaultFallbackSummary && deployOnly.HasMoreDetails,
         "Deployment-only release notes return fallback summary with HasMoreDetails=true");
 
+    var boilerplateIntroOnly = UpdateSummaryFormatter.Format(
+        "Native WinUI 3 enterprise administrative workspace by Koamishin for Windows 10/11 (x64, self-contained .NET 11).");
+    Check(boilerplateIntroOnly.Headline == UpdateSummaryFormatter.DefaultFallbackSummary && boilerplateIntroOnly.HasMoreDetails,
+        "Generic packaging/tagline intro is filtered out in favor of friendly fallback summary");
+
+    var boilerplatePlusReal = UpdateSummaryFormatter.Format(
+        "Native WinUI 3 enterprise administrative workspace by Koamishin for Windows 10/11 (x64, self-contained .NET 11).\n- Redesigned notification center\n- Compact visual program picker");
+    Check(boilerplatePlusReal.Highlights.SequenceEqual(["Redesigned notification center", "Compact visual program picker"]),
+        "Real highlights are kept cleanly after skipping boilerplate release tagline");
+
     var hugeSb = new StringBuilder(110_000);
     hugeSb.AppendLine("## What's New");
     for (var i = 0; i < 1200; i++)

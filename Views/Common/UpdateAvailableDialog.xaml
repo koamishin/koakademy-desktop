@@ -6,144 +6,109 @@
     AutomationProperties.Name="Update Available"
     CloseButtonText="Later"
     DefaultButton="Primary"
-    PrimaryButtonText="Update">
+    PrimaryButtonText="Update now">
 
     <ContentDialog.Resources>
-        <x:Double x:Key="ContentDialogMaxWidth">520</x:Double>
+        <x:Double x:Key="ContentDialogMaxWidth">500</x:Double>
     </ContentDialog.Resources>
 
-    <StackPanel Width="440" Spacing="14">
-        <!-- Fluent 2 Hero Header Card -->
+    <StackPanel Width="420" Spacing="16">
+        <!-- Clean Fluent 2 Hero Header (no heavy nested border box) -->
+        <Grid ColumnSpacing="14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border
+                x:Name="HeroIconTile"
+                Grid.Column="0"
+                Width="46"
+                Height="46"
+                VerticalAlignment="Center"
+                Background="{ThemeResource KoBrandAccentSoftBrush}"
+                CornerRadius="12">
+                <FontIcon
+                    x:Name="HeroIconGlyph"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    FontSize="20"
+                    Foreground="{ThemeResource KoBrandAccentBrush}"
+                    Glyph="&#xE896;" />
+            </Border>
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Border
+                        x:Name="StatusBadge"
+                        Padding="7,2,7,2"
+                        Background="{ThemeResource KoInfoSoftBrush}"
+                        CornerRadius="10">
+                        <TextBlock
+                            x:Name="StatusBadgeText"
+                            CharacterSpacing="40"
+                            FontSize="10"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource KoInfoBrush}"
+                            Text="UPDATE AVAILABLE" />
+                    </Border>
+                    <TextBlock
+                        x:Name="ReleaseDateText"
+                        VerticalAlignment="Center"
+                        FontSize="11.5"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Visibility="Collapsed" />
+                </StackPanel>
+
+                <TextBlock
+                    x:Name="UpdateDialogHeadlineText"
+                    AutomationProperties.AutomationId="UpdateDialogHeadlineText"
+                    FontSize="18"
+                    FontWeight="SemiBold"
+                    MaxLines="2"
+                    Text="KoAkademy Update"
+                    TextTrimming="CharacterEllipsis"
+                    TextWrapping="Wrap" />
+
+                <TextBlock
+                    x:Name="UpdateDialogVersionText"
+                    AutomationProperties.AutomationId="UpdateDialogVersionText"
+                    FontSize="12.5"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="Upgrading from v0.37.0" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Clean "What's new" Surface -->
         <Border
-            Padding="16,14"
+            Padding="14,12"
             Background="{ThemeResource KoSurfaceSubtleBrush}"
             BorderBrush="{ThemeResource KoHairlineBorderBrush}"
             BorderThickness="1"
             CornerRadius="10">
-            <Grid ColumnSpacing="14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-
-                <Border
-                    Grid.Column="0"
-                    Width="40"
-                    Height="40"
-                    VerticalAlignment="Top"
-                    Background="{ThemeResource KoBrandAccentSoftBrush}"
-                    CornerRadius="9">
-                    <FontIcon
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        FontSize="18"
-                        Foreground="{ThemeResource KoBrandAccentBrush}"
-                        Glyph="&#xE896;" />
-                </Border>
-
-                <StackPanel Grid.Column="1" Spacing="6">
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel
-                            Grid.Column="0"
-                            Orientation="Horizontal"
-                            Spacing="8"
-                            VerticalAlignment="Center">
-                            <Border
-                                Padding="7,2,7,3"
-                                Background="{ThemeResource KoInfoSoftBrush}"
-                                CornerRadius="4">
-                                <TextBlock
-                                    CharacterSpacing="50"
-                                    FontSize="10.5"
-                                    FontWeight="SemiBold"
-                                    Foreground="{ThemeResource KoInfoBrush}"
-                                    Text="NEW UPDATE" />
-                            </Border>
-                            <TextBlock
-                                x:Name="ReleaseDateText"
-                                VerticalAlignment="Center"
-                                FontSize="11.5"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Visibility="Collapsed" />
-                        </StackPanel>
-
-                        <Border
-                            Grid.Column="1"
-                            Padding="8,3"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Background="{ThemeResource KoSurfaceCardBrush}"
-                            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="4">
-                            <TextBlock
-                                x:Name="AssetSizeBadgeText"
-                                Style="{StaticResource KoMonoTextStyle}"
-                                FontSize="11"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="EXE" />
-                        </Border>
-                    </Grid>
-
-                    <TextBlock
-                        x:Name="UpdateDialogHeadlineText"
-                        AutomationProperties.AutomationId="UpdateDialogHeadlineText"
-                        FontSize="16"
-                        FontWeight="SemiBold"
-                        MaxLines="2"
-                        Text="KoAkademy Update"
-                        TextTrimming="CharacterEllipsis"
-                        TextWrapping="Wrap" />
-
-                    <Border
-                        Padding="8,3"
-                        HorizontalAlignment="Left"
-                        Background="{ThemeResource KoSurfaceCardBrush}"
-                        BorderBrush="{ThemeResource KoHairlineBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="4">
-                        <TextBlock
-                            x:Name="UpdateDialogVersionText"
-                            AutomationProperties.AutomationId="UpdateDialogVersionText"
-                            Style="{StaticResource KoMonoTextStyle}"
-                            FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="v0.1.0  →  v0.2.0" />
-                    </Border>
-                </StackPanel>
-            </Grid>
-        </Border>
-
-        <!-- Concise Highlights Card -->
-        <Border
-            Padding="14,12"
-            Background="{ThemeResource KoSurfaceCardBrush}"
-            BorderBrush="{ThemeResource KoHairlineBorderBrush}"
-            BorderThickness="1"
-            CornerRadius="8">
-            <StackPanel Spacing="10">
+            <StackPanel Spacing="9">
                 <Grid>
                     <TextBlock
                         VerticalAlignment="Center"
                         FontSize="12"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="Highlights" />
+                        Text="What's new" />
                     <HyperlinkButton
                         x:Name="ViewReleaseNotesButton"
-                        Padding="4,2"
+                        Padding="4,1"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="ViewReleaseNotesButton"
-                        AutomationProperties.Name="Release notes"
+                        AutomationProperties.Name="View release notes"
                         Click="ViewReleaseNotesButton_Click"
-                        Content="Release notes"
-                        FontSize="11.5" />
+                        FontSize="11.5"
+                        Foreground="{ThemeResource KoBrandAccentTextBrush}">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="Release notes" />
+                            <FontIcon FontSize="9.5" Glyph="&#xE8A7;" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </HyperlinkButton>
                 </Grid>
 
                 <StackPanel
@@ -154,35 +119,97 @@
             </StackPanel>
         </Border>
 
-        <!-- Download & Verification Progress -->
-        <StackPanel
+        <!-- Live Update Progress Experience (3-step tracker + bar + live speed/ETA) -->
+        <Border
             x:Name="UpdateProgressPanel"
+            Padding="14,12"
             AutomationProperties.AutomationId="UpdateProgressPanel"
             AutomationProperties.Name="Update Progress"
-            Spacing="6"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="10"
             Visibility="Collapsed">
-            <Grid>
-                <TextBlock
-                    x:Name="ProgressStageText"
-                    FontSize="12"
-                    FontWeight="SemiBold"
-                    Text="Preparing download..." />
-                <TextBlock
-                    x:Name="ProgressPercentText"
-                    HorizontalAlignment="Right"
-                    Style="{StaticResource KoMonoTextStyle}"
-                    FontSize="11.5"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="0%" />
-            </Grid>
-            <ProgressBar
-                x:Name="DownloadProgressBar"
-                Maximum="100"
-                Minimum="0"
-                Value="0" />
-        </StackPanel>
+            <StackPanel Spacing="10">
+                <!-- 3-Step Friendly Stage Tracker -->
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-        <!-- Status / Error Message -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <Border x:Name="StepDownloadDot" Width="18" Height="18" CornerRadius="9" Background="{ThemeResource KoBrandAccentSoftBrush}">
+                            <TextBlock x:Name="StepDownloadIcon" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource KoBrandAccentBrush}" Text="1" />
+                        </Border>
+                        <TextBlock x:Name="StepDownloadLabel" VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Text="Download" />
+                    </StackPanel>
+
+                    <Border Grid.Column="1" Height="1" VerticalAlignment="Center" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <Border x:Name="StepVerifyDot" Width="18" Height="18" CornerRadius="9" Background="{ThemeResource KoSurfaceSubtleBrush}">
+                            <TextBlock x:Name="StepVerifyIcon" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="2" />
+                        </Border>
+                        <TextBlock x:Name="StepVerifyLabel" VerticalAlignment="Center" FontSize="11.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="Verify" />
+                    </StackPanel>
+
+                    <Border Grid.Column="3" Height="1" VerticalAlignment="Center" Background="{ThemeResource KoHairlineBorderBrush}" />
+
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <Border x:Name="StepInstallDot" Width="18" Height="18" CornerRadius="9" Background="{ThemeResource KoSurfaceSubtleBrush}">
+                            <TextBlock x:Name="StepInstallIcon" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="3" />
+                        </Border>
+                        <TextBlock x:Name="StepInstallLabel" VerticalAlignment="Center" FontSize="11.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="Install" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Primary Stage Label + Percentage -->
+                <Grid>
+                    <TextBlock
+                        x:Name="ProgressStageText"
+                        FontSize="12.5"
+                        FontWeight="SemiBold"
+                        Text="Connecting to update server…" />
+                    <TextBlock
+                        x:Name="ProgressPercentText"
+                        HorizontalAlignment="Right"
+                        FontSize="12.5"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource KoBrandAccentTextBrush}"
+                        Text="0%" />
+                </Grid>
+
+                <!-- Crisp Progress Bar -->
+                <ProgressBar
+                    x:Name="DownloadProgressBar"
+                    Height="6"
+                    CornerRadius="3"
+                    Maximum="100"
+                    Minimum="0"
+                    Value="0" />
+
+                <!-- Friendly Live Stats (MB downloaded + speed / ETA) -->
+                <Grid>
+                    <TextBlock
+                        x:Name="ProgressBytesText"
+                        FontSize="11"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="Preparing download…" />
+                    <TextBlock
+                        x:Name="ProgressEtaText"
+                        HorizontalAlignment="Right"
+                        FontSize="11"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Text="" />
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- Friendly Status / Error Message -->
         <InfoBar
             x:Name="UpdateDialogStatusBar"
             AutomationProperties.AutomationId="UpdateDialogStatusBar"
@@ -191,16 +218,31 @@
             IsOpen="False"
             Severity="Informational" />
 
-        <!-- Subtle Secondary Utility Row -->
-        <HyperlinkButton
-            x:Name="SkipVersionButton"
-            Padding="0,2"
-            HorizontalAlignment="Left"
-            AutomationProperties.AutomationId="SkipVersionButton"
-            AutomationProperties.Name="Skip this version"
-            Click="SkipVersionButton_Click"
-            Content="Skip this version"
-            FontSize="11.5"
-            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <!-- Subtle Reassuring Footer Row -->
+        <Grid ColumnSpacing="8">
+            <StackPanel
+                x:Name="AutoRestartHint"
+                Orientation="Horizontal"
+                Spacing="6"
+                VerticalAlignment="Center">
+                <FontIcon FontSize="11.5" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE72C;" VerticalAlignment="Center" />
+                <TextBlock
+                    FontSize="11"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    Text="App restarts automatically when ready" />
+            </StackPanel>
+
+            <HyperlinkButton
+                x:Name="SkipVersionButton"
+                Padding="4,1"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                AutomationProperties.AutomationId="SkipVersionButton"
+                AutomationProperties.Name="Skip this version"
+                Click="SkipVersionButton_Click"
+                Content="Skip this version"
+                FontSize="11"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Grid>
     </StackPanel>
 </ContentDialog>

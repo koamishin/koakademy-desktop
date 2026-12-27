@@ -340,9 +340,19 @@ public static partial class UpdateSummaryFormatter
     private static bool IsBoilerplateLine(string rawLine)
     {
         var cleaned = CleanInlineMarkdown(rawLine);
-        return cleaned.StartsWith("Full Changelog:", StringComparison.OrdinalIgnoreCase)
+        if (cleaned.StartsWith("Full Changelog:", StringComparison.OrdinalIgnoreCase)
             || cleaned.StartsWith("SHA256:", StringComparison.OrdinalIgnoreCase)
-            || cleaned.StartsWith("SHA-256:", StringComparison.OrdinalIgnoreCase);
+            || cleaned.StartsWith("SHA-256:", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Skip generic repo/packaging descriptions that sometimes appear at the top of GitHub releases.
+        return cleaned.Contains("self-contained .NET", StringComparison.OrdinalIgnoreCase)
+            || (cleaned.Contains("Native WinUI 3", StringComparison.OrdinalIgnoreCase)
+                && cleaned.Contains("administrative workspace", StringComparison.OrdinalIgnoreCase))
+            || cleaned.StartsWith("Install via ", StringComparison.OrdinalIgnoreCase)
+            || cleaned.StartsWith("Download the ", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string StripPrefixesAndMarkdown(string rawLine)

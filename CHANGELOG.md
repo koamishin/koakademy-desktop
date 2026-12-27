@@ -4,6 +4,12 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.39.0] - 2026-12-27
+
+### Changed
+- **Revamped Windows Updater Dialog (`UpdateAvailableDialog`)**: Replaced nested gray boxes, raw filename labels, and monospace version badges with a clean Fluent 2 header, plain-language metadata subtitle (`From vX.Y.Z · Date · Size`), `What's new` section with an explicit `Release notes` link, 3-step live progress tracker (`Download` → `Verify` → `Install`), live MB downloaded/speed/ETA readout, state-aware buttons (`Update now`, `Downloading…`, `Cancel download`, single `Done` button on completion), and an auto-restart hint.
+- **Friendlier Update Progress & Highlight Filtering (`AppUpdateService`, `UpdateSummaryFormatter`)**: Replaced raw installer filenames and SHA-256 jargon with concise human-readable stages (`Connecting to update server…`, `Downloading update…`, `Verifying update…`), throttled progress updates for smoother rendering, and filtered generic packaging/tagline boilerplate from release note highlights.
+
 ## [0.38.0] - 2026-12-26
 
 ### Added

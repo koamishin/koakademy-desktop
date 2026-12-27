@@ -222,7 +222,7 @@ public sealed class AppUpdateService : IAppUpdateService
 
         try
         {
-            progress?.Report(new UpdateDownloadProgress(0, release.InstallerSizeBytes > 0 ? release.InstallerSizeBytes : null, 0, "Connecting to GitHub Releases..."));
+            progress?.Report(new UpdateDownloadProgress(0, release.InstallerSizeBytes > 0 ? release.InstallerSizeBytes : null, 0, "Connecting to update server…"));
 
             using var client = CreateClient(timeoutMinutes: 15);
             using var response = await client.GetAsync(downloadUri, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -232,7 +232,7 @@ public sealed class AppUpdateService : IAppUpdateService
                 return new UpdateInstallResult(
                     IsSuccess: false,
                     RequiresManualInstallerCompletion: false,
-                    Message: $"Installer download failed (HTTP {(int)response.StatusCode}).");
+                    Message: $"Could not download the update right now (HTTP {(int)response.StatusCode}). Please try again later.");
             }
 
             var totalBytes = response.Content.Headers.ContentLength ?? (release.InstallerSizeBytes > 0 ? release.InstallerSizeBytes : null);
@@ -243,19 +243,26 @@ public sealed class AppUpdateService : IAppUpdateService
                 var buffer = new byte[81920];
                 long received = 0;
                 int read;
+                var lastReportTick = 0L;
                 while ((read = await source.ReadAsync(buffer, ct)) > 0)
                 {
                     await destination.WriteAsync(buffer.AsMemory(0, read), ct);
                     received += read;
-                    double? pct = totalBytes is > 0 ? Math.Min(100.0, received * 100.0 / totalBytes.Value) : null;
-                    progress?.Report(new UpdateDownloadProgress(received, totalBytes, pct, $"Downloading {safeFileName}..."));
+                    var nowTick = Environment.TickCount64;
+                    var isComplete = totalBytes is > 0 && received >= totalBytes.Value;
+                    if (isComplete || nowTick - lastReportTick >= 80)
+                    {
+                        lastReportTick = nowTick;
+                        double? pct = totalBytes is > 0 ? Math.Min(100.0, received * 100.0 / totalBytes.Value) : null;
+                        progress?.Report(new UpdateDownloadProgress(received, totalBytes, pct, "Downloading update…"));
+                    }
                 }
             }
 
             File.Move(tempPath, localPath, overwrite: true);
 
             // Cryptographic SHA-256 verification before launching or deploying.
-            progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Verifying SHA-256 integrity checksum..."));
+            progress?.Report(new UpdateDownloadProgress(totalBytes ?? 0, totalBytes, 100, "Verifying update…"));
             var expectedHash = release.ExpectedSha256;
             if (string.IsNullOrWhiteSpace(expectedHash)
                 && !string.IsNullOrWhiteSpace(release.ChecksumsDownloadUrl)

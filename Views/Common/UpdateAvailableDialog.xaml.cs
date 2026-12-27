@@ -2,6 +2,7 @@ using System.Diagnostics;
 using KoAkademyDesktop.Core.Branding;
 using KoAkademyDesktop.Services.Theming;
 using KoAkademyDesktop.Services.Updates;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -15,8 +16,10 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
     private readonly UpdateReleaseInfo _release;
     private readonly List<Ellipse> _highlightBullets = [];
     private CancellationTokenSource? _downloadCts;
+    private Stopwatch? _downloadTimer;
     private bool _isInstalling;
     private bool _isUnloaded;
+    private int _currentStageIndex; // 0 = idle/download, 1 = verify, 2 = install, 3 = done
 
     public bool SkippedVersion { get; private set; }
 
@@ -33,26 +36,27 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
         UpdateDialogHeadlineText.Text = headline;
         AutomationProperties.SetName(UpdateDialogHeadlineText, headline);
 
-        var versionTransition = $"v{updateService.CurrentVersionDisplay}  →  v{release.VersionString}";
-        UpdateDialogVersionText.Text = versionTransition;
-        AutomationProperties.SetName(UpdateDialogVersionText, versionTransition);
-
+        // Friendly single-line metadata subtitle instead of developer monospace pills
+        var metaParts = new List<string> { $"From v{updateService.CurrentVersionDisplay}" };
         if (release.PublishedAt is not null)
         {
+            metaParts.Add(release.PublishedAt.Value.ToLocalTime().ToString("MMM d, yyyy"));
             ReleaseDateText.Text = release.PublishedAt.Value.ToLocalTime().ToString("MMM d, yyyy");
-            ReleaseDateText.Visibility = Visibility.Visible;
+            ReleaseDateText.Visibility = Visibility.Collapsed;
         }
-
-        var installerKind = ResolveInstallerKind(release.InstallerAssetName);
-        AssetSizeBadgeText.Text = release.InstallerSizeBytes > 0
-            ? $"{installerKind} · {AppUpdateService.FormatBytes(release.InstallerSizeBytes)}"
-            : installerKind;
+        if (release.InstallerSizeBytes > 0)
+        {
+            metaParts.Add(AppUpdateService.FormatBytes(release.InstallerSizeBytes));
+        }
+        var versionSubtitle = string.Join("  ·  ", metaParts);
+        UpdateDialogVersionText.Text = versionSubtitle;
+        AutomationProperties.SetName(UpdateDialogVersionText, versionSubtitle);
 
         RenderConciseHighlights(release.ReleaseNotes);
 
         if (string.IsNullOrWhiteSpace(release.InstallerDownloadUrl) && !release.IsSimulated)
         {
-            PrimaryButtonText = "Open Download Page";
+            PrimaryButtonText = "Open download page";
         }
 
         if (string.IsNullOrWhiteSpace(release.HtmlUrl))
@@ -76,11 +80,13 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
         }
 
         RefreshHighlightBulletBrushes();
+        ApplyStageVisuals(_currentStageIndex);
     }
 
     private void UpdateAvailableDialog_ActualThemeChanged(FrameworkElement sender, object args)
     {
         RefreshHighlightBulletBrushes();
+        ApplyStageVisuals(_currentStageIndex);
     }
 
     private void UpdateAvailableDialog_Unloaded(object sender, RoutedEventArgs e)
@@ -132,8 +138,8 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
 
             var dot = new Ellipse
             {
-                Width = 5,
-                Height = 5,
+                Width = 6,
+                Height = 6,
                 Margin = new Thickness(0, 6.5, 0, 0),
                 VerticalAlignment = VerticalAlignment.Top,
                 Fill = accentBrush,
@@ -144,6 +150,7 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
             {
                 Text = highlight,
                 FontSize = 12.5,
+                LineHeight = 18,
                 TextWrapping = TextWrapping.Wrap,
                 IsTextSelectionEnabled = true,
             };
@@ -157,30 +164,40 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
         }
     }
 
-    private static string ResolveInstallerKind(string? assetName)
+    private void ApplyStageVisuals(int stageIndex)
     {
-        if (string.IsNullOrWhiteSpace(assetName))
-        {
-            return "Installer";
-        }
+        _currentStageIndex = stageIndex;
+        ApplyStepNode(StepDownloadDot, StepDownloadIcon, StepDownloadLabel, "1", stageIndex, stepOrder: 0);
+        ApplyStepNode(StepVerifyDot, StepVerifyIcon, StepVerifyLabel, "2", stageIndex, stepOrder: 1);
+        ApplyStepNode(StepInstallDot, StepInstallIcon, StepInstallLabel, "3", stageIndex, stepOrder: 2);
+    }
 
-        if (assetName.EndsWith(".msix", StringComparison.OrdinalIgnoreCase)
-            || assetName.EndsWith(".msixbundle", StringComparison.OrdinalIgnoreCase))
+    private void ApplyStepNode(Border dot, TextBlock icon, TextBlock label, string number, int currentStage, int stepOrder)
+    {
+        if (currentStage > stepOrder)
         {
-            return "MSIX";
+            dot.Background = ThemeBrushHelper.GetBrush(this, "KoSuccessSoftBrush");
+            icon.Text = "✓";
+            icon.Foreground = ThemeBrushHelper.GetBrush(this, "KoSuccessBrush");
+            label.FontWeight = FontWeights.Normal;
+            label.Foreground = ThemeBrushHelper.GetBrush(this, "KoSuccessBrush");
         }
-
-        if (assetName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+        else if (currentStage == stepOrder)
         {
-            return "MSI";
+            dot.Background = ThemeBrushHelper.GetBrush(this, "KoBrandAccentSoftBrush");
+            icon.Text = number;
+            icon.Foreground = ThemeBrushHelper.GetBrush(this, "KoBrandAccentBrush");
+            label.FontWeight = FontWeights.SemiBold;
+            label.Foreground = ThemeBrushHelper.GetBrush(this, "TextFillColorPrimaryBrush");
         }
-
-        if (assetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        else
         {
-            return "EXE";
+            dot.Background = ThemeBrushHelper.GetBrush(this, "KoSurfaceSubtleBrush");
+            icon.Text = number;
+            icon.Foreground = ThemeBrushHelper.GetBrush(this, "TextFillColorTertiaryBrush");
+            label.FontWeight = FontWeights.Normal;
+            label.Foreground = ThemeBrushHelper.GetBrush(this, "TextFillColorTertiaryBrush");
         }
-
-        return "Installer";
     }
 
     private async void UpdateAvailableDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
@@ -198,15 +215,25 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
         }
 
         _isInstalling = true;
+        _downloadTimer = Stopwatch.StartNew();
         IsPrimaryButtonEnabled = false;
+        PrimaryButtonText = "Downloading…";
         SkipVersionButton.Visibility = Visibility.Collapsed;
-        CloseButtonText = "Cancel";
+        CloseButtonText = "Cancel download";
         UpdateProgressPanel.Visibility = Visibility.Visible;
-        ProgressStageText.Text = "Preparing download...";
+        ProgressStageText.Text = "Connecting to update server…";
         ProgressPercentText.Text = "0%";
-        DownloadProgressBar.IsIndeterminate = false;
+        ProgressBytesText.Text = _release.InstallerSizeBytes > 0
+            ? $"0 MB of {AppUpdateService.FormatBytes(_release.InstallerSizeBytes)}"
+            : "Preparing download…";
+        ProgressEtaText.Text = string.Empty;
+        DownloadProgressBar.IsIndeterminate = true;
         DownloadProgressBar.Value = 0;
         UpdateDialogStatusBar.IsOpen = false;
+        StatusBadge.Background = ThemeBrushHelper.GetBrush(this, "KoInfoSoftBrush");
+        StatusBadgeText.Foreground = ThemeBrushHelper.GetBrush(this, "KoInfoBrush");
+        StatusBadgeText.Text = "UPDATING";
+        ApplyStageVisuals(0);
 
         var cts = new CancellationTokenSource();
         _downloadCts = cts;
@@ -217,7 +244,60 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
                 return;
             }
 
-            ProgressStageText.Text = update.Stage;
+            var stageLower = (update.Stage ?? string.Empty).ToLowerInvariant();
+            if (stageLower.Contains("install") || stageLower.Contains("relaunch") || stageLower.Contains("restart"))
+            {
+                ApplyStageVisuals(2);
+                PrimaryButtonText = "Installing…";
+                ProgressStageText.Text = "Starting installer…";
+                ProgressBytesText.Text = "Almost done";
+                ProgressEtaText.Text = string.Empty;
+            }
+            else if (stageLower.Contains("verif") || stageLower.Contains("checksum") || stageLower.Contains("sha"))
+            {
+                ApplyStageVisuals(1);
+                PrimaryButtonText = "Verifying…";
+                ProgressStageText.Text = "Verifying update…";
+                ProgressBytesText.Text = "Checking file integrity";
+                ProgressEtaText.Text = string.Empty;
+                DownloadProgressBar.IsIndeterminate = true;
+                ProgressPercentText.Text = "100%";
+                return;
+            }
+            else
+            {
+                ApplyStageVisuals(0);
+                PrimaryButtonText = "Downloading…";
+                ProgressStageText.Text = stageLower.Contains("connect") ? "Connecting to update server…" : "Downloading update…";
+
+                if (update.TotalBytes is > 0)
+                {
+                    ProgressBytesText.Text = $"{AppUpdateService.FormatBytes(update.BytesReceived)} of {AppUpdateService.FormatBytes(update.TotalBytes.Value)}";
+                }
+                else if (update.BytesReceived > 0)
+                {
+                    ProgressBytesText.Text = $"{AppUpdateService.FormatBytes(update.BytesReceived)} downloaded";
+                }
+
+                // Friendly live speed & ETA readout once transfer starts
+                var elapsedSec = _downloadTimer?.Elapsed.TotalSeconds ?? 0;
+                if (elapsedSec > 0.6 && update.BytesReceived > 64 * 1024)
+                {
+                    var bytesPerSec = update.BytesReceived / elapsedSec;
+                    var speedLabel = $"{AppUpdateService.FormatBytes((long)bytesPerSec)}/s";
+                    if (update.TotalBytes is > 0 && update.TotalBytes.Value > update.BytesReceived && bytesPerSec > 1024)
+                    {
+                        var remainingSec = (update.TotalBytes.Value - update.BytesReceived) / bytesPerSec;
+                        var etaLabel = FormatEta(remainingSec);
+                        ProgressEtaText.Text = $"{speedLabel} · {etaLabel}";
+                    }
+                    else
+                    {
+                        ProgressEtaText.Text = speedLabel;
+                    }
+                }
+            }
+
             if (update.Percentage is double pct)
             {
                 DownloadProgressBar.IsIndeterminate = false;
@@ -227,7 +307,7 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
             else
             {
                 DownloadProgressBar.IsIndeterminate = true;
-                ProgressPercentText.Text = AppUpdateService.FormatBytes(update.BytesReceived);
+                ProgressPercentText.Text = string.Empty;
             }
         });
 
@@ -247,6 +327,7 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
         finally
         {
             _isInstalling = false;
+            _downloadTimer?.Stop();
             if (ReferenceEquals(_downloadCts, cts))
             {
                 _downloadCts = null;
@@ -261,24 +342,36 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
 
         if (result.IsSuccess)
         {
+            ApplyStageVisuals(3);
+            HeroIconTile.Background = ThemeBrushHelper.GetBrush(this, "KoSuccessSoftBrush");
+            HeroIconGlyph.Foreground = ThemeBrushHelper.GetBrush(this, "KoSuccessBrush");
+            HeroIconGlyph.Glyph = "\uE73E";
+            StatusBadge.Background = ThemeBrushHelper.GetBrush(this, "KoSuccessSoftBrush");
+            StatusBadgeText.Foreground = ThemeBrushHelper.GetBrush(this, "KoSuccessBrush");
+            StatusBadgeText.Text = result.ShouldExitApp ? "RESTARTING" : "INSTALLED";
+
             UpdateDialogStatusBar.Severity = InfoBarSeverity.Success;
             UpdateDialogStatusBar.Title = result.ShouldExitApp
-                ? "Restarting to Apply Update"
+                ? "Ready to restart"
                 : result.RequiresManualInstallerCompletion
-                    ? "Installer Launched"
-                    : "Update Installed";
+                    ? "Installer launched"
+                    : "Update installed";
             UpdateDialogStatusBar.Message = result.Message;
             UpdateDialogStatusBar.IsOpen = true;
 
             if (result.ShouldExitApp)
             {
-                ProgressStageText.Text = "Closing app for silent update...";
+                ProgressStageText.Text = "Restarting to finish update…";
+                ProgressBytesText.Text = $"{BrandConfig.AppName} will reopen automatically";
+                ProgressEtaText.Text = string.Empty;
                 DownloadProgressBar.IsIndeterminate = true;
                 ProgressPercentText.Text = string.Empty;
                 IsPrimaryButtonEnabled = false;
+                PrimaryButtonText = "Restarting…";
                 SkipVersionButton.Visibility = Visibility.Collapsed;
-                CloseButtonText = "Restarting...";
-                await Task.Delay(350);
+                CloseButtonText = "Please wait";
+                IsSecondaryButtonEnabled = false;
+                await Task.Delay(400);
                 if (App.MainWindowInstance is not null)
                 {
                     App.MainWindowInstance.ExitApplicationExplicitly();
@@ -294,7 +387,12 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
             DownloadProgressBar.IsIndeterminate = false;
             DownloadProgressBar.Value = 100;
             ProgressPercentText.Text = "100%";
-            ProgressStageText.Text = "Complete";
+            ProgressStageText.Text = "Update complete";
+            ProgressBytesText.Text = "You're all set";
+            ProgressEtaText.Text = string.Empty;
+            AutoRestartHint.Visibility = Visibility.Collapsed;
+            PrimaryButtonText = string.Empty;
+            IsPrimaryButtonEnabled = false;
             CloseButtonText = "Done";
         }
         else if (result.IsCancelled)
@@ -303,13 +401,18 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
             DownloadProgressBar.IsIndeterminate = false;
             DownloadProgressBar.Value = 0;
             ProgressPercentText.Text = "0%";
+            ProgressEtaText.Text = string.Empty;
+            PrimaryButtonText = "Update now";
             IsPrimaryButtonEnabled = true;
             SkipVersionButton.Visibility = Visibility.Visible;
             CloseButtonText = "Later";
+            StatusBadge.Background = ThemeBrushHelper.GetBrush(this, "KoInfoSoftBrush");
+            StatusBadgeText.Foreground = ThemeBrushHelper.GetBrush(this, "KoInfoBrush");
+            StatusBadgeText.Text = "UPDATE AVAILABLE";
 
             UpdateDialogStatusBar.Severity = InfoBarSeverity.Informational;
-            UpdateDialogStatusBar.Title = "Update Cancelled";
-            UpdateDialogStatusBar.Message = "Update download cancelled.";
+            UpdateDialogStatusBar.Title = "Download paused";
+            UpdateDialogStatusBar.Message = "You can start the update again anytime.";
             UpdateDialogStatusBar.IsOpen = true;
         }
         else
@@ -318,12 +421,20 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
             DownloadProgressBar.IsIndeterminate = false;
             DownloadProgressBar.Value = 0;
             ProgressPercentText.Text = "0%";
+            ProgressEtaText.Text = string.Empty;
+            PrimaryButtonText = "Try again";
             IsPrimaryButtonEnabled = true;
             SkipVersionButton.Visibility = Visibility.Visible;
             CloseButtonText = "Later";
+            HeroIconTile.Background = ThemeBrushHelper.GetBrush(this, "KoDangerSoftBrush");
+            HeroIconGlyph.Foreground = ThemeBrushHelper.GetBrush(this, "KoDangerBrush");
+            HeroIconGlyph.Glyph = "\uE783";
+            StatusBadge.Background = ThemeBrushHelper.GetBrush(this, "KoDangerSoftBrush");
+            StatusBadgeText.Foreground = ThemeBrushHelper.GetBrush(this, "KoDangerBrush");
+            StatusBadgeText.Text = "UPDATE FAILED";
 
             UpdateDialogStatusBar.Severity = InfoBarSeverity.Error;
-            UpdateDialogStatusBar.Title = "Update Failed";
+            UpdateDialogStatusBar.Title = "Couldn't complete the update";
             UpdateDialogStatusBar.Message = result.Message;
             UpdateDialogStatusBar.IsOpen = true;
         }
@@ -359,6 +470,14 @@ public sealed partial class UpdateAvailableDialog : ContentDialog
     private void ViewReleaseNotesButton_Click(object sender, RoutedEventArgs e)
     {
         OpenUrl(_release.HtmlUrl);
+    }
+
+    private static string FormatEta(double seconds)
+    {
+        if (seconds < 2) return "a moment left";
+        if (seconds < 60) return $"~{Math.Ceiling(seconds):0}s left";
+        var mins = Math.Ceiling(seconds / 60.0);
+        return mins <= 1 ? "~1 min left" : $"~{mins:0} mins left";
     }
 
     private static void OpenUrl(string url)
