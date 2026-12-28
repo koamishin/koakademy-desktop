@@ -140,6 +140,18 @@ Check(collegeOnly.Count == 11 && collegeOnly.All(c => c.Id is not ("2" or "3")),
 var bestDefault = CourseOptionCatalogParser.PickBestDefaultCourse(collegeOnly);
 Check(bestDefault?.Id == "8", $"Best default picks latest BSBA 2024–2025 curriculum instead of legacy 2009–2010 (got {bestDefault?.Code})");
 
+// Regression check: null miscellaneous_fee / miscellaneous_fee_fallback from PHP API must not crash enrollment options deserialization
+var optsEnv = JsonSerializer.Deserialize("""
+    {"data":{"school_year":"2026 - 2027","semester":2,"courses":[{"id":"1","code":"BSBA","title":"BSBA","lec_per_unit":null,"lab_per_unit":"120.5","miscellaneous_fee":null}],
+     "students":[],"pipeline_steps":[],"payment_methods":[],"billing_defaults":{"modular_fee":2400,"default_downpayment":3500,"miscellaneous_fee_fallback":null}}}
+    """, EnrollmentManagementJsonContext.Default.EnrollmentOptionsEnvelope);
+Check(optsEnv?.Data?.Courses?.Count == 1
+    && optsEnv.Data.Courses[0].MiscellaneousFee == 0
+    && optsEnv.Data.Courses[0].LecPerUnit == 0
+    && optsEnv.Data.Courses[0].LabPerUnit == 120.5
+    && optsEnv.Data.BillingDefaults?.MiscellaneousFeeFallback == 0,
+    "EnrollmentOptionsEnvelope handles null and string numeric fee fields without throwing");
+
 Console.WriteLine($"Passed {checks} student workflow contract checks.");
 
 void Check(bool result, string description)

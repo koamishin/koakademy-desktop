@@ -4,6 +4,11 @@ All notable changes to **KoAkademy Desktop** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.39.1] - 2026-12-28
+
+### Fixed
+- **Enrollment Options Loading Error (`EnrollmentManagementModels`, `StudentManagementModels`)**: Added an AOT-safe `FlexibleDoubleJsonConverter` for nullable/string numeric fee fields (`miscellaneous_fee`, `miscellaneous_fee_fallback`, `lec_per_unit`, `lab_per_unit`, and billing defaults) so `GET /api/v1/admin/enrollments/options` no longer fails with `"Unable to load enrollment options."` when a course or school has unconfigured fees returning `null`.
+
 ## [0.39.0] - 2026-12-27
 
 ### Changed

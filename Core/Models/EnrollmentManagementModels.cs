@@ -32,6 +32,29 @@ public sealed class FlexibleStringJsonConverter : JsonConverter<string?>
     }
 }
 
+/// <summary>
+/// AOT-safe converter that accepts JSON numbers, numeric strings, or null (as 0.0).
+/// Protects against PHP endpoints returning null for unconfigured monetary fee fields.
+/// </summary>
+public sealed class FlexibleDoubleJsonConverter : JsonConverter<double>
+{
+    public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        return reader.TokenType switch
+        {
+            JsonTokenType.Null => 0,
+            JsonTokenType.Number => reader.GetDouble(),
+            JsonTokenType.String => double.TryParse(reader.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var d) ? d : 0,
+            _ => 0,
+        };
+    }
+
+    public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
+    {
+        writer.WriteNumberValue(value);
+    }
+}
+
 // --- Pipeline, Period & Transitions ---
 
 public sealed record EnrollmentPipelineStepDto(
@@ -367,13 +390,13 @@ public sealed record EnrollmentDiscountOptionDto(
 }
 
 public sealed record EnrollmentBillingConfigDto(
-    [property: JsonPropertyName("modular_fee")] double ModularFee = 2400,
-    [property: JsonPropertyName("default_downpayment")] double DefaultDownpayment = 3500,
-    [property: JsonPropertyName("miscellaneous_fee_fallback")] double MiscellaneousFeeFallback = 3500,
-    [property: JsonPropertyName("course_lecture_rate_per_unit")] double CourseLectureRatePerUnit = 0,
-    [property: JsonPropertyName("course_laboratory_rate_per_unit")] double CourseLaboratoryRatePerUnit = 0,
+    [property: JsonPropertyName("modular_fee"), JsonConverter(typeof(FlexibleDoubleJsonConverter))] double ModularFee = 2400,
+    [property: JsonPropertyName("default_downpayment"), JsonConverter(typeof(FlexibleDoubleJsonConverter))] double DefaultDownpayment = 3500,
+    [property: JsonPropertyName("miscellaneous_fee_fallback"), JsonConverter(typeof(FlexibleDoubleJsonConverter))] double MiscellaneousFeeFallback = 3500,
+    [property: JsonPropertyName("course_lecture_rate_per_unit"), JsonConverter(typeof(FlexibleDoubleJsonConverter))] double CourseLectureRatePerUnit = 0,
+    [property: JsonPropertyName("course_laboratory_rate_per_unit"), JsonConverter(typeof(FlexibleDoubleJsonConverter))] double CourseLaboratoryRatePerUnit = 0,
     [property: JsonPropertyName("discount_scope")] string DiscountScope = "lecture_only",
-    [property: JsonPropertyName("nstp_lecture_multiplier")] double NstpLectureMultiplier = 0.5,
+    [property: JsonPropertyName("nstp_lecture_multiplier"), JsonConverter(typeof(FlexibleDoubleJsonConverter))] double NstpLectureMultiplier = 0.5,
     [property: JsonPropertyName("lecture_fee_basis")] string LectureFeeBasis = "combined_units",
     [property: JsonPropertyName("laboratory_fee_basis")] string LaboratoryFeeBasis = "flat_subject");
 
