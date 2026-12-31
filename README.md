@@ -4,7 +4,7 @@ Native **WinUI 3** enterprise administrative workspace for **[KoAkademy Server](
 
 [Download for Windows](https://github.com/koamishin/koakademy-desktop/releases/latest) · [Project website](https://koakademy.koamishin.com/) · [Server installation](https://koakademy.koamishin.com/koakademy/self-hosting/installation/) · [Android app](https://github.com/koamishin/koakademy-mobile) · [Report an issue](https://github.com/koamishin/koakademy-desktop/issues)
 
-KoAkademy Desktop is a companion to the school server, not a standalone student information system. Sign in using an authorized account on a compatible server. If you are exploring the project without an institution account, the [Android preview campus](https://github.com/koamishin/koakademy-mobile#try-it-without-a-school-account) offers a synthetic-data student and faculty experience while you evaluate the server locally.
+KoAkademy Desktop is a companion to the school server, not a standalone student information system. Sign in using an authorized account on a compatible server. If you are exploring the project without an institution account, the [Android preview campus](https://github.com/koamishin/koakademy-mobile#preview-demo-accounts-when-not-connected-to-a-live-server) offers a synthetic-data student and faculty experience while you evaluate the server locally.
 
 ## Highlights
 
